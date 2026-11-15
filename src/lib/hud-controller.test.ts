@@ -9,6 +9,23 @@ import {
   shouldScheduleAutoSimplify,
 } from '../features/delivery/main/hud/hud-controller';
 
+test('parseHudAction 支援接單偏移（第三段分鐘）', () => {
+  // 專法服務期間從接單起算：HUD 回填「已過 2 分」→ start_delivery:105|1|2
+  const action = parseHudAction('start_delivery:105|1|2');
+  assert.equal(action.kind, 'start_delivery');
+  assert.equal(action.count, 1);
+  assert.equal(action.acceptOffsetMinutes, 2);
+  assert.equal(parseHudAction('start_delivery:105|1').acceptOffsetMinutes, 0);
+  assert.equal(parseHudAction('start_delivery:105|1|99').acceptOffsetMinutes, 30); // 上限 30 分
+  assert.equal(parseHudAction('start_delivery:105|1|-3').acceptOffsetMinutes, 0);
+
+  const intent = decideHudIntent(action, { appState: 'idle', hasOrders: false, isLastLeg: false, autoSimplified: false });
+  assert.equal(intent.type === 'start_delivery' ? intent.acceptOffsetMinutes : -1, 2);
+
+  // add_on 不帶接單偏移
+  assert.equal(parseHudAction('add_on:105|2|5').acceptOffsetMinutes, 0);
+});
+
 test('parseHudAction normalises fee and clamps count', () => {
   const start = parseHudAction('start_delivery:105|2');
   assert.equal(start.kind, 'start_delivery');
@@ -36,7 +53,7 @@ test('parseHudAction recognises control actions', () => {
 test('decideHudIntent guards start_delivery against double start', () => {
   const action = parseHudAction('start_delivery:60|1');
   const idle = decideHudIntent(action, { appState: 'idle', hasOrders: false, isLastLeg: false, autoSimplified: false });
-  assert.deepEqual(idle, { type: 'start_delivery', fee: 60, feeText: '60.00', count: 1 });
+  assert.deepEqual(idle, { type: 'start_delivery', fee: 60, feeText: '60.00', count: 1, acceptOffsetMinutes: 0 });
 
   const running = decideHudIntent(action, { appState: 'running', hasOrders: true, isLastLeg: false, autoSimplified: false });
   assert.equal(running.type, 'ignore');

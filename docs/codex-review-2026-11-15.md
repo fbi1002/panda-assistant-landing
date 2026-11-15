@@ -284,3 +284,42 @@ const handleEditRun = useCallback((runId: string) => {
 - 自動精簡（10/20/30 秒）只在狀態變更時評估，靜止時不會自己觸發（待確認）。
 - 編輯器的數字鍵盤是系統 IME，蓋住 HUD 下半部；可考慮內建數字鍵盤。
 - 沒有「撤銷上一動作」（誤按下一站只能靠主程式補救）。
+---
+
+## 10. 第四輪（同日追加）：服務期間改從「接單」起算
+
+### 10.1 問題
+
+專法的服務期間是 **接單 → 完成**（前往店家＋候餐＋配送都算），但本程式原本的 `acceptedAt = Date.now()`
+是「按下開始配送的那一刻」。實務上外送員是先在 foodpanda 接單，之後才打開本 App / HUD，
+這段時間就被漏掉 → **服務分鐘低估 → 法定下限算少 → 補差被低估**。
+
+### 10.2 修法
+
+| 位置 | 修改 |
+|---|---|
+| `page.tsx` | `startDeliveryWith({ ..., acceptOffsetMinutes })`；`acceptedAt = Date.now() − offset×60s` |
+| 算單頁 | 新增「接單時間」快捷列：**剛剛 / 1 分前 / 2 分前 / 5 分前**（IdlePanel `acceptOffsetMinutes` + `onAcceptOffsetChange`） |
+| HUD 編輯器 | 新增同四段快捷列；動作字串改為 `start_delivery:金額\|單數\|接單偏移` |
+| `hud-controller.ts` | 新增 `clampAcceptOffset`（0–30 分）、`HudAction.acceptOffsetMinutes`、intent 透傳 |
+| 下游 | 不用改：`actualDuration = 完成 − acceptedAt`、`calcOrderPayout(fee, actualDuration)` 本來就吃這個值 |
+
+### 10.3 實機驗證
+
+| 項目 | 結果 | 證據 |
+|---|---|---|
+| HUD 編輯器顯示接單時間列 | 剛剛／1 分前／2 分前／5 分前 | `reports/accept-1-editor.png` |
+| 選「2 分前」→ 確認 | 動作 `start_delivery:105\|1\|2`，一開跑「本單計時」即 **02:03** | `reports/accept-2-running.png` |
+| 完成後戰績 | 今日工時 **2分16秒**、平均時薪 $2779/時 | `reports/accept-4-history.png` |
+
+### 10.4 測試
+
+`src/lib/hud-controller.test.ts` 新增「parseHudAction 支援接單偏移」：
+`start_delivery:105|1|2` → 2 分；`|99` → 夾到 30；`|-3` → 0；`add_on` 不帶偏移。
+
+### 10.5 待確認（產品問題，請 Codex 或使用者決定）
+
+1. 接單時間目前只有「剛剛／1／2／5 分前」快捷，沒有精確時間輸入（例如「9:58 接單」）。
+2. 疊單（2–3 單）目前只回填一個偏移給「整批」；實務上第二、三單可能是不同時間接的。
+   若要精確，`Order.acceptedAt` 需要逐單可填。
+3. 若使用者忘記按「開始配送」就直接送到，服務時間會偏短——是否要加「事後補登接單時間」的入口？

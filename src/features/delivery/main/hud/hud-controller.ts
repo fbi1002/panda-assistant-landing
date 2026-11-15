@@ -31,10 +31,15 @@ export interface HudAction {
   feeText?: string;
   /** 單數（start_delivery / add_on 才有），1–3。 */
   count?: number;
+  /**
+   * 接單已過幾分鐘（start_delivery 才有，0–30）。
+   * 專法的服務期間從「接單」起算，HUD 上讓使用者補填已經過的時間。
+   */
+  acceptOffsetMinutes?: number;
 }
 
 export type HudIntent =
-  | { type: 'start_delivery'; fee: number; feeText: string; count: number }
+  | { type: 'start_delivery'; fee: number; feeText: string; count: number; acceptOffsetMinutes: number }
   | { type: 'complete_leg' }
   | { type: 'open_add_on'; feeText: string; count: number }
   | { type: 'expand_full' }
@@ -50,6 +55,15 @@ export interface HudDecisionContext {
 export const ADD_ON_MIN_COUNT = 1;
 export const ADD_ON_MAX_COUNT = 3;
 export const HUD_ACTION_DEDUPE_WINDOW_MS = 3000;
+/** 接單時間最多回填 30 分鐘（再久就不是同一段服務期間了）。 */
+export const ACCEPT_OFFSET_MAX_MINUTES = 30;
+
+/** 接單偏移（分鐘）：0–30，非法值視為 0。 */
+export const clampAcceptOffset = (value: unknown): number => {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric) || numeric <= 0) return 0;
+  return Math.min(ACCEPT_OFFSET_MAX_MINUTES, Math.round(numeric));
+};
 
 const clampCount = (value: number): number => {
   if (!Number.isFinite(value)) return ADD_ON_MIN_COUNT;
@@ -82,7 +96,7 @@ export const parseHudAction = (raw: string | null | undefined): HudAction => {
   switch (head) {
     case 'start_delivery':
     case 'add_on': {
-      const [feePart, countPart] = payload.split('|');
+      const [feePart, countPart, offsetPart] = payload.split('|');
       const feeText = normalizeFeeText(feePart);
       if (!feeText) return { kind: 'unknown', raw: text };
       return {
@@ -90,6 +104,7 @@ export const parseHudAction = (raw: string | null | undefined): HudAction => {
         raw: text,
         feeText,
         count: clampCount(Number(countPart ?? 1)),
+        acceptOffsetMinutes: head === 'start_delivery' ? clampAcceptOffset(offsetPart) : 0,
       };
     }
     case 'next_leg':
@@ -117,6 +132,7 @@ export const decideHudIntent = (action: HudAction, context: HudDecisionContext):
         fee: Number(action.feeText),
         feeText: action.feeText,
         count: action.count ?? 1,
+        acceptOffsetMinutes: clampAcceptOffset(action.acceptOffsetMinutes),
       };
     }
     case 'add_on': {

@@ -49,6 +49,9 @@ export interface IdlePanelProps {
      * 專法計價只看時間，platform 模式應傳 false，避免誤導使用者以為報酬跟里程有關。
      */
     showDistanceModel?: boolean;
+    /** 接單已過幾分鐘（0＝剛接單）；專法服務期間從接單起算。 */
+    acceptOffsetMinutes?: number;
+    onAcceptOffsetChange?: (minutes: number) => void;
 }
 
 export const IdlePanel = ({
@@ -78,6 +81,8 @@ export const IdlePanel = ({
     handleClearInputs,
     handleStartDelivery,
     showDistanceModel = true,
+    acceptOffsetMinutes = 0,
+    onAcceptOffsetChange,
 }: IdlePanelProps) => {
     const vehicleName = getVehicleDisplayName(activeVehicle);
     const activePowerModeLabel = POWER_MODE_LABEL[activePowerMode];
@@ -130,6 +135,27 @@ export const IdlePanel = ({
                     <CardContent className="p-3 text-center">
                         <p className="text-[11px] font-medium text-muted-foreground">今日單數</p>
                         <p className="mt-1 text-2xl font-black text-foreground">{dayOrders}</p>
+                    {onAcceptOffsetChange && (
+                        <div className="mt-2 space-y-1.5 rounded-xl border border-border/70 bg-background px-3 py-2">
+                            <div className="flex items-center justify-between">
+                                <Label className="text-[11px] font-semibold text-muted-foreground">接單時間</Label>
+                                <span className="text-[10px] text-muted-foreground">服務期間從接單起算</span>
+                            </div>
+                            <div className="grid grid-cols-4 gap-1.5">
+                                {[0, 1, 2, 5].map((minutes) => (
+                                    <Button
+                                        key={minutes}
+                                        type="button"
+                                        variant={acceptOffsetMinutes === minutes ? 'default' : 'outline'}
+                                        className="h-8 rounded-lg px-1 text-[11px] font-bold"
+                                        onClick={() => onAcceptOffsetChange(minutes)}
+                                    >
+                                        {minutes === 0 ? '剛剛' : `${minutes} 分前`}
+                                    </Button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
                     </CardContent>
                 </Card>
                 <Card className="border-primary/15 bg-card/90 shadow-sm">

@@ -37,6 +37,7 @@ import {
   resolveRuleVersionFromStorage,
 } from '@/features/delivery/main/lib/rate-rules';
 import {
+  clampAcceptOffset,
   createHudActionDeduper,
   decideHudIntent,
   parseHudAction,
@@ -232,6 +233,8 @@ export default function DeliveryDashboard() {
   const [feeInput, setFeeInput] = useState('');
   const [estTimeInput, setEstTimeInput] = useState('');
   const [batchCount, setBatchCount] = useState(1);
+  /** 接單已過幾分鐘（0＝剛接單）。專法服務期間從接單起算。 */
+  const [acceptOffsetMinutes, setAcceptOffsetMinutes] = useState(0);
   const [multiplierBaseFeeInput, setMultiplierBaseFeeInput] = useState('');
   const [blacklistCheckInput, setBlacklistCheckInput] = useState('');
 
@@ -647,7 +650,7 @@ export default function DeliveryDashboard() {
   );
 
   const startDeliveryWith = useCallback(
-    (params: { fee: string; count: number; minutes: number }) => {
+    (params: { fee: string; count: number; minutes: number; acceptOffsetMinutes?: number }) => {
       const totalFee = Number(params.fee || 0);
       // 歷史 bug：「按了開始配送卻沒反應」。原因是時間欄位可能為空/未同步，
       // 舊版直接 return。這裡改成有金額就一定要動，缺時間時用 20 分鐘的保守預設，
@@ -657,7 +660,13 @@ export default function DeliveryDashboard() {
       const count = clampBatchCount(params.count);
       const fees = splitFeeAcrossOrders(totalFee, count);
       const perOrderMinutes = minutes / count;
-      const acceptedAt = Date.now();
+      /**
+       * 專法的服務期間從「接單」起算（前往店家＋候餐＋配送都在內）。
+       * 使用者可能是接單後才打開本 App，所以允許回填已過的分鐘數，
+       * 否則 acceptedAt 會偏晚、服務分鐘被低估、法定下限也會算少。
+       */
+      const acceptOffsetSeconds = clampAcceptOffset(params.acceptOffsetMinutes) * 60;
+      const acceptedAt = Date.now() - acceptOffsetSeconds * 1000;
       const started: Order[] = fees.map((fee, index) =>
         createOrder({
           fee,
@@ -686,8 +695,13 @@ export default function DeliveryDashboard() {
   );
 
   const handleStartDelivery = useCallback(() => {
-    startDeliveryWith({ fee: feeInput, count: batchCount, minutes: Number(estTimeInput || 0) });
-  }, [batchCount, estTimeInput, feeInput, startDeliveryWith]);
+    startDeliveryWith({
+      fee: feeInput,
+      count: batchCount,
+      minutes: Number(estTimeInput || 0),
+      acceptOffsetMinutes,
+    });
+  }, [acceptOffsetMinutes, batchCount, estTimeInput, feeInput, startDeliveryWith]);
 
   const finishRun = useCallback(
     (finalOrders: Order[], distanceKm: number) => {
@@ -1128,7 +1142,12 @@ export default function DeliveryDashboard() {
         const quotedMinutes = Number(estTimeInput);
         const minutes = Number.isFinite(quotedMinutes) && quotedMinutes > 0 ? quotedMinutes : 20;
         setEstTimeInput(String(minutes));
-        startDeliveryWith({ fee: intent.feeText, count: intent.count, minutes });
+        startDeliveryWith({
+          fee: intent.feeText,
+          count: intent.count,
+          minutes,
+          acceptOffsetMinutes: intent.acceptOffsetMinutes,
+        });
         break;
       }
       case 'complete_leg':
@@ -1194,6 +1213,8 @@ export default function DeliveryDashboard() {
             handleClearInputs={handleClearInputs}
             handleStartDelivery={handleStartDelivery}
             showDistanceModel={idleEval.model !== 'platform'}
+            acceptOffsetMinutes={acceptOffsetMinutes}
+            onAcceptOffsetChange={setAcceptOffsetMinutes}
           >
            <OfferSummary
              evaluation={idleEval}

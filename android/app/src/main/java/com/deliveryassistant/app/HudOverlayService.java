@@ -651,6 +651,32 @@ public class HudOverlayService extends Service {
         }
         panel.addView(countRow);
 
+        // 專法服務期間從「接單」起算：允許回填已過分鐘（0/1/2/5）。
+        final int[] acceptOffset = {0};
+        TextView offsetLabel = new TextView(this);
+        offsetLabel.setText("接單時間（服務期間從接單起算）");
+        offsetLabel.setTextColor(getColor(R.color.hud_text_muted));
+        offsetLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        offsetLabel.setPadding(0, dp(8), 0, dp(2));
+        panel.addView(offsetLabel);
+        final int[] offsetOptions = {0, 1, 2, 5};
+        Button[] offsetButtons = new Button[offsetOptions.length];
+        LinearLayout offsetRow = new LinearLayout(this);
+        offsetRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (int index = 0; index < offsetOptions.length; index++) {
+            final int minutesAgo = offsetOptions[index];
+            Button offsetButton = hudButton(minutesAgo == 0 ? "剛剛" : (minutesAgo + " 分前"), getColor(R.color.hud_secondary));
+            offsetButton.setSelected(minutesAgo == acceptOffset[0]);
+            offsetButtons[index] = offsetButton;
+            offsetButton.setOnClickListener(v -> {
+                for (int k = 0; k < offsetOptions.length; k++) offsetButtons[k].setSelected(false);
+                acceptOffset[0] = minutesAgo;
+                v.setSelected(true);
+            });
+            offsetRow.addView(offsetButton);
+        }
+        panel.addView(offsetRow);
+
         LinearLayout confirmRow = new LinearLayout(this);
         confirmRow.setOrientation(LinearLayout.HORIZONTAL);
         confirmRow.setPadding(0, dp(6), 0, 0);
@@ -671,7 +697,11 @@ public class HudOverlayService extends Service {
                 return;
             }
             Log.i(TAG, "editor confirm kind=" + kind + " amount=" + amount + " count=" + count[0]);
-            pushAction(kind + ":" + amount + "|" + count[0]);
+            String actionText = kind + ":" + amount + "|" + count[0];
+            if ("start_delivery".equals(kind)) {
+                actionText = actionText + "|" + acceptOffset[0];
+            }
+            pushAction(actionText);
             removeEditor();
             hideIme();
         });
