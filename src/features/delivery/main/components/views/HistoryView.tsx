@@ -87,9 +87,24 @@ export const HistoryView = ({
     const monthKeyFromDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
     const currentMonthKey = monthKeyFromDate(nowDate);
     const parseRunDate = (run: HistoryRun) => {
-        const parsed = new Date(run.id);
-        if (Number.isNaN(parsed.getTime())) return null;
-        return parsed;
+        const rawId = String((run as any)?.id ?? '');
+        // 舊資料是 ISO 字串；現行產生的是 `run-<epoch ms>`，直接 new Date() 會得到 Invalid Date，
+        // 導致紀錄被排除在「今日戰績／月度分組」之外（實測：完成 1 單後今日戰績仍顯示 0）。
+        const fromIso = new Date(rawId);
+        if (!Number.isNaN(fromIso.getTime())) return fromIso;
+        const epoch = Number(rawId.replace(/^run-/, ''));
+        if (Number.isFinite(epoch) && epoch > 0) {
+            const fromEpoch = new Date(epoch);
+            if (!Number.isNaN(fromEpoch.getTime())) return fromEpoch;
+        }
+        // 最後退路：只有 HH:mm 的舊紀錄，視為今天。
+        const hhmm = /^(\d{1,2}):(\d{2})/.exec(String((run as any)?.time ?? ''));
+        if (hhmm) {
+            const fallback = new Date();
+            fallback.setHours(Number(hhmm[1]), Number(hhmm[2]), 0, 0);
+            return fallback;
+        }
+        return null;
     };
     const availableMonthKeys = useMemo(() => {
         const monthSet = new Set<string>([currentMonthKey]);
@@ -140,15 +155,17 @@ export const HistoryView = ({
     });
     const todayOrderCount = todayRecords.reduce((sum: number, run) => sum + Number(run.orderCount || 0), 0);
     const todayTotalFee = todayRecords.reduce((sum: number, run) => sum + Number(run.fee || 0), 0);
-    const todayDeliveryKm = todayRecords.reduce((sum: number, run) => sum + resolveRunDistanceKm(run), 0);
     const currentRunRideKm = appState === 'running' ? Math.max(0, Number(currentRunDistanceKm || 0)) : 0;
-    const todayRideKm = todayDeliveryKm + currentRunRideKm;
     const todayVariableCost = todayRecords.reduce((sum: number, r: any) => {
         const distanceKm = resolveRunDistanceKm(r);
         const variableCostPerKm = resolveRunVariableCostPerKm(r);
         return sum + distanceKm * variableCostPerKm;
     }, 0);
     const todayNetProfit = todayTotalFee - todayVariableCost;
+    // 專法報酬只看時間：今日工時與平均時薪才是主指標（距離僅供 GPS 對照）。
+    const todayWorkSeconds = todayRecords.reduce((sum: number, run) => sum + Number((run as any).duration || 0), 0);
+    const todayHourlyRate = todayWorkSeconds > 0 ? todayTotalFee / (todayWorkSeconds / 3600) : 0;
+    const todayMinutesPerOrder = todayOrderCount > 0 ? todayWorkSeconds / 60 / todayOrderCount : 0;
 
     const monthRecords = records.filter((run) => {
         const runDate = parseRunDate(run);
@@ -477,18 +494,21 @@ export const HistoryView = ({
                                         <p className="text-2xl font-bold">${todayTotalFee.toFixed(2)}</p>
                                     </div>
                                     <div className="rounded-lg bg-muted p-3 text-center">
-                                        <Label className="text-xs">配送距離</Label>
-                                        <p className="text-lg font-bold">{todayDeliveryKm.toFixed(1)} km</p>
+                                        <Label className="text-xs">今日工時</Label>
+                                        <p className="text-lg font-bold">{formatDurationText(todayWorkSeconds)}</p>
+                                        {currentRunRideKm > 0 && <p className="text-[11px] text-muted-foreground">本趟 {currentRunRideKm.toFixed(1)} km</p>}
                                     </div>
                                     <div className="rounded-lg bg-muted p-3 text-center">
-                                        <Label className="text-xs">騎乘距離</Label>
-                                        <p className="text-lg font-bold">{todayRideKm.toFixed(1)} km</p>
-                                        {currentRunRideKm > 0 && <p className="text-[11px] text-muted-foreground">含本趟距離 {currentRunRideKm.toFixed(1)} km</p>}
+                                        <Label className="text-xs">平均時薪</Label>
+                                        <p className="text-lg font-bold text-primary">{todayHourlyRate > 0 ? `$${todayHourlyRate.toFixed(0)}/時` : '--'}</p>
+                                        <p className="text-[11px] text-muted-foreground">
+                                            {todayMinutesPerOrder > 0 ? `平均每單 ${todayMinutesPerOrder.toFixed(0)} 分` : '尚無資料'}
+                                        </p>
                                     </div>
                                     <div className="rounded-lg bg-muted p-3 text-center">
                                         <Label className="text-xs">變動成本</Label>
                                         <p className="text-lg font-bold text-destructive">${todayVariableCost.toFixed(2)}</p>
-                                        <p className="text-[11px] text-muted-foreground">依車輛每公里成本計算</p>
+                                        <p className="text-[11px] text-muted-foreground">依 GPS 里程估算，僅供參考</p>
                                     </div>
                                     <div className="rounded-lg bg-muted p-3 text-center">
                                         <Label className="text-xs">淨利</Label>
@@ -793,8 +813,15 @@ export const HistoryView = ({
                                                         <div className="px-4 py-2 text-center text-xs text-muted-foreground">此筆紀錄沒有訂單拆分。</div>
                                                     )}
                                                     <div className="mt-2 px-2 text-xs text-muted-foreground">
-                                                        車輛 {getVehicleDisplayName(vehicleMap.get((run as any)?.vehicleId as VehicleId)) || (run as any)?.vehicleId || '--'} / 距離來源 {(run as any)?.distanceSource || '--'} /
-                                                        每公里成本 {(run as any)?.variableCostPerKm ? `${Number((run as any).variableCostPerKm).toFixed(2)} 元/km` : '--'}
+                                                        車輛 {getVehicleDisplayName(vehicleMap.get((run as any)?.vehicleId as VehicleId)) || (run as any)?.vehicleId || '--'}
+                                                        {' / '}
+                                                        時薪 {(run as any)?.duration > 0
+                                                            ? `$${(Number((run as any).fee || 0) / (Number((run as any).duration) / 3600)).toFixed(0)}/時`
+                                                            : '--'}
+                                                        {' / '}
+                                                        平均每單 {Number((run as any)?.orderCount || 0) > 0 && Number((run as any)?.duration || 0) > 0
+                                                            ? `${Math.round(Number((run as any).duration) / 60 / Number((run as any).orderCount))} 分`
+                                                            : '--'}
                                                     </div>
                                                     <div className="mt-3 flex justify-end gap-2">
                                                         <Button variant="outline" size="sm" onClick={() => handleEditRun(run.id)}>
