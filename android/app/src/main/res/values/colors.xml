@@ -7,6 +7,7 @@
     <color name="hud_highlight">#FF90B9</color>
     <color name="hud_action">#D70F64</color>
     <color name="hud_action_pressed">#B80A53</color>
+    <color name="hud_outline_strong">#B98CA8</color>
     <color name="hud_secondary">#57374E</color>
     <color name="hud_secondary_pressed">#67445D</color>
 </resources>

@@ -100,6 +100,15 @@ public class HudOverlayService extends Service {
         event.putExtra("type", "actionQueued");
         event.putExtra("payload", item.toString());
         sendBroadcast(event);
+        // 「填入了卻沒寫入」的防線：送出後 4 秒內若主程式沒有回報新序號，就明確警告。
+        pendingActionAt = System.currentTimeMillis();
+        pendingActionSeq = uiAppliedSeq;
+        android.widget.Toast.makeText(this, "已送出：" + friendlyActionLabel(action), android.widget.Toast.LENGTH_SHORT).show();
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            if (uiAppliedSeq <= pendingActionSeq && pendingActionAt > 0) {
+                android.widget.Toast.makeText(this, "主程式尚未回應，請確認 App 在前景", android.widget.Toast.LENGTH_LONG).show();
+            }
+        }, 4000);
     }
 
     public static synchronized String diagnosticsJson(int limit) {
@@ -147,6 +156,11 @@ public class HudOverlayService extends Service {
     private boolean foregroundStarted;
     /** 前端設定頁的「長按確認」是否套用到 HUD（避免騎車誤觸完成）。 */
     private boolean confirmLongPress = false;
+    /** 最近一次送出的動作時間與當時的套用序號，用來偵測「送了卻沒被套用」。 */
+    private long pendingActionAt = 0;
+    private int pendingActionSeq = 0;
+    /** 螢幕開啟/解鎖時把 HUD 重新掛回最上層，避免被其他懸浮窗壓住。 */
+    private android.content.BroadcastReceiver screenReceiver;
     /** HUD 編輯器預填值（沿用上一次輸入的金額與單數）。 */
     private String editorPrefillAmount = "";
     private int editorPrefillCount = 1;
@@ -159,6 +173,7 @@ public class HudOverlayService extends Service {
         super.onCreate();
         windowManager = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         createNotificationChannel();
+        registerScreenReceiver();
     }
 
     @Override
@@ -194,6 +209,7 @@ public class HudOverlayService extends Service {
 
     @Override
     public void onDestroy() {
+        unregisterScreenReceiver();
         removeOverlay();
         super.onDestroy();
     }
@@ -375,6 +391,8 @@ public class HudOverlayService extends Service {
                     "simple".equals(currentMode) ? dp(72) : ViewGroupHeightWrap()
             ));
             attachDrag(overlayView);
+            mainHandler.removeCallbacks(overlayHealthCheck);
+            mainHandler.postDelayed(overlayHealthCheck, 3000);
         } catch (Exception error) {
             Log.e(TAG, "addView failed", error);
             removeOverlay();
@@ -396,6 +414,7 @@ public class HudOverlayService extends Service {
             overlayView = null;
         }
         renderedMode = null;
+        mainHandler.removeCallbacks(overlayHealthCheck);
         renderedState = null;
         removeEditor();
     }
@@ -531,7 +550,8 @@ public class HudOverlayService extends Service {
                 rounded(getColor(R.color.hud_action_pressed), 12f, 0));
         background.addState(new int[]{android.R.attr.state_pressed}, rounded(pressedColor, 12f, 0));
         background.addState(new int[]{android.R.attr.state_selected}, rounded(actionColor, 12f, 0));
-        background.addState(new int[]{}, rounded(color, 12f, 0));
+        boolean isSecondary = color != getColor(R.color.hud_action);
+        background.addState(new int[]{}, rounded(color, 12f, isSecondary ? getColor(R.color.hud_outline_strong) : 0));
         button.setBackground(background);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(48), 1f);
         params.setMargins(dp(3), 0, dp(3), 0);
@@ -598,6 +618,97 @@ public class HudOverlayService extends Service {
         params.y = Math.max(0, Math.min(maxY, params.y));
     }
 
+    /** 螢幕開啟 / 解鎖 / 旋轉後把 HUD 重新掛回最上層（避免被其他懸浮窗或系統 UI 壓住）。 */
+    private void registerScreenReceiver() {
+        if (screenReceiver != null) {
+            return;
+        }
+        screenReceiver = new android.content.BroadcastReceiver() {
+            @Override
+            public void onReceive(android.content.Context context, Intent intent) {
+                String actionName = intent == null ? null : intent.getAction();
+                if (Intent.ACTION_SCREEN_ON.equals(actionName)
+                        || Intent.ACTION_USER_PRESENT.equals(actionName)
+                        || Intent.ACTION_CONFIGURATION_CHANGED.equals(actionName)) {
+                    reattachOverlay();
+                }
+            }
+        };
+        android.content.IntentFilter filter = new android.content.IntentFilter();
+        filter.addAction(Intent.ACTION_SCREEN_ON);
+        filter.addAction(Intent.ACTION_USER_PRESENT);
+        filter.addAction(Intent.ACTION_CONFIGURATION_CHANGED);
+        try {
+            registerReceiver(screenReceiver, filter);
+        } catch (Exception error) {
+            Log.w(TAG, "could not register screen receiver", error);
+            screenReceiver = null;
+        }
+    }
+
+    private void unregisterScreenReceiver() {
+        if (screenReceiver == null) {
+            return;
+        }
+        try {
+            unregisterReceiver(screenReceiver);
+        } catch (Exception ignored) {
+        }
+        screenReceiver = null;
+    }
+
+    private void reattachOverlay() {
+        if (overlayView == null) {
+            return;
+        }
+        try {
+            windowManager.removeView(overlayView);
+        } catch (Exception ignored) {
+        }
+        overlayView = null;
+        renderedMode = null;
+        renderedState = null;
+        showOverlay();
+    }
+
+    /** HUD 被其他 App 或系統視窗壓住時，自我修復（重新掛回最上層）。 */
+    private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private long lastReattachAt = 0;
+    private final Runnable overlayHealthCheck = new Runnable() {
+        @Override
+        public void run() {
+            if (overlayView != null) {
+                boolean shown = overlayView.isShown();
+                boolean cooledDown = System.currentTimeMillis() - lastReattachAt > 10000;
+                if (!shown && cooledDown) {
+                    Log.w(TAG, "overlay not visible -> reattach to top");
+                    lastReattachAt = System.currentTimeMillis();
+                    reattachOverlay();
+                }
+            }
+            mainHandler.postDelayed(this, 3000);
+        }
+    };
+
+    private String friendlyActionLabel(String action) {
+        if (action == null) {
+            return "動作";
+        }
+        if (action.startsWith("start_delivery")) {
+            return "開始配送";
+        }
+        if (action.startsWith("add_on")) {
+            return "加單";
+        }
+        if (action.startsWith("next_leg")) {
+            return "下一站";
+        }
+        if (action.startsWith("complete_delivery")) {
+            return "完成配送";
+        }
+        return action;
+    }
+
     private void openEditor(String kind) {
         pendingActionKind = kind;
         removeEditor();
@@ -627,6 +738,10 @@ public class HudOverlayService extends Service {
             cursor.setTint(highlight);
             fee.setTextCursorDrawable(cursor);
         }
+        // 30 秒內要輸入完：改用內建數字鍵盤，避免系統 IME 蓋住 HUD 又慢。
+        fee.setShowSoftInputOnFocus(false);
+        fee.setOnClickListener(v -> fee.requestFocus());
+
         panel.addView(fee);
 
         if (editorPrefillAmount != null && !editorPrefillAmount.trim().isEmpty()) {
@@ -650,6 +765,50 @@ public class HudOverlayService extends Service {
             countRow.addView(countButton);
         }
         panel.addView(countRow);
+        // 常用金額一鍵填入。
+        LinearLayout presetRow = new LinearLayout(this);
+        presetRow.setOrientation(LinearLayout.HORIZONTAL);
+        presetRow.setPadding(0, dp(6), 0, 0);
+        for (String preset : new String[]{"45", "60", "80", "105"}) {
+            Button presetButton = hudButton(preset, getColor(R.color.hud_secondary));
+            presetButton.setOnClickListener(v -> {
+                fee.setText(preset);
+                fee.setSelection(fee.getText().length());
+            });
+            presetRow.addView(presetButton);
+        }
+        panel.addView(presetRow);
+
+        String[][] keypad = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {".", "0", "⌫"}};
+        for (String[] rowKeys : keypad) {
+            LinearLayout keyRow = new LinearLayout(this);
+            keyRow.setOrientation(LinearLayout.HORIZONTAL);
+            keyRow.setPadding(0, dp(4), 0, 0);
+            for (String keyText : rowKeys) {
+                Button keyButton = hudButton(keyText, getColor(R.color.hud_secondary));
+                LinearLayout.LayoutParams keyParams = (LinearLayout.LayoutParams) keyButton.getLayoutParams();
+                keyParams.height = dp(42);
+                keyButton.setLayoutParams(keyParams);
+                keyButton.setOnClickListener(v -> {
+                    String current = fee.getText().toString();
+                    if ("⌫".equals(keyText)) {
+                        if (!current.isEmpty()) {
+                            fee.setText(current.substring(0, current.length() - 1));
+                        }
+                    } else if (".".equals(keyText)) {
+                        if (!current.contains(".")) {
+                            fee.setText(current + ".");
+                        }
+                    } else {
+                        fee.setText(current + keyText);
+                    }
+                    fee.setSelection(fee.getText().length());
+                });
+                keyRow.addView(keyButton);
+            }
+            panel.addView(keyRow);
+        }
+
 
         // 專法服務期間從「接單」起算：允許回填已過分鐘（0/1/2/5）。
         final int[] acceptOffset = {0};

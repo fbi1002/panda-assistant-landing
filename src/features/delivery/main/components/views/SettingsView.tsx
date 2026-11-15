@@ -190,7 +190,7 @@ export const SettingsView = ({
       <Card className="border-primary/15 bg-card/90">
         <CardHeader className="space-y-1 p-4 pb-2">
           <CardTitle className="text-base font-black">懸浮 HUD</CardTitle>
-          <CardDescription className="text-xs">完整版顯示全部指標；精簡版只顯示即時收入數字</CardDescription>
+          <CardDescription className="text-xs">完整版顯示全部指標；精簡版只顯示即時收入數字。注意：少數 App（系統設定、銀行、權限畫面）會依 Android 安全機制主動隱藏懸浮窗，回到桌面或原 App 就會恢復。</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 p-4 pt-0">
           <ToggleRow
