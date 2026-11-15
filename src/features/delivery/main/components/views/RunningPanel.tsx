@@ -7,7 +7,6 @@ import { Label } from "@/components/ui/label";
 import { Clock, ClipboardList, Pencil, Trash2 } from 'lucide-react';
 import type { Order, PendingUndoAction } from "@/features/delivery/main/types";
 import { HUALIEN_FIXED_FEE } from "@/features/delivery/main/lib/offer-evaluation";
-import { NET_PER_KM_MIN_DISTANCE_KM, NET_PER_KM_MIN_ELAPSED_SECONDS } from "@/features/delivery/main/lib/metrics";
 import { RunFooterActions } from "@/features/delivery/main/components/views/RunFooterActions";
 
 export interface RunningPanelProps {
@@ -23,7 +22,6 @@ export interface RunningPanelProps {
     activeFee: number;
     activeEstTime: number;
     gpsDistanceKm: number;
-    globalNetPerKm: number | null;
     distanceCorrectionEnabled: boolean;
     distanceResetUsed: boolean;
     resetDistanceOnce: () => void;
@@ -66,7 +64,6 @@ export const RunningPanel = ({
     activeFee,
     activeEstTime,
     gpsDistanceKm,
-    globalNetPerKm,
     distanceCorrectionEnabled,
     distanceResetUsed,
     resetDistanceOnce,
@@ -162,13 +159,13 @@ export const RunningPanel = ({
                     <div className="rounded-2xl border border-primary/15 bg-background/90 p-3">
                         <div className="flex items-start justify-between gap-4">
                             <div>
-                                <Label className="text-xs font-semibold text-muted-foreground">淨利效率 / 距離</Label>
-                                <p className="mt-1 text-[11px] text-muted-foreground">已記錄距離 {gpsDistanceKm.toFixed(2)} km</p>
-                                {globalNetPerKm === null && (
-                                    <p className="mt-1 text-[11px] text-muted-foreground">
-                                        至少滿 {NET_PER_KM_MIN_DISTANCE_KM.toFixed(1)} km 且 {Math.ceil(NET_PER_KM_MIN_ELAPSED_SECONDS / 60)} 分鐘後，才會顯示每公里淨利。
-                                    </p>
-                                )}
+                                <Label className="text-xs font-semibold text-muted-foreground">時間效益 / 工時</Label>
+                                <p className="mt-1 text-[11px] text-muted-foreground">
+                                    已跑 {formatMmSs(sharedRunElapsedSeconds)}，剩餘約 {Math.ceil(projectedRemainingSeconds / 60)} 分
+                                </p>
+                                <p className="mt-1 text-[11px] text-muted-foreground">
+                                    GPS 距離 {gpsDistanceKm.toFixed(2)} km（僅記錄，專法報酬不看里程）
+                                </p>
                                 {distanceCorrectionEnabled && (
                                     <Button
                                         type="button"
@@ -182,9 +179,12 @@ export const RunningPanel = ({
                                     </Button>
                                 )}
                             </div>
-                            <p className="shrink-0 text-3xl font-black text-primary">
-                                {globalNetPerKm !== null ? globalNetPerKm.toFixed(1) : '--'}
-                            </p>
+                            <div className="shrink-0 text-right">
+                                <p className="text-3xl font-black text-primary">
+                                    {globalCpm > 0 ? Math.round(globalCpm * 60) : '--'}
+                                </p>
+                                <p className="mt-1 text-[10px] text-muted-foreground">元 / 小時</p>
+                            </div>
                         </div>
                     </div>
                 </CardContent>

@@ -46,7 +46,6 @@ import {
 import { HudDebugPanel } from '@/features/delivery/main/hud/HudDebugPanel';
 import {
   calcGlobalCpm,
-  calcNetPerKm,
   calcPlannedFee,
   calcPlannedMinutes,
   calcRemainingSeconds,
@@ -515,12 +514,7 @@ export default function DeliveryDashboard() {
   const globalCpm = useMemo(() => calcGlobalCpm(totalPlannedFee, plannedMinutes), [totalPlannedFee, plannedMinutes]);
   const runElapsedSeconds = appState === 'running' && runStartTime ? Math.max(0, (now - runStartTime) / 1000) : 0;
   const projectedRemainingSeconds = useMemo(() => calcRemainingSeconds(orders, currentLegIndex), [orders, currentLegIndex]);
-  const globalNetPerKm = calcNetPerKm({
-    totalFee: totalPlannedFee,
-    distanceKm: runDistanceKm,
-    variableCostPerKm,
-    elapsedSeconds: runElapsedSeconds,
-  });
+  // 專法報酬只看時間，不再計算「每公里淨利」（距離僅作 GPS 記錄）。
   const pendingQueueCount = Math.max(0, orders.length - currentLegIndex - 1);
 
   const takeRatePercent = calcTakeRatePercent(data.acceptedOfferCount, data.appearedOfferCount);
@@ -982,14 +976,14 @@ export default function DeliveryDashboard() {
     () => ({
       runTime: formatStopwatch(runElapsedSeconds),
       timeEfficiency: String(Math.round(globalCpm)),
-      distanceEfficiency: globalNetPerKm === null ? '--' : String(Math.round(globalNetPerKm)),
+      distanceEfficiency: String(Math.round(globalCpm * 60)),
       distanceKm: runDistanceKm.toFixed(1),
       feeText: `$${(appState === 'running' ? totalPlannedFee : feeValue).toFixed(0)}`,
       orderText: appState === 'running' ? `${Math.min(currentLegIndex + 1, orders.length)}/${orders.length}` : `${batchCount} 單`,
-      estimatedKmText: idleEval.estimatedKm.toFixed(1),
+      estimatedKmText: idleEval.estimatedKm > 0 ? idleEval.estimatedKm.toFixed(1) : '--',
       isLastLeg,
     }),
-    [appState, batchCount, currentLegIndex, feeValue, globalCpm, globalNetPerKm, idleEval.estimatedKm, isLastLeg, orders.length, runDistanceKm, runElapsedSeconds, totalPlannedFee]
+    [appState, batchCount, currentLegIndex, feeValue, globalCpm, idleEval.estimatedKm, isLastLeg, orders.length, runDistanceKm, runElapsedSeconds, totalPlannedFee]
   );
 
   useEffect(() => {
@@ -1219,7 +1213,6 @@ export default function DeliveryDashboard() {
             activeFee={activeOrder?.fee ?? 0}
             activeEstTime={activeOrder?.estTime ?? 0}
             gpsDistanceKm={runDistanceKm}
-            globalNetPerKm={globalNetPerKm}
             distanceCorrectionEnabled={settings.distanceCorrectionEnabled}
             distanceResetUsed={distanceResetUsed}
             resetDistanceOnce={resetDistanceOnce}

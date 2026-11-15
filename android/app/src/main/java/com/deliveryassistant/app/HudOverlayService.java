@@ -278,12 +278,17 @@ public class HudOverlayService extends Service {
         if (efficiencyView != null) {
             String time = json.optString("timeEfficiency", "--");
             String distance = json.optString("distanceEfficiency", "--");
-            efficiencyView.setText("每分 $" + time + " ｜ 每km $" + distance);
+            efficiencyView.setText("每分 $" + time + " ｜ 每時 $" + distance);
         }
         if (distanceView != null) {
             String km = json.optString("distanceKm", "0.0");
             String est = json.optString("estimatedKmText", "--");
-            distanceView.setText("里程 " + km + "km ｜ 預估 " + est + "km");
+            // 專法只看時間，沒有預估里程時不再顯示「預估 --km」。
+            if ("--".equals(est) || "-".equals(est)) {
+                distanceView.setText("里程 " + km + "km");
+            } else {
+                distanceView.setText("里程 " + km + "km ｜ 預估 " + est + "km");
+            }
         }
         if (completeButton != null) {
             completeButton.setText(lastLeg ? "完成配送" : "下一站");
