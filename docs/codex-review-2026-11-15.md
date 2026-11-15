@@ -194,3 +194,58 @@ A docs/real-device-checklist.md, scripts/verify-version.mjs
 
 - foodpanda 報酬明細（2026-10-26～11-08，237 筆）由使用者提供，已用於反推費率；本文只引用彙總數字（預估 14,384.47 / 調整 958.89 / 最終 15,343.36 / 首頁 14,385・959・15,469 / 小費 135 / 手續費 10）。
 - 法律依據：《外送員權益保障及外送平臺管理法》施行細則（2026-07-21 施行）第 2、3、4、7、9、14 條。
+
+---
+
+## 8. 第二輪（同日追加）：P0 資料遺失修正與入帳分離
+
+### 8.1 修的 P0：按「編輯紀錄」會刪掉該筆
+
+`src/app/page.tsx` 原實作（已刪除）：
+
+```ts
+const handleEditRun = useCallback((runId: string) => {
+  setData((prev) => ({
+    ...prev,
+    history: prev.history.filter((run) => run.id !== runId),  // ← 按編輯＝刪除
+  }));
+}, []);
+```
+
+- 影響：戰績頁任一筆紀錄按「編輯紀錄」→ **該筆直接消失**，無確認、無提示。
+- 修法：
+  - 新增純函式 `applyRunEdit(run, patch)`（`lib/run-utils.ts`）：只更新收入／工時／平台實付，重算 `cpm`、`netProfit`、`payoutAdjustment`。
+  - `page.tsx` 改為 `handleUpdateRun`（就地更新，不動筆數）。
+  - 戰績頁改成行內編輯表單（收入／工時（分）／平台實付 → 儲存／取消）。
+  - 刪除鈕加上 `window.confirm` 二次確認。
+- 測試：`src/lib/run-edit.test.ts`（5 條），第一條明寫「編輯不會刪掉紀錄，只改指定欄位」。
+
+### 8.2 新增：平台實付入帳（收入與補差分開）
+
+- `Run` 新增 `platformPaid?: number`（手動登錄平台報表金額）。
+- 補差 = `max(0, platformPaid − estimatedReward)`，與「收入」分開顯示。
+- 實機驗證：收入 150、預估 105、平台實付 180 → 顯示「平台實付 $180.00 / 補差 $75.00」。
+
+### 8.3 順手修的兩個顯示 bug
+
+| 問題 | 原因 | 修法 |
+|---|---|---|
+| 紀錄列顯示 `Invalid Date` | 日期標籤用 `new Date(run.id)`，而 id 是 `run-<epoch>` | 改用 `parseRunDate(run)` |
+| 編輯輸入可打出 `150.135` | 清理只濾掉非數字與點，允許多個小數點 | 新增 `normalizeEditAmount()`：單一小數點、整數 6 位、小數 2 位 |
+
+### 8.4 本輪驗證
+
+| 項目 | 結果 |
+|---|---|
+| `tsc --noEmit` | 0 錯誤 |
+| 測試 | **66/66**（原 61 + 新增 5） |
+| build / APK | 成功，SHA256（見最新 commit） |
+| 模擬器實測 | 編輯 105→150 成功且紀錄保留；`$25.0/分`、`$1500/時` 重算正確；平台實付 180 → 補差 75 |
+| 截圖 | `reports/edit-9-saved.png`、`reports/edit-12-saved.png`、`reports/edit-13-paid.png` |
+
+### 8.5 仍未處理（留給下一輪）
+
+- Codex 提到的「按期扣費（結算期）」與「MIG9 月租自動計入淨利」尚未實作；目前月租 498 只在設定頁存在，未從任何淨利扣除。
+- 費率生效日（`legalRatesThrough` 2026-12-31）已存在，但**沒有 UI 提示「超出期間」以外的說明**。
+- 「編輯紀錄」與鍵盤同時出現時，表單會被鍵盤遮住（可用，但體驗待改善）。
+- 真機（S25 Plus）尚未驗收；ADB 目前只有 Pixel 6 模擬器。

@@ -314,7 +314,7 @@ export const SettingsView = ({
           <CardHeader className="space-y-1 p-4 pb-2">
             <CardTitle className="text-base font-black">計算規則</CardTitle>
             <CardDescription className="text-xs">
-              專法下限依每筆服務時間試算。里程與成本仍用過渡費率。切到舊制時會停用法定檢查。
+              專法下限依每筆服務時間試算（每單 45 元起、每分鐘 4.0833 元），里程不列入報酬。切到舊制時會停用法定檢查。
             </CardDescription>
           </CardHeader>
           <CardContent className="grid grid-cols-2 gap-2 p-4 pt-0">

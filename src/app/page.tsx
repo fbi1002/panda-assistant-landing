@@ -61,6 +61,7 @@ import {
 import {
   buildDailySnapshotCsv,
   buildDailySnapshotFileName,
+  applyRunEdit,
   buildHistoryCsv,
   buildHistoryCsvFileName,
   clampBatchCount,
@@ -866,12 +867,23 @@ export default function DeliveryDashboard() {
     [patchData]
   );
 
-  const handleEditRun = useCallback((runId: string) => {
-    setData((prev) => ({
-      ...prev,
-      history: prev.history.filter((run) => run.id !== runId),
-    }));
-  }, []);
+  /**
+   * 編輯單筆戰績。
+   *
+   * ⚠️ 舊版 bug：`handleEditRun` 的實作是 `history.filter(run => run.id !== runId)`，
+   * 也就是「按編輯＝刪除」，而且沒有確認。現在改成真正的就地更新（收入／工時／平台實付）。
+   */
+  const handleUpdateRun = useCallback(
+    (runId: string, patch: { fee?: number; durationSeconds?: number; platformPaid?: number }) => {
+      patchData((prev) => ({
+        ...prev,
+        history: prev.history.map((run) =>
+          run.id === runId ? applyRunEdit(run as Run, patch) : run
+        ),
+      }));
+    },
+    [patchData]
+  );
 
   const handleDeleteRun = useCallback((runId: string) => {
     setData((prev) => ({ ...prev, history: prev.history.filter((run) => run.id !== runId) }));
@@ -1290,7 +1302,7 @@ export default function DeliveryDashboard() {
               void handleExportCSV();
             }}
             handleNewShift={handleNewShift}
-            handleEditRun={handleEditRun}
+            handleUpdateRun={handleUpdateRun}
             handleDeleteRun={handleDeleteRun}
             onlineSeconds={data.onlineSeconds}
             idleSeconds={data.idleSeconds}

@@ -355,3 +355,50 @@ export const resolveHistoryVehicleId = (run: OldRun | Run): string => {
   const raw = typeof run.vehicleId === 'string' ? run.vehicleId : '';
   return raw || normalizeVehicleId(null);
 };
+
+/**
+ * 編輯單筆戰績的三個使用者可控欄位：收入、實際工時、平台實付。
+ *
+ * 背景 bug：舊版「編輯紀錄」按鈕的實作是 `filter(run.id !== runId)`，
+ * 按下去會直接把該筆紀錄刪掉（資料遺失，且無確認）。
+ * 這裡把「編輯」寫成純函式，讓 UI 與測試共用同一套重算規則。
+ *
+ * 重算規則：
+ * - cpm = 收入 ÷ 工時(分)
+ * - netProfit = 收入 − 該筆變動成本
+ * - 有填平台實付時，補差 = max(0, 平台實付 − 預估報酬)
+ */
+export interface RunEditPatch {
+  fee?: number;
+  durationSeconds?: number;
+  platformPaid?: number;
+}
+
+export const applyRunEdit = (run: Run, patch: RunEditPatch): Run => {
+  const toMoney = (value: unknown, fallback: number): number => {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return fallback;
+    return Math.max(0, Math.round(numeric * 100) / 100);
+  };
+  const fee = patch.fee === undefined ? Number(run.fee || 0) : toMoney(patch.fee, Number(run.fee || 0));
+  const duration = patch.durationSeconds === undefined
+    ? Number(run.duration || 0)
+    : Math.max(0, Math.round(Number(patch.durationSeconds) || 0));
+  const estimated = Number(run.estimatedReward ?? fee);
+  const platformPaid = patch.platformPaid === undefined
+    ? run.platformPaid
+    : toMoney(patch.platformPaid, Number(run.platformPaid ?? 0));
+  const payoutAdjustment = platformPaid === undefined
+    ? run.payoutAdjustment
+    : Math.max(0, Math.round((Number(platformPaid) - estimated) * 100) / 100);
+  const cpm = duration > 0 ? fee / (duration / 60) : 0;
+  return {
+    ...run,
+    fee,
+    duration,
+    cpm,
+    netProfit: Math.round((fee - Number(run.variableCostTotal || 0)) * 100) / 100,
+    platformPaid,
+    payoutAdjustment,
+  };
+};

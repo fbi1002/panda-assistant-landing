@@ -26,7 +26,7 @@ export interface HistoryViewProps {
     activeVehicleId: VehicleId;
     handleExportCSV: () => void;
     handleNewShift: () => void;
-    handleEditRun: (runId: string) => void;
+    handleUpdateRun: (runId: string, patch: { fee?: number; durationSeconds?: number; platformPaid?: number }) => void;
     handleDeleteRun: (runId: string) => void;
     onlineSeconds: number;
     idleSeconds: number;
@@ -53,7 +53,7 @@ export const HistoryView = ({
     activeVehicleId,
     handleExportCSV,
     handleNewShift,
-    handleEditRun,
+    handleUpdateRun,
     handleDeleteRun,
     onlineSeconds,
     idleSeconds,
@@ -123,6 +123,21 @@ export const HistoryView = ({
         return Array.from(monthSet).sort((a, b) => b.localeCompare(a));
     }, [records, currentMonthKey, snapshotRecords, maintenanceByMonth]);
     const [selectedMonthKey, setSelectedMonthKey] = useState(currentMonthKey);
+    // 戰績紀錄的行內編輯（收入／工時／平台實付）。舊版「編輯紀錄」實際會刪除該筆，已改為真正更新。
+    const [editingRunId, setEditingRunId] = useState<string | null>(null);
+    const [editFee, setEditFee] = useState('');
+    const [editMinutes, setEditMinutes] = useState('');
+    const [editPaid, setEditPaid] = useState('');
+
+    /** 只允許一個小數點、最多 6 位整數與 2 位小數（避免出現 `150.135` 這種輸入）。 */
+    const normalizeEditAmount = (value: string): string => {
+        const cleaned = value.replace(/[^\d.]/g, '');
+        const firstDot = cleaned.indexOf('.');
+        const intPart = (firstDot < 0 ? cleaned : cleaned.slice(0, firstDot)).slice(0, 6);
+        if (firstDot < 0) return intPart;
+        const decPart = cleaned.slice(firstDot + 1).replace(/\./g, '').slice(0, 2);
+        return `${intPart}.${decPart}`;
+    };
 
     useEffect(() => {
         if (availableMonthKeys.includes(selectedMonthKey)) return;
@@ -787,7 +802,13 @@ export const HistoryView = ({
                                                     <div className="grid w-full grid-cols-4 items-center gap-2 text-left">
                                                         <div className="flex flex-col">
                                                             <span className="font-semibold">{run.time}</span>
-                                                            <span className="text-xs text-muted-foreground">{new Date(run.id).toLocaleDateString()}</span>
+                                                            <span className="text-xs text-muted-foreground">
+                                                                {(() => {
+                                                                    // 舊版直接 new Date(run.id)，遇到 `run-<epoch>` 會顯示 Invalid Date。
+                                                                    const parsed = parseRunDate(run);
+                                                                    return parsed ? parsed.toLocaleDateString() : '';
+                                                                })()}
+                                                            </span>
                                                         </div>
                                                         <div className="text-center font-mono text-sm">{run.orderCount} 單</div>
                                                         <div className="text-center font-mono text-base font-semibold text-primary">${Number(run.fee || 0).toFixed(2)}</div>
@@ -823,16 +844,77 @@ export const HistoryView = ({
                                                             ? `${Math.round(Number((run as any).duration) / 60 / Number((run as any).orderCount))} 分`
                                                             : '--'}
                                                     </div>
+                                                    {((run as any)?.platformPaid !== undefined || (run as any)?.payoutAdjustment !== undefined) && (
+                                                        <div className="mt-1 px-2 text-xs text-muted-foreground">
+                                                            平台實付 {(run as any)?.platformPaid !== undefined ? `$${Number((run as any).platformPaid).toFixed(2)}` : '--'}
+                                                            {' / '}
+                                                            補差 ${Number((run as any)?.payoutAdjustment || 0).toFixed(2)}
+                                                        </div>
+                                                    )}
+                                                    {editingRunId === run.id ? (
+                                                        <div className="mt-3 space-y-2 rounded-xl border border-border bg-background p-3">
+                                                            <div className="grid grid-cols-3 gap-2">
+                                                                <div className="space-y-1">
+                                                                    <Label className="text-[11px] text-muted-foreground">收入</Label>
+                                                                    <Input inputMode="decimal" value={editFee} onChange={(event) => setEditFee(normalizeEditAmount(event.target.value))} />
+                                                                </div>
+                                                                <div className="space-y-1">
+                                                                    <Label className="text-[11px] text-muted-foreground">工時（分）</Label>
+                                                                    <Input inputMode="decimal" value={editMinutes} onChange={(event) => setEditMinutes(normalizeEditAmount(event.target.value))} />
+                                                                </div>
+                                                                <div className="space-y-1">
+                                                                    <Label className="text-[11px] text-muted-foreground">平台實付</Label>
+                                                                    <Input inputMode="decimal" value={editPaid} onChange={(event) => setEditPaid(normalizeEditAmount(event.target.value))} />
+                                                                </div>
+                                                            </div>
+                                                            <div className="flex justify-end gap-2">
+                                                                <Button variant="outline" size="sm" onClick={() => setEditingRunId(null)}>取消</Button>
+                                                                <Button
+                                                                    size="sm"
+                                                                    onClick={() => {
+                                                                        const minutes = Number(editMinutes);
+                                                                        handleUpdateRun(run.id, {
+                                                                            fee: editFee === '' ? undefined : Number(editFee),
+                                                                            durationSeconds: Number.isFinite(minutes) ? Math.round(minutes * 60) : undefined,
+                                                                            platformPaid: editPaid === '' ? undefined : Number(editPaid),
+                                                                        });
+                                                                        setEditingRunId(null);
+                                                                    }}
+                                                                >
+                                                                    儲存
+                                                                </Button>
+                                                            </div>
+                                                        </div>
+                                                    ) : (
                                                     <div className="mt-3 flex justify-end gap-2">
-                                                        <Button variant="outline" size="sm" onClick={() => handleEditRun(run.id)}>
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            onClick={() => {
+                                                                setEditingRunId(run.id);
+                                                                setEditFee(String(Number((run as any)?.fee || 0).toFixed(2)));
+                                                                setEditMinutes(String(Math.round(Number((run as any)?.duration || 0) / 60)));
+                                                                setEditPaid((run as any)?.platformPaid !== undefined ? String((run as any).platformPaid) : '');
+                                                            }}
+                                                        >
                                                             <Pencil className="mr-2 h-4 w-4" />
                                                             編輯紀錄
                                                         </Button>
-                                                        <Button variant="destructive" size="sm" onClick={() => handleDeleteRun(run.id)}>
+                                                        <Button
+                                                            variant="destructive"
+                                                            size="sm"
+                                                            onClick={() => {
+                                                                if (typeof window !== 'undefined' && !window.confirm('確定刪除這筆紀錄？此動作無法復原。')) {
+                                                                    return;
+                                                                }
+                                                                handleDeleteRun(run.id);
+                                                            }}
+                                                        >
                                                             <Trash2 className="mr-2 h-4 w-4" />
                                                             刪除紀錄
                                                         </Button>
                                                     </div>
+                                                    )}
                                                 </AccordionContent>
                                             </AccordionItem>
                                         ))}

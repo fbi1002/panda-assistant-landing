@@ -84,6 +84,8 @@ export interface Run {
   actualReward?: number;
   /** 平台補的差額（= 最終發放 − 預估報酬，僅正值）。 */
   payoutAdjustment?: number;
+  /** 使用者從平台報表登錄的實際入帳金額（手動登錄，用於核對補差）。 */
+  platformPaid?: number;
 }
 
 /**
