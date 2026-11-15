@@ -9,6 +9,25 @@ import {
   shouldScheduleAutoSimplify,
 } from '../features/delivery/main/hud/hud-controller';
 
+test('parseHudAction 支援逐單金額（夾單／疊單每單不同金額）', () => {
+  const action = parseHudAction('start_delivery:53.09+61.26|2');
+  assert.equal(action.kind, 'start_delivery');
+  assert.equal(action.count, 2);
+  assert.deepEqual(action.feeTexts, ['53.09', '61.26']);
+
+  const intent = decideHudIntent(action, { appState: 'idle', hasOrders: false, isLastLeg: false, autoSimplified: false });
+  assert.equal(intent.type, 'start_delivery');
+  assert.deepEqual(intent.type === 'start_delivery' ? intent.fees : [], [53.09, 61.26]);
+
+  // 單筆仍然可用
+  assert.deepEqual(parseHudAction('start_delivery:45|1').feeTexts, ['45.00']);
+  // 任何一段不是合法金額 → 整筆視為 unknown（不半套套用）
+  assert.equal(parseHudAction('start_delivery:53.09+abc|2').kind, 'unknown');
+
+  const addOn = parseHudAction('add_on:39+39|2');
+  assert.deepEqual(addOn.feeTexts, ['39.00', '39.00']);
+});
+
 test('parseHudAction 支援接單偏移（第三段分鐘）', () => {
   // 專法服務期間從接單起算：HUD 回填「已過 2 分」→ start_delivery:105|1|2
   const action = parseHudAction('start_delivery:105|1|2');
@@ -53,7 +72,7 @@ test('parseHudAction recognises control actions', () => {
 test('decideHudIntent guards start_delivery against double start', () => {
   const action = parseHudAction('start_delivery:60|1');
   const idle = decideHudIntent(action, { appState: 'idle', hasOrders: false, isLastLeg: false, autoSimplified: false });
-  assert.deepEqual(idle, { type: 'start_delivery', fee: 60, feeText: '60.00', count: 1, acceptOffsetMinutes: 0 });
+  assert.deepEqual(idle, { type: 'start_delivery', fee: 60, feeText: '60.00', count: 1, acceptOffsetMinutes: 0, fees: [60] });
 
   const running = decideHudIntent(action, { appState: 'running', hasOrders: true, isLastLeg: false, autoSimplified: false });
   assert.equal(running.type, 'ignore');
@@ -67,6 +86,7 @@ test('decideHudIntent only opens add-on while running', () => {
     type: 'open_add_on',
     feeText: '105.00',
     count: 2,
+    fees: [105],
   });
 });
 

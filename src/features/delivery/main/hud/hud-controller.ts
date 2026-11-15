@@ -32,6 +32,11 @@ export interface HudAction {
   /** 單數（start_delivery / add_on 才有），1–3。 */
   count?: number;
   /**
+   * 逐單金額（夾單／疊單每單金額不同時使用）。
+   * 動作格式：`start_delivery:53.09+61.26|2`；只有一筆時等同 `feeText`。
+   */
+  feeTexts?: string[];
+  /**
    * 接單已過幾分鐘（start_delivery 才有，0–30）。
    * 專法的服務期間從「接單」起算，HUD 上讓使用者補填已經過的時間。
    */
@@ -39,9 +44,9 @@ export interface HudAction {
 }
 
 export type HudIntent =
-  | { type: 'start_delivery'; fee: number; feeText: string; count: number; acceptOffsetMinutes: number }
+  | { type: 'start_delivery'; fee: number; feeText: string; count: number; acceptOffsetMinutes: number; fees: number[] }
   | { type: 'complete_leg' }
-  | { type: 'open_add_on'; feeText: string; count: number }
+  | { type: 'open_add_on'; feeText: string; count: number; fees: number[] }
   | { type: 'expand_full' }
   | { type: 'ignore'; reason: string };
 
@@ -102,12 +107,15 @@ export const parseHudAction = (raw: string | null | undefined): HudAction => {
     case 'start_delivery':
     case 'add_on': {
       const [feePart, countPart, offsetPart] = payload.split('|');
-      const feeText = normalizeFeeText(feePart);
-      if (!feeText) return { kind: 'unknown', raw: text };
+      // 逐單金額以 `+` 分隔（例：53.09+61.26），單筆時就是一個值。
+      const normalized = feePart.split('+').map((part) => normalizeFeeText(part));
+      if (normalized.some((value) => value === null)) return { kind: 'unknown', raw: text };
+      const feeTexts = normalized as string[];
       return {
         kind: head,
         raw: text,
-        feeText,
+        feeText: feeTexts[0],
+        feeTexts,
         count: clampCount(Number(countPart ?? 1)),
         acceptOffsetMinutes: head === 'start_delivery' ? clampAcceptOffset(offsetPart) : 0,
       };
@@ -138,6 +146,7 @@ export const decideHudIntent = (action: HudAction, context: HudDecisionContext):
         feeText: action.feeText,
         count: action.count ?? 1,
         acceptOffsetMinutes: clampAcceptOffset(action.acceptOffsetMinutes),
+        fees: (action.feeTexts ?? [action.feeText]).map((value) => Number(value)),
       };
     }
     case 'add_on': {
@@ -145,7 +154,12 @@ export const decideHudIntent = (action: HudAction, context: HudDecisionContext):
         return { type: 'ignore', reason: 'not_running' };
       }
       if (!action.feeText) return { type: 'ignore', reason: 'missing_fee' };
-      return { type: 'open_add_on', feeText: action.feeText, count: action.count ?? 1 };
+      return {
+        type: 'open_add_on',
+        feeText: action.feeText,
+        count: action.count ?? 1,
+        fees: (action.feeTexts ?? [action.feeText]).map((value) => Number(value)),
+      };
     }
     case 'next_leg': {
       if (context.appState !== 'running' || !context.hasOrders) return { type: 'ignore', reason: 'not_running' };

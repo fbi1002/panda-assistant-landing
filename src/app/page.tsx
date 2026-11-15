@@ -246,6 +246,8 @@ export default function DeliveryDashboard() {
   const [pendingUndo, setPendingUndo] = useState<PendingUndoAction | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [addOnDraft, setAddOnDraft] = useState<{ feeInput: string; count: number }>({ feeInput: '', count: 1 });
+  /** HUD 夾單帶入的逐單金額（多筆時使用，沒有就依總額平均拆分）。 */
+  const [addOnFees, setAddOnFees] = useState<number[] | null>(null);
   const [hudAutoSimplified, setHudAutoSimplified] = useState(false);
 
   // 專法規則版本：設定頁可切換 legacy / act-20260721，選擇存進 localStorage。
@@ -648,15 +650,22 @@ export default function DeliveryDashboard() {
   );
 
   const startDeliveryWith = useCallback(
-    (params: { fee: string; count: number; minutes: number; acceptOffsetSeconds?: number }) => {
-      const totalFee = Number(params.fee || 0);
+    (params: { fee: string; count: number; minutes: number; acceptOffsetSeconds?: number; fees?: number[] }) => {
+      const providedFees = Array.isArray(params.fees) && params.fees.length > 0
+        ? params.fees.map((value) => Number(value)).filter((value) => Number.isFinite(value) && value > 0)
+        : [];
+      const totalFee = providedFees.length > 0
+        ? providedFees.reduce((sum, value) => sum + value, 0)
+        : Number(params.fee || 0);
       // 歷史 bug：「按了開始配送卻沒反應」。原因是時間欄位可能為空/未同步，
       // 舊版直接 return。這裡改成有金額就一定要動，缺時間時用 20 分鐘的保守預設，
       // 讓使用者至少進得去跑單中，之後可在跑單頁調整。
       const minutes = Number(params.minutes || 0) > 0 ? Number(params.minutes) : 20;
       if (!Number.isFinite(totalFee) || totalFee <= 0) return;
       const count = clampBatchCount(params.count);
-      const fees = splitFeeAcrossOrders(totalFee, count);
+      const fees = providedFees.length === count
+        ? providedFees.map((value) => Math.round(value * 100) / 100)
+        : splitFeeAcrossOrders(totalFee, count);
       const perOrderMinutes = minutes / count;
       /**
        * 專法的服務期間從「接單」起算（前往店家＋候餐＋配送都在內）。
@@ -799,7 +808,11 @@ export default function DeliveryDashboard() {
         return;
       }
       const safeCount = clampBatchCount(count);
-      const fees = splitFeeAcrossOrders(fee, safeCount);
+      const provided = addOnFees && addOnFees.length === safeCount
+        ? addOnFees.map((value) => Math.round(value * 100) / 100)
+        : null;
+      const fees = provided ?? splitFeeAcrossOrders(fee, safeCount);
+      setAddOnFees(null);
       const acceptedAt = Date.now();
       const added: Order[] = fees.map((item) =>
         createOrder({ fee: item, estTime: Math.max(1, (Number(estTimeInput || 0) || 0) / safeCount), status: 'pending', acceptedAt })
@@ -1144,6 +1157,7 @@ export default function DeliveryDashboard() {
           count: intent.count,
           minutes,
           acceptOffsetSeconds: intent.acceptOffsetMinutes > 0 ? intent.acceptOffsetMinutes * 60 : DEFAULT_ACCEPT_OFFSET_SECONDS,
+          fees: intent.fees,
         });
         break;
       }
@@ -1152,6 +1166,7 @@ export default function DeliveryDashboard() {
         break;
       case 'open_add_on':
         setAddOnDraft({ feeInput: intent.feeText, count: intent.count });
+        setAddOnFees(intent.fees);
         setTab('calculator');
         setActiveModal('addOn');
         break;
