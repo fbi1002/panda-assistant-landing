@@ -44,6 +44,11 @@ export interface IdlePanelProps {
     estTimeInput: string;
     handleClearInputs: () => void;
     handleStartDelivery: () => void;
+    /**
+     * 是否顯示「距離模型」相關欄位（預估距離／里程成本／隱藏距離費）。
+     * 專法計價只看時間，platform 模式應傳 false，避免誤導使用者以為報酬跟里程有關。
+     */
+    showDistanceModel?: boolean;
 }
 
 export const IdlePanel = ({
@@ -72,6 +77,7 @@ export const IdlePanel = ({
     estTimeInput,
     handleClearInputs,
     handleStartDelivery,
+    showDistanceModel = true,
 }: IdlePanelProps) => {
     const vehicleName = getVehicleDisplayName(activeVehicle);
     const activePowerModeLabel = POWER_MODE_LABEL[activePowerMode];
@@ -195,11 +201,14 @@ export const IdlePanel = ({
                         </div>
                         {lowFeeWarning && (
                             <p className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-semibold text-destructive">
-                                此單低於風險門檻，隱藏距離費可能低於 ${HUALIEN_ADDON_HIDDEN_DISTANCE_RISK_FEE.toFixed(0)}，請謹慎評估。
+                                {showDistanceModel
+                                    ? `此單低於風險門檻，隱藏距離費可能低於 $${HUALIEN_ADDON_HIDDEN_DISTANCE_RISK_FEE.toFixed(0)}，請謹慎評估。`
+                                    : '此單的每分鐘報酬偏低，請謹慎評估。'}
                             </p>
                         )}
                     </div>
 
+                    {showDistanceModel && (
                     <div className="grid grid-cols-2 gap-2">
                         <div className="rounded-2xl border border-[#754b65] bg-[#3d2335] px-3 py-2">
                             <p className="text-[10px] font-semibold text-[#ffd7ea]">預估距離</p>
@@ -210,7 +219,9 @@ export const IdlePanel = ({
                             <p className="mt-1 text-base font-black text-foreground">${HUALIEN_FIXED_FEE.toFixed(0)}</p>
                         </div>
                     </div>
+                    )}
 
+                    {showDistanceModel && (
                     <div className="grid grid-cols-2 gap-2">
                         <div className="rounded-2xl border border-border/70 bg-muted/45 px-3 py-2">
                             <p className="text-[10px] font-semibold text-muted-foreground">預估成本</p>
@@ -221,18 +232,23 @@ export const IdlePanel = ({
                             <p className="mt-1 text-base font-black text-primary">${netProfit.toFixed(0)}</p>
                         </div>
                     </div>
+                    )}
 
                     <div className="space-y-1 rounded-2xl border border-border/70 bg-background px-3 py-3">
                         <div className="flex items-center justify-between">
                             <Label className="text-xs font-semibold text-muted-foreground">預估時間</Label>
                             <p className="text-lg font-black text-foreground">{estTimeInput || '0'} 分</p>
                         </div>
-                        <p className="text-[11px] text-muted-foreground">
-                            隱藏距離費估算：{idleEval.hiddenDistanceFee.toFixed(2)}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                            {vehicleName} 每公里成本約 ${activeVehicleVariableCostPerKm.toFixed(2)}
-                        </p>
+                        {showDistanceModel && (
+                            <>
+                                <p className="text-[11px] text-muted-foreground">
+                                    隱藏距離費估算：{idleEval.hiddenDistanceFee.toFixed(2)}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground">
+                                    {vehicleName} 每公里成本約 ${activeVehicleVariableCostPerKm.toFixed(2)}
+                                </p>
+                            </>
+                        )}
                     </div>
                 </CardContent>
             </Card>

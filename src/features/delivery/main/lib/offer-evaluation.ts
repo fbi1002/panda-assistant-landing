@@ -259,16 +259,25 @@ export const evaluateOffer = (
   const baseCost = calcBaseCost(orderType, orderCount, rules);
   const variableFee = Math.max(0, rewardBase - rules.fixedFee);
   const unscaledFee = multiplier > 0 ? variableFee / multiplier : variableFee;
-  const hiddenDistanceFee = unscaledFee - baseCost;
-  const estimatedKm =
-    hiddenDistanceFee <= 0
+  /**
+   * 專法計價只有時間維度（`max(45, 4.0833 × 分鐘)`），里程不參與報酬計算，
+   * 所以 platform 模式下距離模型（隱藏里程費 → 回推公里 → 里程成本）全部歸零；
+   * 這些欄位保留給 legacy 對照與舊資料相容。
+   */
+  const platformPricing = rules.legalMinRewardAppliesPerOrder;
+  const hiddenDistanceFee = platformPricing ? 0 : unscaledFee - baseCost;
+  const estimatedKm = platformPricing
+    ? 0
+    : hiddenDistanceFee <= 0
       ? rules.minEstimatedKm
       : hiddenDistanceFee / 10 + rules.minEstimatedKm;
-  const tripCost = estimatedKm * variableCostPerKm;
+  const tripCost = platformPricing ? 0 : estimatedKm * variableCostPerKm;
   const minExpectedFee = calcMinExpectedFee(orderCount, multiplier, orderType, rules);
   const highRiskAddon =
     orderType === 'addon' &&
-    (hiddenDistanceFee <= rules.addonHiddenDistanceRiskFee || rewardBase <= rules.addonRiskFee);
+    (platformPricing
+      ? rewardBase <= rules.addonRiskFee
+      : hiddenDistanceFee <= rules.addonHiddenDistanceRiskFee || rewardBase <= rules.addonRiskFee);
 
   const bonusKnown = rules.splitBasicAndBonus && typeof input.bonusFee === 'number'
     && Number.isFinite(input.bonusFee) && input.bonusFee >= 0 && input.bonusFee <= rewardBase;

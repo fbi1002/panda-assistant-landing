@@ -64,14 +64,14 @@ test('offer-evaluation：訂單型態推導與底線總額', () => {
   close(calcMinExpectedFee(2, 2, 'stack'), 10 + (23.03 + 14.81) * 2);
 });
 
-test('offer-evaluation：單筆評估的完整數值鏈', () => {
+test('offer-evaluation：單筆評估的完整數值鏈（legacy 距離模型）', () => {
   const result = evaluateOffer({
     totalFee: 105,
     minutes: 20,
     orderCount: 1,
     multiplier: 1,
     variableCostPerKm: 2,
-  });
+  }, RATE_RULES_LEGACY);
   const hiddenDistanceFee = 95 - 23.03;
   const estimatedKm = hiddenDistanceFee / 10 + 1.5;
   const tripCost = estimatedKm * 2;
@@ -86,6 +86,22 @@ test('offer-evaluation：單筆評估的完整數值鏈', () => {
   assert.equal(result.level, 'good');
   assert.equal(result.highRiskAddon, false);
   assert.equal(result.lowFeeWarning, false);
+});
+
+test('專法模式不再用里程：距離與成本歸零、淨利等於報酬', () => {
+  const platform = evaluateOffer({
+    totalFee: 105,
+    minutes: 20,
+    orderCount: 1,
+    multiplier: 1,
+    variableCostPerKm: 2,
+  });
+  assert.equal(platform.model, 'platform');
+  assert.equal(platform.hiddenDistanceFee, 0);
+  assert.equal(platform.estimatedKm, 0);
+  assert.equal(platform.tripCost, 0);
+  assert.equal(platform.netProfit, 105); // 報酬不再扣里程成本
+  assert.equal(platform.minuteYield, 5.25);
 });
 
 test('offer-evaluation：分鐘收益分級門檻（>4.5 優質、<3.0 不建議）', () => {

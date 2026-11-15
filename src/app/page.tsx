@@ -54,8 +54,10 @@ import {
 } from '@/features/delivery/main/lib/metrics';
 import {
   calcVehicleVariableCostPerKm,
+  clampUIScalePercent,
   resolveVehicleSelection,
   toDateKeyFromDate,
+  UI_SCALE_OPTIONS,
 } from '@/features/delivery/main/lib/settings-utils';
 import {
   buildDailySnapshotCsv,
@@ -125,6 +127,7 @@ interface AppSettings {
   hudAutoSimplifySeconds: number;
   dailyGoal: number;
   blacklist: string[];
+  uiScalePercent: number;
 }
 
 interface PersistedData {
@@ -172,6 +175,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   hudAutoSimplifySeconds: 0,
   dailyGoal: 2000,
   blacklist: [],
+  /** 介面與字體縮放（%）：套用在 <html> font-size，Tailwind 的 rem 會一起放大。 */
+  uiScalePercent: 100,
 };
 
 const createDefaultData = (): PersistedData => ({
@@ -331,6 +336,13 @@ export default function DeliveryDashboard() {
     if (!hydrated) return;
     writeJson(DATA_KEY, data);
   }, [data, hydrated]);
+
+  // 介面與字體縮放：Tailwind 以 rem 為單位，調整 <html> font-size 就會整體放大縮小
+  // （含間距與按鈕高度），避免出現「字變大但按鈕沒變」的破版。
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.style.fontSize = `${clampUIScalePercent(settings.uiScalePercent)}%`;
+  }, [settings.uiScalePercent]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -1169,6 +1181,7 @@ export default function DeliveryDashboard() {
             estTimeInput={estTimeInput}
             handleClearInputs={handleClearInputs}
             handleStartDelivery={handleStartDelivery}
+            showDistanceModel={idleEval.model !== 'platform'}
           >
            <OfferSummary
              evaluation={idleEval}
@@ -1327,6 +1340,7 @@ export default function DeliveryDashboard() {
             onExportDailySnapshots={handleExportDailySnapshots}
             hudPreview={hudLayout}
             rulesVersion={rules.version}
+            uiScaleOptions={UI_SCALE_OPTIONS}
             ruleOptions={RATE_RULES_OPTIONS.map((option) => ({ version: option.version, label: option.label }))}
             onChangeRules={(version) => {
               if (typeof window !== 'undefined') {

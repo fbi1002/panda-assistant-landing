@@ -39,7 +39,11 @@ export function OfferSummary({
       <CardContent className="space-y-4 p-4">
         <div className="space-y-1">
           <h2 className="text-sm font-bold">報價與基本報酬</h2>
-          {placeholderRates && <p className="text-xs text-muted-foreground">里程與成本以過渡費率估算。</p>}
+          {evaluation.model === 'platform' ? (
+            <p className="text-xs text-muted-foreground">專法計價只看服務時間（每單 45 元起、每分鐘 4.0833 元），里程與車輛成本不列入報酬。</p>
+          ) : (
+            placeholderRates && <p className="text-xs text-muted-foreground">里程與成本以過渡費率估算。</p>
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-2">

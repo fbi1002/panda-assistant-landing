@@ -248,3 +248,19 @@ export const normalizeVehicleProfile = (
     consumableCostPerKm: toNumber(source.consumableCostPerKm, defaults.consumableCostPerKm),
   };
 };
+
+/**
+ * 介面與字體縮放級距（%）。
+ * 套用在 `<html>` 的 font-size：Tailwind 的字級、內距與高度都以 rem 為單位，
+ * 所以字體、間距與按鈕高度會一起縮放，不會出現「字變大但按鈕沒變」的破版。
+ */
+export const UI_SCALE_OPTIONS = [85, 100, 115, 130] as const;
+
+export type UIScalePercent = (typeof UI_SCALE_OPTIONS)[number];
+
+/** 把任意輸入收斂到合理縮放範圍（80–140%）。 */
+export const clampUIScalePercent = (value: unknown): number => {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return 100;
+  return Math.min(140, Math.max(80, Math.round(numeric)));
+};

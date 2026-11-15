@@ -23,6 +23,8 @@ export interface SettingsViewSettings {
   hudAutoSimplifySeconds: number;
   dailyGoal: number;
   blacklist: string[];
+  /** 介面與字體縮放（%） */
+  uiScalePercent: number;
 }
 
 export interface SettingsViewProps {
@@ -46,6 +48,8 @@ export interface SettingsViewProps {
   rulesVersion?: string;
   ruleOptions?: ReadonlyArray<{ version: string; label: string }>;
   onChangeRules?: (version: string) => void;
+  /** 可選的介面縮放級距（%）。 */
+  uiScaleOptions?: readonly number[];
 }
 
 const AUTO_SIMPLIFY_LABEL: Record<number, string> = {
@@ -73,15 +77,39 @@ export const SettingsView = ({
   rulesVersion,
   ruleOptions,
   onChangeRules,
+  uiScaleOptions,
 }: SettingsViewProps) => {
   const activeVehicle = vehicles.find((vehicle) => vehicle.id === activeVehicleId) ?? vehicles[0] ?? null;
 
   return (
     <div className="space-y-3 pb-4">
+      {uiScaleOptions && uiScaleOptions.length > 0 && (
+        <Card className="border-primary/15 bg-card/90">
+          <CardHeader className="space-y-1 p-4 pb-2">
+            <CardTitle className="text-base font-black">顯示與字體</CardTitle>
+            <CardDescription className="text-xs">
+              整體放大／縮小（字體、間距與按鈕一起變），騎車戴手套時建議 115%
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid grid-cols-4 gap-2 p-4 pt-0">
+            {uiScaleOptions.map((scale) => (
+              <Button
+                key={scale}
+                variant={settings.uiScalePercent === scale ? 'default' : 'outline'}
+                className="h-10 rounded-xl text-[11px] font-bold"
+                onClick={() => onUpdateSettings({ uiScalePercent: scale })}
+              >
+                {scale}%
+              </Button>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
       <Card className="border-primary/15 bg-card/90">
         <CardHeader className="space-y-1 p-4 pb-2">
           <CardTitle className="text-base font-black">車輛與目標</CardTitle>
-          <CardDescription className="text-xs">每日目標與車輛成本會影響算單評級</CardDescription>
+          <CardDescription className="text-xs">每日目標用於今日進度；車輛成本只供戰績花費對照，不影響算單評級</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 p-4 pt-0">
           <div className="space-y-1.5">
