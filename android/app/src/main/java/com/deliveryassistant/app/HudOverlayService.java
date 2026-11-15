@@ -738,17 +738,10 @@ public class HudOverlayService extends Service {
             cursor.setTint(highlight);
             fee.setTextCursorDrawable(cursor);
         }
-        // 30 秒內要輸入完：改用內建數字鍵盤，避免系統 IME 蓋住 HUD 又慢。
-        fee.setShowSoftInputOnFocus(false);
-        fee.setOnClickListener(v -> fee.requestFocus());
 
         panel.addView(fee);
 
-        if (editorPrefillAmount != null && !editorPrefillAmount.trim().isEmpty()) {
-            fee.setText(editorPrefillAmount);
-            fee.setSelection(fee.getText().length());
-        }
-        final int[] count = {Math.min(3, Math.max(1, editorPrefillCount))};
+        final int[] count = {1};
         Button[] countButtons = new Button[3];
         LinearLayout countRow = new LinearLayout(this);
         countRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -765,20 +758,7 @@ public class HudOverlayService extends Service {
             countRow.addView(countButton);
         }
         panel.addView(countRow);
-        // 常用金額一鍵填入。
-        LinearLayout presetRow = new LinearLayout(this);
-        presetRow.setOrientation(LinearLayout.HORIZONTAL);
-        presetRow.setPadding(0, dp(6), 0, 0);
-        for (String preset : new String[]{"45", "60", "80", "105"}) {
-            Button presetButton = hudButton(preset, getColor(R.color.hud_secondary));
-            presetButton.setOnClickListener(v -> {
-                fee.setText(preset);
-                fee.setSelection(fee.getText().length());
-            });
-            presetRow.addView(presetButton);
-        }
-        panel.addView(presetRow);
-
+        // 懸浮窗叫不出系統鍵盤（實測 mInputShown=false），所以輸入只能靠這組最小數字鍵。
         String[][] keypad = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {".", "0", "⌫"}};
         for (String[] rowKeys : keypad) {
             LinearLayout keyRow = new LinearLayout(this);
@@ -787,7 +767,7 @@ public class HudOverlayService extends Service {
             for (String keyText : rowKeys) {
                 Button keyButton = hudButton(keyText, getColor(R.color.hud_secondary));
                 LinearLayout.LayoutParams keyParams = (LinearLayout.LayoutParams) keyButton.getLayoutParams();
-                keyParams.height = dp(42);
+                keyParams.height = dp(44);
                 keyButton.setLayoutParams(keyParams);
                 keyButton.setOnClickListener(v -> {
                     String current = fee.getText().toString();
@@ -810,32 +790,6 @@ public class HudOverlayService extends Service {
         }
 
 
-        // 專法服務期間從「接單」起算：允許回填已過分鐘（0/1/2/5）。
-        final int[] acceptOffset = {0};
-        TextView offsetLabel = new TextView(this);
-        offsetLabel.setText("接單時間（服務期間從接單起算）");
-        offsetLabel.setTextColor(getColor(R.color.hud_text_muted));
-        offsetLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        offsetLabel.setPadding(0, dp(8), 0, dp(2));
-        panel.addView(offsetLabel);
-        final int[] offsetOptions = {0, 1, 2, 5};
-        Button[] offsetButtons = new Button[offsetOptions.length];
-        LinearLayout offsetRow = new LinearLayout(this);
-        offsetRow.setOrientation(LinearLayout.HORIZONTAL);
-        for (int index = 0; index < offsetOptions.length; index++) {
-            final int minutesAgo = offsetOptions[index];
-            Button offsetButton = hudButton(minutesAgo == 0 ? "剛剛" : (minutesAgo + " 分前"), getColor(R.color.hud_secondary));
-            offsetButton.setSelected(minutesAgo == acceptOffset[0]);
-            offsetButtons[index] = offsetButton;
-            offsetButton.setOnClickListener(v -> {
-                for (int k = 0; k < offsetOptions.length; k++) offsetButtons[k].setSelected(false);
-                acceptOffset[0] = minutesAgo;
-                v.setSelected(true);
-            });
-            offsetRow.addView(offsetButton);
-        }
-        panel.addView(offsetRow);
-
         LinearLayout confirmRow = new LinearLayout(this);
         confirmRow.setOrientation(LinearLayout.HORIZONTAL);
         confirmRow.setPadding(0, dp(6), 0, 0);
@@ -856,11 +810,7 @@ public class HudOverlayService extends Service {
                 return;
             }
             Log.i(TAG, "editor confirm kind=" + kind + " amount=" + amount + " count=" + count[0]);
-            String actionText = kind + ":" + amount + "|" + count[0];
-            if ("start_delivery".equals(kind)) {
-                actionText = actionText + "|" + acceptOffset[0];
-            }
-            pushAction(actionText);
+            pushAction(kind + ":" + amount + "|" + count[0]);
             removeEditor();
             hideIme();
         });

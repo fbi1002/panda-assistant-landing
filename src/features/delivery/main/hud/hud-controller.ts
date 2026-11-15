@@ -55,6 +55,11 @@ export interface HudDecisionContext {
 export const ADD_ON_MIN_COUNT = 1;
 export const ADD_ON_MAX_COUNT = 3;
 export const HUD_ACTION_DEDUPE_WINDOW_MS = 3000;
+/**
+ * 預設接單偏移：外送員通常 30 秒內就把金額填完，所以服務期間起點固定往前推 30 秒，
+ * 不再讓使用者選（選項反而是負擔）。
+ */
+export const DEFAULT_ACCEPT_OFFSET_SECONDS = 30;
 /** 接單時間最多回填 30 分鐘（再久就不是同一段服務期間了）。 */
 export const ACCEPT_OFFSET_MAX_MINUTES = 30;
 

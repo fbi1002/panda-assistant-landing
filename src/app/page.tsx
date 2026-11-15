@@ -37,7 +37,7 @@ import {
   resolveRuleVersionFromStorage,
 } from '@/features/delivery/main/lib/rate-rules';
 import {
-  clampAcceptOffset,
+  DEFAULT_ACCEPT_OFFSET_SECONDS,
   createHudActionDeduper,
   decideHudIntent,
   parseHudAction,
@@ -233,8 +233,6 @@ export default function DeliveryDashboard() {
   const [feeInput, setFeeInput] = useState('');
   const [estTimeInput, setEstTimeInput] = useState('');
   const [batchCount, setBatchCount] = useState(1);
-  /** 接單已過幾分鐘（0＝剛接單）。專法服務期間從接單起算。 */
-  const [acceptOffsetMinutes, setAcceptOffsetMinutes] = useState(0);
   const [multiplierBaseFeeInput, setMultiplierBaseFeeInput] = useState('');
   const [blacklistCheckInput, setBlacklistCheckInput] = useState('');
 
@@ -650,7 +648,7 @@ export default function DeliveryDashboard() {
   );
 
   const startDeliveryWith = useCallback(
-    (params: { fee: string; count: number; minutes: number; acceptOffsetMinutes?: number }) => {
+    (params: { fee: string; count: number; minutes: number; acceptOffsetSeconds?: number }) => {
       const totalFee = Number(params.fee || 0);
       // 歷史 bug：「按了開始配送卻沒反應」。原因是時間欄位可能為空/未同步，
       // 舊版直接 return。這裡改成有金額就一定要動，缺時間時用 20 分鐘的保守預設，
@@ -665,7 +663,10 @@ export default function DeliveryDashboard() {
        * 使用者可能是接單後才打開本 App，所以允許回填已過的分鐘數，
        * 否則 acceptedAt 會偏晚、服務分鐘被低估、法定下限也會算少。
        */
-      const acceptOffsetSeconds = clampAcceptOffset(params.acceptOffsetMinutes) * 60;
+      // 預設 30 秒（使用者通常 30 秒內填完），不需要另外選。
+      const acceptOffsetSeconds = Number.isFinite(params.acceptOffsetSeconds)
+        ? Math.max(0, Number(params.acceptOffsetSeconds))
+        : DEFAULT_ACCEPT_OFFSET_SECONDS;
       const acceptedAt = Date.now() - acceptOffsetSeconds * 1000;
       const started: Order[] = fees.map((fee, index) =>
         createOrder({
@@ -699,9 +700,8 @@ export default function DeliveryDashboard() {
       fee: feeInput,
       count: batchCount,
       minutes: Number(estTimeInput || 0),
-      acceptOffsetMinutes,
     });
-  }, [acceptOffsetMinutes, batchCount, estTimeInput, feeInput, startDeliveryWith]);
+  }, [batchCount, estTimeInput, feeInput, startDeliveryWith]);
 
   const finishRun = useCallback(
     (finalOrders: Order[], distanceKm: number) => {
@@ -1010,10 +1010,7 @@ export default function DeliveryDashboard() {
       isLastLeg,
       // HUD 端的操作安全與便利性：
       // - confirmLongPress：設定頁的「長按確認」要對 HUD 生效（避免騎車誤觸完成）
-      // - editorAmount/editorCount：HUD 編輯器預填上一次的金額與單數
       confirmLongPress: settings.longPressConfirmEnabled,
-      editorAmount: feeValue > 0 ? String(feeValue) : '',
-      editorCount: batchCount,
     }),
     [appState, batchCount, currentLegIndex, feeValue, globalCpm, idleEval.estimatedKm, isLastLeg, orders.length, runDistanceKm, runElapsedSeconds, settings.longPressConfirmEnabled, totalPlannedFee]
   );
@@ -1146,7 +1143,7 @@ export default function DeliveryDashboard() {
           fee: intent.feeText,
           count: intent.count,
           minutes,
-          acceptOffsetMinutes: intent.acceptOffsetMinutes,
+          acceptOffsetSeconds: intent.acceptOffsetMinutes > 0 ? intent.acceptOffsetMinutes * 60 : DEFAULT_ACCEPT_OFFSET_SECONDS,
         });
         break;
       }
@@ -1213,8 +1210,6 @@ export default function DeliveryDashboard() {
             handleClearInputs={handleClearInputs}
             handleStartDelivery={handleStartDelivery}
             showDistanceModel={idleEval.model !== 'platform'}
-            acceptOffsetMinutes={acceptOffsetMinutes}
-            onAcceptOffsetChange={setAcceptOffsetMinutes}
           >
            <OfferSummary
              evaluation={idleEval}
