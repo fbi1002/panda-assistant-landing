@@ -47,6 +47,9 @@ import java.util.Locale;
 public class HudOverlayService extends Service {
 
     private static final String TAG = "HudOverlayService";
+    private static final String HUD_PREFS = "hud_overlay";
+    private static final String PREF_X = "posX";
+    private static final String PREF_Y = "posY";
 
     public static final String ACTION_SHOW = "com.deliveryassistant.app.HUD_SHOW";
     public static final String ACTION_UPDATE = "com.deliveryassistant.app.HUD_UPDATE";
@@ -142,6 +145,11 @@ public class HudOverlayService extends Service {
     private String activeOrderId = "";
     private JSONObject displayPayload = new JSONObject();
     private boolean foregroundStarted;
+    /** 前端設定頁的「長按確認」是否套用到 HUD（避免騎車誤觸完成）。 */
+    private boolean confirmLongPress = false;
+    /** HUD 編輯器預填值（沿用上一次輸入的金額與單數）。 */
+    private String editorPrefillAmount = "";
+    private int editorPrefillCount = 1;
 
     private View editorView;
     private String pendingActionKind = "";
@@ -255,6 +263,9 @@ public class HudOverlayService extends Service {
             widthDp = json.optInt("hudWidthDp", widthDp);
             heightDp = json.optInt("hudHeightDp", heightDp);
             lastLeg = json.optBoolean("isLastLeg", lastLeg);
+            confirmLongPress = json.optBoolean("confirmLongPress", confirmLongPress);
+            editorPrefillAmount = json.optString("editorAmount", editorPrefillAmount);
+            editorPrefillCount = json.optInt("editorCount", editorPrefillCount);
             uiAppliedSeq = json.optInt("hudPayloadSeq", uiAppliedSeq);
             lastPayloadAt = System.currentTimeMillis();
 
@@ -323,8 +334,9 @@ public class HudOverlayService extends Service {
                 PixelFormat.TRANSLUCENT
         );
         params.gravity = Gravity.TOP | Gravity.START;
-        params.x = dp(12);
-        params.y = dp(120);
+        android.content.SharedPreferences prefs = getSharedPreferences(HUD_PREFS, MODE_PRIVATE);
+        params.x = prefs.getInt(PREF_X, dp(12));
+        params.y = prefs.getInt(PREF_Y, dp(120));
         return params;
     }
 
@@ -475,7 +487,24 @@ public class HudOverlayService extends Service {
             actions.addView(startButton);
         } else {
             completeButton = hudButton(lastLeg ? "完成配送" : "下一站", getColor(R.color.hud_action));
-            completeButton.setOnClickListener(view -> pushAction(lastLeg ? "complete_delivery" : "next_leg"));
+            completeButton.setOnClickListener(view -> {
+                if (lastLeg && confirmLongPress) {
+                    // 設定頁的「長按確認」要對 HUD 生效，否則騎車時單擊就把單完成。
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                    android.widget.Toast.makeText(this, "長按「完成配送」才會完成", android.widget.Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
+                pushAction(lastLeg ? "complete_delivery" : "next_leg");
+            });
+            completeButton.setOnLongClickListener(view -> {
+                if (!lastLeg) {
+                    return false;
+                }
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
+                pushAction("complete_delivery");
+                return true;
+            });
             actions.addView(completeButton);
 
             addOnButton = hudButton("加單", getColor(R.color.hud_secondary));
@@ -492,7 +521,7 @@ public class HudOverlayService extends Service {
         Button button = new Button(this);
         button.setText(text);
         button.setAllCaps(false);
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         button.setTextColor(Color.WHITE);
         button.setTypeface(button.getTypeface(), android.graphics.Typeface.BOLD);
         int actionColor = getColor(R.color.hud_action);
@@ -504,7 +533,7 @@ public class HudOverlayService extends Service {
         background.addState(new int[]{android.R.attr.state_selected}, rounded(actionColor, 12f, 0));
         background.addState(new int[]{}, rounded(color, 12f, 0));
         button.setBackground(background);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(48), 1f);
         params.setMargins(dp(3), 0, dp(3), 0);
         button.setLayoutParams(params);
         return button;
@@ -533,6 +562,7 @@ public class HudOverlayService extends Service {
                         if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) {
                             params.x = startX + dx;
                             params.y = startY + dy;
+                            clampToScreen(v, params);
                             try {
                                 windowManager.updateViewLayout(v, params);
                             } catch (Exception ignored) {
@@ -540,6 +570,12 @@ public class HudOverlayService extends Service {
                             return true;
                         }
                         return false;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        getSharedPreferences(HUD_PREFS, MODE_PRIVATE).edit()
+                                .putInt(PREF_X, params.x)
+                                .putInt(PREF_Y, params.y)
+                                .apply();
                     default:
                         return false;
                 }
@@ -550,6 +586,17 @@ public class HudOverlayService extends Service {
     /* ---------------------------------------------------------------- */
     /* 輸入編輯器（開始配送 / 加單）                                      */
     /* ---------------------------------------------------------------- */
+
+    /** HUD 只能待在螢幕內，避免被拖出去就再也點不到。 */
+    private void clampToScreen(View view, WindowManager.LayoutParams params) {
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        int width = view.getWidth() > 0 ? view.getWidth() : dp(200);
+        int height = view.getHeight() > 0 ? view.getHeight() : dp(120);
+        int maxX = Math.max(0, metrics.widthPixels - width);
+        int maxY = Math.max(0, metrics.heightPixels - height);
+        params.x = Math.max(0, Math.min(maxX, params.x));
+        params.y = Math.max(0, Math.min(maxY, params.y));
+    }
 
     private void openEditor(String kind) {
         pendingActionKind = kind;
@@ -582,7 +629,11 @@ public class HudOverlayService extends Service {
         }
         panel.addView(fee);
 
-        final int[] count = {1};
+        if (editorPrefillAmount != null && !editorPrefillAmount.trim().isEmpty()) {
+            fee.setText(editorPrefillAmount);
+            fee.setSelection(fee.getText().length());
+        }
+        final int[] count = {Math.min(3, Math.max(1, editorPrefillCount))};
         Button[] countButtons = new Button[3];
         LinearLayout countRow = new LinearLayout(this);
         countRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -606,8 +657,18 @@ public class HudOverlayService extends Service {
         Button confirm = hudButton("確認", getColor(R.color.hud_action));
         confirm.setOnClickListener(view -> {
             String amount = fee.getText().toString().trim();
-            if (amount.isEmpty()) {
-                amount = "0";
+            double parsedAmount = 0;
+            try {
+                parsedAmount = Double.parseDouble(amount);
+            } catch (Exception ignored) {
+            }
+            if (amount.isEmpty() || parsedAmount <= 0) {
+                // 舊版會送 start_delivery:0|1；前端因金額 <= 0 直接 return，
+                // 使用者看到的就是「按了確認卻沒反應」。
+                label.setText("請先輸入大於 0 的金額");
+                label.setTextColor(getColor(R.color.hud_highlight));
+                fee.requestFocus();
+                return;
             }
             Log.i(TAG, "editor confirm kind=" + kind + " amount=" + amount + " count=" + count[0]);
             pushAction(kind + ":" + amount + "|" + count[0]);

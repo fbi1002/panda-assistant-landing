@@ -994,8 +994,14 @@ export default function DeliveryDashboard() {
       orderText: appState === 'running' ? `${Math.min(currentLegIndex + 1, orders.length)}/${orders.length}` : `${batchCount} 單`,
       estimatedKmText: idleEval.estimatedKm > 0 ? idleEval.estimatedKm.toFixed(1) : '--',
       isLastLeg,
+      // HUD 端的操作安全與便利性：
+      // - confirmLongPress：設定頁的「長按確認」要對 HUD 生效（避免騎車誤觸完成）
+      // - editorAmount/editorCount：HUD 編輯器預填上一次的金額與單數
+      confirmLongPress: settings.longPressConfirmEnabled,
+      editorAmount: feeValue > 0 ? String(feeValue) : '',
+      editorCount: batchCount,
     }),
-    [appState, batchCount, currentLegIndex, feeValue, globalCpm, idleEval.estimatedKm, isLastLeg, orders.length, runDistanceKm, runElapsedSeconds, totalPlannedFee]
+    [appState, batchCount, currentLegIndex, feeValue, globalCpm, idleEval.estimatedKm, isLastLeg, orders.length, runDistanceKm, runElapsedSeconds, settings.longPressConfirmEnabled, totalPlannedFee]
   );
 
   useEffect(() => {

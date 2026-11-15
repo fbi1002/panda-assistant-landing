@@ -249,3 +249,38 @@ const handleEditRun = useCallback((runId: string) => {
 - 費率生效日（`legalRatesThrough` 2026-12-31）已存在，但**沒有 UI 提示「超出期間」以外的說明**。
 - 「編輯紀錄」與鍵盤同時出現時，表單會被鍵盤遮住（可用，但體驗待改善）。
 - 真機（S25 Plus）尚未驗收；ADB 目前只有 Pixel 6 模擬器。
+---
+
+## 9. 第三輪（同日追加）：HUD 操作正確性與便利性
+
+### 9.1 修正的 4 個正確性問題
+
+| # | 問題（修正前） | 影響 | 修法 |
+|---|---|---|---|
+| 1 | HUD 編輯器金額留空時送出 `start_delivery:0\|1` | 前端因金額 ≤ 0 直接 return → **使用者以為「按了確認沒反應」** | 確認前驗證 `> 0`，不足時標題轉紅字「請先輸入大於 0 的金額」並保持編輯器開啟 |
+| 2 | 設定頁「長按確認（取消／完成）」對 HUD **完全無效** | 騎車時單擊就把單完成（誤觸即不可逆） | payload 新增 `confirmLongPress`；HUD「完成配送」單擊只跳 Toast，需長按 900ms 才送出 `complete_delivery` |
+| 3 | HUD 可被拖出螢幕外 | 拖出去就再也點不到（只能關掉重開） | 拖曳即時 clamp 在螢幕內（`clampToScreen`） |
+| 4 | HUD 位置每次重啟都回預設 (12dp,120dp) | 每次都要重新擺放 | 拖曳放開時寫入 SharedPreferences，重建時還原 |
+
+### 9.2 便利性改善
+
+- 動作按鈕高度 44dp → **48dp**、字級 12sp → **14sp**（戴手套、騎車中點擊）。
+- 按鈕送出動作時加 **haptic 回饋**（`HapticFeedbackConstants.CONFIRM`），長按提示用 `LONG_PRESS`。
+- HUD 編輯器**預填上一次的金額與單數**（payload `editorAmount` / `editorCount`）。
+
+### 9.3 實機（模擬器）驗證矩陣
+
+| 項目 | 結果 | 證據 |
+|---|---|---|
+| 金額留空按確認 | 紅字提示、編輯器不關、logcat 無 `editor confirm` | `reports/hud-3-empty-blocked.png` |
+| 輸入 105 → 確認 | `start_delivery:105\|2` → 跑單中、HUD `1/2` | `reports/hud-4-running.png` |
+| 最後一單單擊「完成配送」 | Toast「長按『完成配送』才會完成」、狀態仍 running | `reports/hud-6-single-tap.png` |
+| 長按「完成配送」 | `complete_delivery` → 回待機、今日 2 單 $105 | `reports/hud-7-longpress-done.png` |
+| 拖曳後重啟 | HUD 停在新位置（非預設位置） | `reports/hud-9-position-restored.png` |
+
+### 9.4 尚未處理（HUD 相關，下一輪候選）
+
+- 精簡版（72dp 圓）沒有長按／雙擊手勢；目前點擊＝展開（自動精簡時）或回主程式。
+- 自動精簡（10/20/30 秒）只在狀態變更時評估，靜止時不會自己觸發（待確認）。
+- 編輯器的數字鍵盤是系統 IME，蓋住 HUD 下半部；可考慮內建數字鍵盤。
+- 沒有「撤銷上一動作」（誤按下一站只能靠主程式補救）。
