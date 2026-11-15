@@ -59,7 +59,7 @@ test('逐單時間不同（夾單情境）會有不同下限', () => {
   assert.equal(items[1].serviceMinutes, 6);
   assert.equal(items[1].legalMinimum, 45);
   // 主單少 37.1、夾單達標 → 合計短少 37.1
-  const shortfallSum = items.reduce((sum, item) => sum + item.shortfall, 0);
+  const shortfallSum = items.reduce((sum, item) => sum + (item.shortfall ?? 0), 0);
   assert.equal(Number(shortfallSum.toFixed(2)), 37.1);
 });
 
