@@ -1,0 +1,240 @@
+/**
+ * HUD（懸浮 HUB）控制器：把原生端送來的動作字串，轉成可預測的意圖（intent）。
+ *
+ * 為什麼要獨立這一層：這個專案的 HUD 問題幾乎都不是「指令沒送到」，而是
+ *   1. 同一動作被重送 → 重複完成一單（缺去重）
+ *   2. web 端丟掉 payload（add_on 的 fee|count）
+ *   3. 狀態前置條件不符時仍套用（例如 idle 收到 complete_delivery）
+ *   4. 自動精簡 / 手動精簡的點擊行為混淆
+ * 所以解析（parse）、決策（decide）、去重（dedupe）全部做成純函式，React 只負責執行。
+ *
+ * 動作字串格式（與原生 overlay 一致）：
+ *   start_delivery:<fee>|<count>
+ *   add_on:<fee>|<count>
+ *   next_leg
+ *   complete_delivery
+ *   expand_full_hud
+ */
+
+export type HudActionKind =
+  | 'start_delivery'
+  | 'add_on'
+  | 'next_leg'
+  | 'complete_delivery'
+  | 'expand_full_hud'
+  | 'unknown';
+
+export interface HudAction {
+  kind: HudActionKind;
+  raw: string;
+  /** 金額（start_delivery / add_on 才有），已正規化為兩位小數字串。 */
+  feeText?: string;
+  /** 單數（start_delivery / add_on 才有），1–3。 */
+  count?: number;
+}
+
+export type HudIntent =
+  | { type: 'start_delivery'; fee: number; feeText: string; count: number }
+  | { type: 'complete_leg' }
+  | { type: 'open_add_on'; feeText: string; count: number }
+  | { type: 'expand_full' }
+  | { type: 'ignore'; reason: string };
+
+export interface HudDecisionContext {
+  appState: 'idle' | 'running' | 'summary';
+  hasOrders: boolean;
+  isLastLeg: boolean;
+  autoSimplified: boolean;
+}
+
+export const ADD_ON_MIN_COUNT = 1;
+export const ADD_ON_MAX_COUNT = 3;
+export const HUD_ACTION_DEDUPE_WINDOW_MS = 3000;
+
+const clampCount = (value: number): number => {
+  if (!Number.isFinite(value)) return ADD_ON_MIN_COUNT;
+  const floored = Math.floor(value);
+  if (floored < ADD_ON_MIN_COUNT) return ADD_ON_MIN_COUNT;
+  if (floored > ADD_ON_MAX_COUNT) return ADD_ON_MAX_COUNT;
+  return floored;
+};
+
+const normalizeFeeText = (raw: string | undefined): string | null => {
+  if (typeof raw !== 'string') return null;
+  const text = raw.trim();
+  if (!text) return null;
+  const value = Number(text);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  return value.toFixed(2);
+};
+
+/**
+ * 解析原生動作字串。永不 throw：無法辨識時回 `unknown`，讓呼叫端記一筆診斷即可。
+ */
+export const parseHudAction = (raw: string | null | undefined): HudAction => {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (!text) return { kind: 'unknown', raw: '' };
+
+  const separatorIndex = text.indexOf(':');
+  const head = separatorIndex >= 0 ? text.slice(0, separatorIndex) : text;
+  const payload = separatorIndex >= 0 ? text.slice(separatorIndex + 1) : '';
+
+  switch (head) {
+    case 'start_delivery':
+    case 'add_on': {
+      const [feePart, countPart] = payload.split('|');
+      const feeText = normalizeFeeText(feePart);
+      if (!feeText) return { kind: 'unknown', raw: text };
+      return {
+        kind: head,
+        raw: text,
+        feeText,
+        count: clampCount(Number(countPart ?? 1)),
+      };
+    }
+    case 'next_leg':
+      return { kind: 'next_leg', raw: text };
+    case 'complete_delivery':
+      return { kind: 'complete_delivery', raw: text };
+    case 'expand_full_hud':
+      return { kind: 'expand_full_hud', raw: text };
+    default:
+      return { kind: 'unknown', raw: text };
+  }
+};
+
+/**
+ * 決策：這一動作在「當前狀態」下應該做什麼。
+ * 前置條件不符時一律回 ignore 並附原因，不讓它半套套用。
+ */
+export const decideHudIntent = (action: HudAction, context: HudDecisionContext): HudIntent => {
+  switch (action.kind) {
+    case 'start_delivery': {
+      if (context.appState === 'running') return { type: 'ignore', reason: 'already_running' };
+      if (!action.feeText) return { type: 'ignore', reason: 'missing_fee' };
+      return {
+        type: 'start_delivery',
+        fee: Number(action.feeText),
+        feeText: action.feeText,
+        count: action.count ?? 1,
+      };
+    }
+    case 'add_on': {
+      if (context.appState !== 'running' || !context.hasOrders) {
+        return { type: 'ignore', reason: 'not_running' };
+      }
+      if (!action.feeText) return { type: 'ignore', reason: 'missing_fee' };
+      return { type: 'open_add_on', feeText: action.feeText, count: action.count ?? 1 };
+    }
+    case 'next_leg': {
+      if (context.appState !== 'running' || !context.hasOrders) return { type: 'ignore', reason: 'not_running' };
+      if (context.isLastLeg) return { type: 'ignore', reason: 'last_leg_use_complete' };
+      return { type: 'complete_leg' };
+    }
+    case 'complete_delivery': {
+      if (context.appState !== 'running' || !context.hasOrders) return { type: 'ignore', reason: 'not_running' };
+      return { type: 'complete_leg' };
+    }
+    case 'expand_full_hud': {
+      if (!context.autoSimplified) return { type: 'ignore', reason: 'not_auto_simplified' };
+      return { type: 'expand_full' };
+    }
+    default:
+      return { type: 'ignore', reason: 'unknown_action' };
+  }
+};
+
+/**
+ * 去重器：native 重送（ack 遺失）時，我們只套用第一次。
+ * 同一 raw 字串在視窗內重複出現就丟棄，並記錄被丟棄次數供除錯面板顯示。
+ */
+export interface HudActionDeduper {
+  accept: (raw: string, now?: number) => boolean;
+  droppedCount: () => number;
+  acceptedCount: () => number;
+  reset: () => void;
+  snapshot: () => Array<{ raw: string; at: number }>;
+}
+
+export const createHudActionDeduper = (windowMs: number = HUD_ACTION_DEDUPE_WINDOW_MS): HudActionDeduper => {
+  const recent = new Map<string, number>();
+  let dropped = 0;
+  let accepted = 0;
+
+  const prune = (now: number) => {
+    for (const [key, at] of recent) {
+      if (now - at > windowMs) recent.delete(key);
+    }
+  };
+
+  return {
+    accept: (raw: string, now: number = Date.now()) => {
+      const key = typeof raw === 'string' ? raw.trim() : '';
+      if (!key) return false;
+      prune(now);
+      const previous = recent.get(key);
+      if (typeof previous === 'number' && now - previous <= windowMs) {
+        dropped += 1;
+        return false;
+      }
+      recent.set(key, now);
+      accepted += 1;
+      return true;
+    },
+    droppedCount: () => dropped,
+    acceptedCount: () => accepted,
+    reset: () => {
+      recent.clear();
+      dropped = 0;
+      accepted = 0;
+    },
+    snapshot: () => Array.from(recent.entries()).map(([raw, at]) => ({ raw, at })),
+  };
+};
+
+/**
+ * 有效 HUD 模式：自動精簡只在使用者設定秒數且處於背景時生效；
+ * 手動選「精簡」則是使用者的明確選擇，不因 expand 而還原。
+ */
+export const resolveEffectiveHudMode = (input: {
+  mode: 'full' | 'simple';
+  autoSimplified: boolean;
+}): 'full' | 'simple' => {
+  if (input.mode === 'simple') return 'simple';
+  return input.autoSimplified ? 'simple' : 'full';
+};
+
+/**
+ * 自動精簡應該何時觸發：只有「完整版 + 有設定秒數 + 目前在背景」才排程。
+ */
+export const shouldScheduleAutoSimplify = (input: {
+  hudEnabled: boolean;
+  mode: 'full' | 'simple';
+  autoSimplifySeconds: number;
+  isBackground: boolean;
+}): boolean =>
+  input.hudEnabled && input.mode === 'full' && input.autoSimplifySeconds > 0 && input.isBackground;
+
+/** 除錯面板用的一行摘要。 */
+export const describeHudStatus = (input: {
+  native: boolean;
+  enabled: boolean;
+  mode: 'full' | 'simple';
+  autoSimplified: boolean;
+  accepted: number;
+  dropped: number;
+  lastRaw: string;
+  lastIntent: string;
+}): string => {
+  const flags = [
+    input.native ? 'native' : 'web',
+    input.enabled ? 'hud:on' : 'hud:off',
+    `mode:${input.mode}`,
+    input.autoSimplified ? 'auto-simple' : 'manual',
+    `ok:${input.accepted}`,
+    `dup:${input.dropped}`,
+    input.lastIntent || 'idle',
+    input.lastRaw ? `last:${input.lastRaw}` : 'last:-',
+  ];
+  return flags.join(' | ');
+};

@@ -1,0 +1,118 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createHudActionDeduper,
+  decideHudIntent,
+  describeHudStatus,
+  parseHudAction,
+  resolveEffectiveHudMode,
+  shouldScheduleAutoSimplify,
+} from '../features/delivery/main/hud/hud-controller';
+
+test('parseHudAction normalises fee and clamps count', () => {
+  const start = parseHudAction('start_delivery:105|2');
+  assert.equal(start.kind, 'start_delivery');
+  assert.equal(start.feeText, '105.00');
+  assert.equal(start.count, 2);
+
+  const addOn = parseHudAction('add_on:33.5|9');
+  assert.equal(addOn.kind, 'add_on');
+  assert.equal(addOn.feeText, '33.50');
+  assert.equal(addOn.count, 3);
+
+  assert.equal(parseHudAction('add_on:0|1').kind, 'unknown');
+  assert.equal(parseHudAction('add_on:|2').kind, 'unknown');
+  assert.equal(parseHudAction('').kind, 'unknown');
+  assert.equal(parseHudAction(null).kind, 'unknown');
+});
+
+test('parseHudAction recognises control actions', () => {
+  assert.equal(parseHudAction('next_leg').kind, 'next_leg');
+  assert.equal(parseHudAction('complete_delivery').kind, 'complete_delivery');
+  assert.equal(parseHudAction('expand_full_hud').kind, 'expand_full_hud');
+  assert.equal(parseHudAction('whatever').kind, 'unknown');
+});
+
+test('decideHudIntent guards start_delivery against double start', () => {
+  const action = parseHudAction('start_delivery:60|1');
+  const idle = decideHudIntent(action, { appState: 'idle', hasOrders: false, isLastLeg: false, autoSimplified: false });
+  assert.deepEqual(idle, { type: 'start_delivery', fee: 60, feeText: '60.00', count: 1 });
+
+  const running = decideHudIntent(action, { appState: 'running', hasOrders: true, isLastLeg: false, autoSimplified: false });
+  assert.equal(running.type, 'ignore');
+  assert.equal(running.type === 'ignore' ? running.reason : '', 'already_running');
+});
+
+test('decideHudIntent only opens add-on while running', () => {
+  const action = parseHudAction('add_on:105.00|2');
+  assert.equal(decideHudIntent(action, { appState: 'idle', hasOrders: false, isLastLeg: false, autoSimplified: false }).type, 'ignore');
+  assert.deepEqual(decideHudIntent(action, { appState: 'running', hasOrders: true, isLastLeg: false, autoSimplified: false }), {
+    type: 'open_add_on',
+    feeText: '105.00',
+    count: 2,
+  });
+});
+
+test('decideHudIntent maps next_leg and complete_delivery to one complete', () => {
+  const next = parseHudAction('next_leg');
+  const complete = parseHudAction('complete_delivery');
+  const running = { appState: 'running' as const, hasOrders: true, isLastLeg: false, autoSimplified: false };
+  assert.equal(decideHudIntent(next, running).type, 'complete_leg');
+  assert.equal(decideHudIntent(complete, running).type, 'complete_leg');
+
+  const lastLeg = { ...running, isLastLeg: true };
+  const guarded = decideHudIntent(next, lastLeg);
+  assert.equal(guarded.type, 'ignore');
+  assert.equal(guarded.type === 'ignore' ? guarded.reason : '', 'last_leg_use_complete');
+});
+
+test('decideHudIntent only expands when auto simplified', () => {
+  const action = parseHudAction('expand_full_hud');
+  assert.equal(decideHudIntent(action, { appState: 'running', hasOrders: true, isLastLeg: false, autoSimplified: false }).type, 'ignore');
+  assert.equal(decideHudIntent(action, { appState: 'running', hasOrders: true, isLastLeg: false, autoSimplified: true }).type, 'expand_full');
+});
+
+test('deduper drops retries inside the window and accepts after it', () => {
+  const deduper = createHudActionDeduper(3000);
+  assert.equal(deduper.accept('next_leg', 1000), true);
+  assert.equal(deduper.accept('next_leg', 2000), false);
+  // Exactly at the window edge (1000 + 3000) still counts as a retry; the next ms is a new action.
+  assert.equal(deduper.accept('next_leg', 4000), false);
+  assert.equal(deduper.accept('next_leg', 4001), true);
+  assert.equal(deduper.acceptedCount(), 2);
+  assert.equal(deduper.droppedCount(), 2);
+  deduper.reset();
+  assert.equal(deduper.acceptedCount(), 0);
+});
+
+test('resolveEffectiveHudMode keeps manual simple and honours auto-simplify', () => {
+  assert.equal(resolveEffectiveHudMode({ mode: 'simple', autoSimplified: false }), 'simple');
+  assert.equal(resolveEffectiveHudMode({ mode: 'full', autoSimplified: true }), 'simple');
+  assert.equal(resolveEffectiveHudMode({ mode: 'full', autoSimplified: false }), 'full');
+});
+
+test('shouldScheduleAutoSimplify requires full mode, seconds and background', () => {
+  const base = { hudEnabled: true, mode: 'full' as const, autoSimplifySeconds: 20, isBackground: true };
+  assert.equal(shouldScheduleAutoSimplify(base), true);
+  assert.equal(shouldScheduleAutoSimplify({ ...base, autoSimplifySeconds: 0 }), false);
+  assert.equal(shouldScheduleAutoSimplify({ ...base, mode: 'simple' }), false);
+  assert.equal(shouldScheduleAutoSimplify({ ...base, isBackground: false }), false);
+  assert.equal(shouldScheduleAutoSimplify({ ...base, hudEnabled: false }), false);
+});
+
+test('describeHudStatus renders a compact diagnostic line', () => {
+  const line = describeHudStatus({
+    native: true,
+    enabled: true,
+    mode: 'simple',
+    autoSimplified: true,
+    accepted: 2,
+    dropped: 1,
+    lastRaw: 'next_leg',
+    lastIntent: 'complete_leg',
+  });
+  assert.match(line, /native/);
+  assert.match(line, /mode:simple/);
+  assert.match(line, /dup:1/);
+  assert.match(line, /last:next_leg/);
+});

@@ -1,0 +1,11 @@
+node_modules/
+node_modules.slow/
+.next/
+out/
+*.log
+reports/
+releases/
+tmp/
+android/app/build/
+android/.gradle/
+android/build/

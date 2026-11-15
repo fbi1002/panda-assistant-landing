@@ -1,0 +1,314 @@
+'use client';
+
+import React from 'react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { Bike, Gauge, RotateCcw, Target } from 'lucide-react';
+import { POWER_MODE_LABEL, POWER_MODE_OPTIONS, getVehicleDisplayName } from '@/features/delivery/main/lib/settings-utils';
+import type { PowerMode, VehicleId, VehicleProfile } from '@/features/delivery/main/types';
+
+export interface SettingsViewSettings {
+  soundEnabled: boolean;
+  vibrationEnabled: boolean;
+  longPressConfirmEnabled: boolean;
+  gpsRecordEnabled: boolean;
+  distanceCorrectionEnabled: boolean;
+  takeRateEnabled: boolean;
+  hudEnabled: boolean;
+  hudMode: 'full' | 'simple';
+  hudSizePercent: number;
+  hudAutoSimplifySeconds: number;
+  dailyGoal: number;
+  blacklist: string[];
+}
+
+export interface SettingsViewProps {
+  appVersion: string;
+  vehicles: VehicleProfile[];
+  activeVehicleId: VehicleId;
+  vehicleVariableCostPerKm: number;
+  onChangeActiveVehicle: (id: VehicleId) => void;
+  onUpdateVehicle: (id: VehicleId, patch: Partial<VehicleProfile>) => void;
+  settings: SettingsViewSettings;
+  hudAutoSimplifyOptions: readonly number[];
+  onUpdateSettings: (patch: Partial<SettingsViewSettings>) => void;
+  onResetShift: () => void;
+  /** Reserved: the export entry was removed from Settings on purpose (export stays on the 戰績 page). */
+  onExportDailySnapshots?: () => void;
+  hudPreview: { widthDp: number; heightDp: number; hudAspect: number };
+  /** 計算規則版本（專法上路後可切換 legacy / act-20260721 做對照）。 */
+  rulesVersion?: string;
+  ruleOptions?: ReadonlyArray<{ version: string; label: string }>;
+  onChangeRules?: (version: string) => void;
+}
+
+const AUTO_SIMPLIFY_LABEL: Record<number, string> = {
+  0: '不使用',
+  10: '10 秒',
+  20: '20 秒',
+  30: '30 秒',
+};
+
+export const SettingsView = ({
+  appVersion,
+  vehicles,
+  activeVehicleId,
+  vehicleVariableCostPerKm,
+  onChangeActiveVehicle,
+  onUpdateVehicle,
+  settings,
+  hudAutoSimplifyOptions,
+  onUpdateSettings,
+  onResetShift,
+  hudPreview,
+  rulesVersion,
+  ruleOptions,
+  onChangeRules,
+}: SettingsViewProps) => {
+  const activeVehicle = vehicles.find((vehicle) => vehicle.id === activeVehicleId) ?? vehicles[0] ?? null;
+
+  return (
+    <div className="space-y-3 pb-4">
+      <Card className="border-primary/15 bg-card/90">
+        <CardHeader className="space-y-1 p-4 pb-2">
+          <CardTitle className="text-base font-black">車輛與目標</CardTitle>
+          <CardDescription className="text-xs">每日目標與車輛成本會影響算單評級</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 p-4 pt-0">
+          <div className="space-y-1.5">
+            <Label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+              <Target className="h-3.5 w-3.5" /> 每日目標
+            </Label>
+            <Input
+              type="tel"
+              inputMode="numeric"
+              value={String(settings.dailyGoal)}
+              onChange={(event) => onUpdateSettings({ dailyGoal: Math.max(0, Number(event.target.value.replace(/[^0-9]/g, '') || 0)) })}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+              <Bike className="h-3.5 w-3.5" /> 使用車輛
+            </Label>
+            <div className="grid grid-cols-2 gap-2">
+              {vehicles.map((vehicle) => (
+                <Button
+                  key={vehicle.id}
+                  variant={vehicle.id === activeVehicleId ? 'default' : 'outline'}
+                  className="h-11 rounded-xl text-xs font-bold"
+                  onClick={() => onChangeActiveVehicle(vehicle.id)}
+                >
+                  {getVehicleDisplayName(vehicle)}
+                </Button>
+              ))}
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              每公里變動成本約 ${vehicleVariableCostPerKm.toFixed(2)}（{POWER_MODE_LABEL[activeVehicle?.powerMode ?? 'gas']}）
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+              <Gauge className="h-3.5 w-3.5" /> 動力模式
+            </Label>
+            <div className="grid grid-cols-3 gap-2">
+              {POWER_MODE_OPTIONS.map((option) => (
+                <Button
+                  key={option.value}
+                  variant={(activeVehicle?.powerMode ?? 'gas') === option.value ? 'default' : 'outline'}
+                  className="h-10 rounded-xl text-[11px] font-bold"
+                  onClick={() => {
+                    if (!activeVehicle) return;
+                    onUpdateVehicle(activeVehicle.id, { powerMode: option.value as PowerMode });
+                  }}
+                >
+                  {option.label}
+                </Button>
+              ))}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="border-primary/15 bg-card/90">
+        <CardHeader className="space-y-1 p-4 pb-2">
+          <CardTitle className="text-base font-black">懸浮 HUD</CardTitle>
+          <CardDescription className="text-xs">完整版顯示全部指標；精簡版只顯示即時收入數字</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 p-4 pt-0">
+          <ToggleRow
+            label="啟用背景懸浮 HUD"
+            hint="需一次性允許「顯示在其他應用程式上層」權限"
+            checked={settings.hudEnabled}
+            onCheckedChange={(checked) => onUpdateSettings({ hudEnabled: checked })}
+          />
+
+          <div className="space-y-1.5">
+            <Label className="text-xs font-semibold text-muted-foreground">HUD 版型</Label>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant={settings.hudMode === 'full' ? 'default' : 'outline'}
+                className="h-10 rounded-xl text-xs font-bold"
+                onClick={() => onUpdateSettings({ hudMode: 'full' })}
+              >
+                完整版
+              </Button>
+              <Button
+                variant={settings.hudMode === 'simple' ? 'default' : 'outline'}
+                className="h-10 rounded-xl text-xs font-bold"
+                onClick={() => onUpdateSettings({ hudMode: 'simple' })}
+              >
+                精簡版（正圓）
+              </Button>
+            </div>
+          </div>
+
+          {settings.hudMode === 'full' ? (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold text-muted-foreground">完整 HUD 大小</Label>
+                <span className="text-xs font-black">{Math.round(settings.hudSizePercent)}%</span>
+              </div>
+              <input
+                type="range"
+                min={50}
+                max={112}
+                step={1}
+                value={settings.hudSizePercent}
+                onChange={(event) => onUpdateSettings({ hudSizePercent: Number(event.target.value) })}
+                className="w-full accent-[hsl(var(--brand))]"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                預覽尺寸約 {Math.round(hudPreview.widthDp)} × {Math.round(hudPreview.heightDp)} dp
+              </p>
+            </div>
+          ) : (
+            <p className="rounded-xl border border-border/70 bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground">
+              精簡版固定為 72 × 72 dp 正圓，只顯示即時收入數字，不隨大小滑桿變動。
+            </p>
+          )}
+
+          <div className="space-y-1.5">
+            <Label className="text-xs font-semibold text-muted-foreground">完整版幾秒後自動切精簡</Label>
+            <div className="grid grid-cols-4 gap-2">
+              {hudAutoSimplifyOptions.map((seconds) => (
+                <Button
+                  key={seconds}
+                  variant={settings.hudAutoSimplifySeconds === seconds ? 'default' : 'outline'}
+                  className="h-10 rounded-xl text-[11px] font-bold"
+                  onClick={() => onUpdateSettings({ hudAutoSimplifySeconds: seconds })}
+                >
+                  {AUTO_SIMPLIFY_LABEL[seconds] ?? `${seconds} 秒`}
+                </Button>
+              ))}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="border-primary/15 bg-card/90">
+        <CardHeader className="space-y-1 p-4 pb-2">
+          <CardTitle className="text-base font-black">提示與安全</CardTitle>
+          <CardDescription className="text-xs">只保留日常會用到的開關</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-1 p-4 pt-0">
+          <ToggleRow
+            label="音效提示"
+            checked={settings.soundEnabled}
+            onCheckedChange={(checked) => onUpdateSettings({ soundEnabled: checked })}
+          />
+          <ToggleRow
+            label="震動提示"
+            checked={settings.vibrationEnabled}
+            onCheckedChange={(checked) => onUpdateSettings({ vibrationEnabled: checked })}
+          />
+          <ToggleRow
+            label="長按確認（取消 / 完成）"
+            hint="避免騎乘中誤觸"
+            checked={settings.longPressConfirmEnabled}
+            onCheckedChange={(checked) => onUpdateSettings({ longPressConfirmEnabled: checked })}
+          />
+          <ToggleRow
+            label="記錄 GPS 距離"
+            checked={settings.gpsRecordEnabled}
+            onCheckedChange={(checked) => onUpdateSettings({ gpsRecordEnabled: checked })}
+          />
+          <ToggleRow
+            label="距離可手動校正一次"
+            checked={settings.distanceCorrectionEnabled}
+            onCheckedChange={(checked) => onUpdateSettings({ distanceCorrectionEnabled: checked })}
+          />
+          <ToggleRow
+            label="顯示接單率"
+            checked={settings.takeRateEnabled}
+            onCheckedChange={(checked) => onUpdateSettings({ takeRateEnabled: checked })}
+          />
+        </CardContent>
+      </Card>
+
+      {ruleOptions && ruleOptions.length > 0 && onChangeRules ? (
+        <Card className="border-primary/15 bg-card/90">
+          <CardHeader className="space-y-1 p-4 pb-2">
+            <CardTitle className="text-base font-black">計算規則</CardTitle>
+            <CardDescription className="text-xs">
+              專法（2026-07-21 施行）已納入每單 45 元下限、進位與小費排除；可切回舊制對照
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid grid-cols-2 gap-2 p-4 pt-0">
+            {ruleOptions.map((option) => (
+              <Button
+                key={option.version}
+                variant={rulesVersion === option.version ? 'default' : 'outline'}
+                className="h-10 rounded-xl text-[11px] font-bold"
+                onClick={() => onChangeRules(option.version)}
+              >
+                {option.label}
+              </Button>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      <Card className="border-border/70 bg-card/80">
+        <CardContent className="flex items-center justify-between gap-3 p-4">
+          <div>
+            <p className="text-sm font-bold">重置今日班次</p>
+            <p className="text-[11px] text-muted-foreground">清除今日單數與收入統計，戰績紀錄保留</p>
+          </div>
+          <Button variant="outline" className="h-10 rounded-xl text-xs font-bold" onClick={onResetShift}>
+            <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+            重置
+          </Button>
+        </CardContent>
+      </Card>
+
+      <p className="pb-2 text-center text-[11px] text-muted-foreground">接單輔助程式 {appVersion}</p>
+    </div>
+  );
+};
+
+function ToggleRow({
+  label,
+  hint,
+  checked,
+  onCheckedChange,
+}: {
+  label: string;
+  hint?: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-2">
+      <div>
+        <p className="text-sm font-semibold">{label}</p>
+        {hint ? <p className="text-[11px] text-muted-foreground">{hint}</p> : null}
+      </div>
+      <Switch checked={checked} onCheckedChange={onCheckedChange} />
+    </div>
+  );
+}

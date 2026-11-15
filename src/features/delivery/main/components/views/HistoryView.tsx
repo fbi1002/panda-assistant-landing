@@ -1,0 +1,821 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FileDown, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { CsvExport, isAndroidNative } from "@/features/delivery/main/lib/native-plugins";
+import { toCsvCell } from "@/features/delivery/main/lib/run-utils";
+import { STATS_COLLAPSE_STATE_KEY } from "@/features/delivery/main/lib/storage-keys";
+import { calcVehicleVariableCostPerKm, createDefaultVehicle, formatDurationText, getVehicleDisplayName, toMonthKeyFromDateKey } from "@/features/delivery/main/lib/settings-utils";
+import type { DailySnapshot, OldRun, Run, VehicleId, VehicleProfile } from "@/features/delivery/main/types";
+
+type DeliveryAppState = 'idle' | 'running' | 'summary';
+type HistoryRun = Run | OldRun;
+
+export interface HistoryViewProps {
+    dayOrders: number;
+    dayTotal: number;
+    history: HistoryRun[];
+    vehicles: VehicleProfile[];
+    activeVehicleId: VehicleId;
+    handleExportCSV: () => void;
+    handleNewShift: () => void;
+    handleEditRun: (runId: string) => void;
+    handleDeleteRun: (runId: string) => void;
+    onlineSeconds: number;
+    idleSeconds: number;
+    deliverySeconds: number;
+    takeRateEnabled: boolean;
+    takeRatePercent: number;
+    recentTakeRatePercent: number;
+    acceptedOfferCount: number;
+    appearedOfferCount: number;
+    recentAcceptedOfferCount: number;
+    recentAppearedOfferCount: number;
+    appState: DeliveryAppState;
+    currentRunDistanceKm: number;
+    dailySnapshots: DailySnapshot[];
+    monthlyMaintenanceCosts: Record<string, number>;
+    setMonthlyMaintenanceCost: (monthKey: string, value: number) => void;
+    handleClearPerformance: () => void;
+    appendUsageLog?: (level: string, category: string, message: string, detail?: string) => void;
+}
+
+export const HistoryView = ({
+    history,
+    vehicles,
+    activeVehicleId,
+    handleExportCSV,
+    handleNewShift,
+    handleEditRun,
+    handleDeleteRun,
+    onlineSeconds,
+    idleSeconds,
+    deliverySeconds,
+    takeRateEnabled,
+    takeRatePercent,
+    recentTakeRatePercent,
+    acceptedOfferCount,
+    appearedOfferCount,
+    recentAcceptedOfferCount,
+    recentAppearedOfferCount,
+    appState,
+    currentRunDistanceKm,
+    dailySnapshots,
+    monthlyMaintenanceCosts,
+    setMonthlyMaintenanceCost,
+    handleClearPerformance,
+    appendUsageLog,
+}: HistoryViewProps) => {
+    const records = useMemo<HistoryRun[]>(() => (Array.isArray(history) ? history : []), [history]);
+    const snapshotRecords = useMemo<DailySnapshot[]>(() => (Array.isArray(dailySnapshots) ? dailySnapshots : []), [dailySnapshots]);
+    const maintenanceByMonth = useMemo<Record<string, number>>(
+        () => (monthlyMaintenanceCosts && typeof monthlyMaintenanceCosts === 'object' ? monthlyMaintenanceCosts : {}),
+        [monthlyMaintenanceCosts]
+    );
+    const vehicleList = useMemo<VehicleProfile[]>(() => (Array.isArray(vehicles) ? vehicles : []), [vehicles]);
+    const vehicleMap = new Map(vehicleList.map((vehicle) => [vehicle.id, vehicle]));
+    const activeVehicle = vehicleMap.get(activeVehicleId as VehicleId) || vehicleList[0] || createDefaultVehicle('vehicle1', 'ev_flat', '預設車輛', '預設');
+    const fallbackVariableCostPerKm = calcVehicleVariableCostPerKm(activeVehicle);
+    const nowDate = new Date();
+    const monthKeyFromDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    const currentMonthKey = monthKeyFromDate(nowDate);
+    const parseRunDate = (run: HistoryRun) => {
+        const parsed = new Date(run.id);
+        if (Number.isNaN(parsed.getTime())) return null;
+        return parsed;
+    };
+    const availableMonthKeys = useMemo(() => {
+        const monthSet = new Set<string>([currentMonthKey]);
+        records.forEach((run) => {
+            const runDate = parseRunDate(run);
+            if (!runDate) return;
+            monthSet.add(monthKeyFromDate(runDate));
+        });
+        snapshotRecords.forEach((snapshot) => {
+            const monthKey = toMonthKeyFromDateKey(snapshot.date);
+            if (monthKey) monthSet.add(monthKey);
+        });
+        Object.keys(maintenanceByMonth).forEach((monthKey) => {
+            if (monthKey) monthSet.add(monthKey);
+        });
+        return Array.from(monthSet).sort((a, b) => b.localeCompare(a));
+    }, [records, currentMonthKey, snapshotRecords, maintenanceByMonth]);
+    const [selectedMonthKey, setSelectedMonthKey] = useState(currentMonthKey);
+
+    useEffect(() => {
+        if (availableMonthKeys.includes(selectedMonthKey)) return;
+        setSelectedMonthKey(availableMonthKeys[0] || currentMonthKey);
+    }, [availableMonthKeys, selectedMonthKey, currentMonthKey]);
+
+    const resolveRunDistanceKm = (run: HistoryRun) => {
+        const gpsDistance = Number(run.distanceKm || 0);
+        const source = String(run.distanceSource || '').toLowerCase();
+        if (source === 'gps') return gpsDistance > 0 ? gpsDistance : 0;
+        if (!source && gpsDistance > 0) return gpsDistance;
+        return 0;
+    };
+
+    const resolveRunVariableCostPerKm = (run: HistoryRun) => {
+        if (typeof run.variableCostPerKm === 'number' && run.variableCostPerKm >= 0) {
+            return run.variableCostPerKm;
+        }
+        const runVehicle = vehicleMap.get(run.vehicleId as VehicleId);
+        if (runVehicle) return calcVehicleVariableCostPerKm(runVehicle);
+        return fallbackVariableCostPerKm;
+    };
+
+    const todayRecords = records.filter((run) => {
+        const runDate = parseRunDate(run);
+        if (!runDate) return false;
+        return runDate.getFullYear() === nowDate.getFullYear()
+            && runDate.getMonth() === nowDate.getMonth()
+            && runDate.getDate() === nowDate.getDate();
+    });
+    const todayOrderCount = todayRecords.reduce((sum: number, run) => sum + Number(run.orderCount || 0), 0);
+    const todayTotalFee = todayRecords.reduce((sum: number, run) => sum + Number(run.fee || 0), 0);
+    const todayDeliveryKm = todayRecords.reduce((sum: number, run) => sum + resolveRunDistanceKm(run), 0);
+    const currentRunRideKm = appState === 'running' ? Math.max(0, Number(currentRunDistanceKm || 0)) : 0;
+    const todayRideKm = todayDeliveryKm + currentRunRideKm;
+    const todayVariableCost = todayRecords.reduce((sum: number, r: any) => {
+        const distanceKm = resolveRunDistanceKm(r);
+        const variableCostPerKm = resolveRunVariableCostPerKm(r);
+        return sum + distanceKm * variableCostPerKm;
+    }, 0);
+    const todayNetProfit = todayTotalFee - todayVariableCost;
+
+    const monthRecords = records.filter((run) => {
+        const runDate = parseRunDate(run);
+        if (!runDate) return false;
+        return monthKeyFromDate(runDate) === selectedMonthKey;
+    });
+    const monthLiveTotalFee = monthRecords.reduce((sum: number, run) => sum + Number(run.fee || 0), 0);
+    const monthLiveVariableCost = monthRecords.reduce((sum: number, r: any) => {
+        const distanceKm = resolveRunDistanceKm(r);
+        const variableCostPerKm = resolveRunVariableCostPerKm(r);
+        return sum + distanceKm * variableCostPerKm;
+    }, 0);
+    const monthSnapshotRecords = snapshotRecords.filter((snapshot) => toMonthKeyFromDateKey(snapshot.date) === selectedMonthKey);
+    const monthSnapshotTotalFee = monthSnapshotRecords.reduce((sum: number, snapshot) => sum + Number(snapshot.grossIncome || 0), 0);
+    const monthSnapshotVariableCost = monthSnapshotRecords.reduce((sum: number, snapshot) => sum + Number(snapshot.variableCost || 0), 0);
+    const monthTotalFee = monthLiveTotalFee + monthSnapshotTotalFee;
+    const monthVariableCost = monthLiveVariableCost + monthSnapshotVariableCost;
+    const monthMaintenanceCost = Math.max(0, Number(maintenanceByMonth[selectedMonthKey] || 0));
+    const monthNetProfit = monthTotalFee - monthVariableCost - monthMaintenanceCost;
+
+    const onlineHours = onlineSeconds > 0 ? onlineSeconds / 3600 : 0;
+    const effectiveHourly = onlineHours > 0 ? todayTotalFee / onlineHours : 0;
+    const netHourly = onlineHours > 0 ? todayNetProfit / onlineHours : 0;
+    const deliveryHours = deliverySeconds > 0 ? deliverySeconds / 3600 : 0;
+    const deliveryHourly = deliveryHours > 0 ? todayTotalFee / deliveryHours : 0;
+    const idleRate = onlineSeconds > 0 ? (idleSeconds / onlineSeconds) * 100 : 0;
+
+    const displayedRuns = records.filter((run) => {
+        const runDate = parseRunDate(run);
+        if (!runDate) return false;
+        return monthKeyFromDate(runDate) === selectedMonthKey;
+    });
+    const monthSnapshotSummary = monthSnapshotRecords.reduce((acc, item) => {
+        acc.orderCount += Number(item.orderCount || 0);
+        acc.distanceKm += Number(item.distanceKm || 0);
+        return acc;
+    }, { orderCount: 0, distanceKm: 0 });
+
+    const [statsOpenSections, setStatsOpenSections] = useState<string[]>([
+        'stats-today',
+        'stats-daily',
+        'stats-month',
+        'stats-cost',
+        'stats-history',
+    ]);
+    const [dailySnapshotTab, setDailySnapshotTab] = useState<'browse' | 'export'>('browse');
+    const [dailyBrowseMode, setDailyBrowseMode] = useState<'day' | 'month'>('day');
+    const [browseDateFilter, setBrowseDateFilter] = useState('');
+    const [browseMonthFilter, setBrowseMonthFilter] = useState(selectedMonthKey);
+    const [exportStartDate, setExportStartDate] = useState('');
+    const [exportEndDate, setExportEndDate] = useState('');
+    const [snapshotExportFormat, setSnapshotExportFormat] = useState<'csv' | 'json'>('csv');
+    const dailySnapshotExportingRef = useRef(false);
+
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        try {
+            const raw = localStorage.getItem(STATS_COLLAPSE_STATE_KEY);
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            if (!Array.isArray(parsed)) return;
+            const normalized = parsed
+                .map((item) => String(item || '').trim())
+                .filter((item) => item.length > 0);
+            if (normalized.length > 0) {
+                setStatsOpenSections(Array.from(new Set(normalized)));
+            }
+        } catch (error) {
+            console.error('Failed to restore statsCollapseState', error);
+        }
+    }, []);
+
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        try {
+            localStorage.setItem(STATS_COLLAPSE_STATE_KEY, JSON.stringify(statsOpenSections));
+        } catch (error) {
+            console.error('Failed to persist statsCollapseState', error);
+        }
+    }, [statsOpenSections]);
+
+    const logHistoryEvent = useCallback((event: string, detail: string) => {
+        if (typeof appendUsageLog === 'function') {
+            appendUsageLog('info', 'history', event, detail);
+        }
+    }, [appendUsageLog]);
+
+    const handleStatsSectionChange = useCallback((nextOpen: string[]) => {
+        const normalized = Array.from(new Set((nextOpen || []).map((item) => String(item || '').trim()).filter(Boolean)));
+        setStatsOpenSections(normalized);
+        logHistoryEvent('stats_section_toggle', `open=${normalized.join('|') || 'none'}`);
+    }, [logHistoryEvent]);
+
+    const sortedSnapshots = useMemo(
+        () => snapshotRecords.slice().sort((a, b) => b.date.localeCompare(a.date)),
+        [snapshotRecords]
+    );
+    const snapshotMonthKeys = useMemo(() => {
+        const keys = new Set<string>();
+        sortedSnapshots.forEach((snapshot) => {
+            const monthKey = toMonthKeyFromDateKey(snapshot.date);
+            if (monthKey) keys.add(monthKey);
+        });
+        return Array.from(keys).sort((a, b) => b.localeCompare(a));
+    }, [sortedSnapshots]);
+
+    useEffect(() => {
+        if (!snapshotMonthKeys.length) return;
+        if (snapshotMonthKeys.includes(browseMonthFilter)) return;
+        setBrowseMonthFilter(snapshotMonthKeys[0]);
+    }, [snapshotMonthKeys, browseMonthFilter]);
+
+    const monthGroupedSnapshots = useMemo(() => {
+        const grouped = new Map<string, DailySnapshot[]>();
+        sortedSnapshots.forEach((snapshot) => {
+            const key = toMonthKeyFromDateKey(snapshot.date) || 'unknown';
+            if (!grouped.has(key)) {
+                grouped.set(key, []);
+            }
+            grouped.get(key)!.push(snapshot);
+        });
+        return Array.from(grouped.entries())
+            .sort((a, b) => b[0].localeCompare(a[0]))
+            .map(([monthKey, items]) => {
+                const summary = items.reduce(
+                    (acc, item) => {
+                        acc.orderCount += Number(item.orderCount || 0);
+                        acc.grossIncome += Number(item.grossIncome || 0);
+                        acc.variableCost += Number(item.variableCost || 0);
+                        acc.netProfit += Number(item.netProfit || 0);
+                        acc.distanceKm += Number(item.distanceKm || 0);
+                        return acc;
+                    },
+                    { orderCount: 0, grossIncome: 0, variableCost: 0, netProfit: 0, distanceKm: 0 }
+                );
+                return { monthKey, items, summary };
+            });
+    }, [sortedSnapshots]);
+
+    const dayBrowseRecords = useMemo(() => {
+        if (!browseDateFilter) return sortedSnapshots;
+        return sortedSnapshots.filter((snapshot) => snapshot.date === browseDateFilter);
+    }, [sortedSnapshots, browseDateFilter]);
+
+    const monthBrowseRecords = useMemo(() => {
+        if (!browseMonthFilter) return monthGroupedSnapshots;
+        return monthGroupedSnapshots.filter((group) => group.monthKey === browseMonthFilter);
+    }, [monthGroupedSnapshots, browseMonthFilter]);
+
+    const snapshotDateBounds = useMemo(() => {
+        if (sortedSnapshots.length === 0) {
+            return { min: '', max: '' };
+        }
+        const dates = sortedSnapshots.map((item) => item.date).sort((a, b) => a.localeCompare(b));
+        return {
+            min: dates[0],
+            max: dates[dates.length - 1],
+        };
+    }, [sortedSnapshots]);
+
+    useEffect(() => {
+        if (!snapshotDateBounds.min || !snapshotDateBounds.max) return;
+        setExportStartDate((prev) => prev || snapshotDateBounds.min);
+        setExportEndDate((prev) => prev || snapshotDateBounds.max);
+    }, [snapshotDateBounds.min, snapshotDateBounds.max]);
+
+    const normalizedExportRange = useMemo(() => {
+        let start = exportStartDate || snapshotDateBounds.min;
+        let end = exportEndDate || snapshotDateBounds.max;
+        if (!start || !end) return { start: '', end: '' };
+        if (start > end) {
+            const temp = start;
+            start = end;
+            end = temp;
+        }
+        return { start, end };
+    }, [exportStartDate, exportEndDate, snapshotDateBounds.min, snapshotDateBounds.max]);
+
+    const snapshotExportRecords = useMemo(() => {
+        const { start, end } = normalizedExportRange;
+        if (!start || !end) return [];
+        return sortedSnapshots.filter((snapshot) => snapshot.date >= start && snapshot.date <= end);
+    }, [sortedSnapshots, normalizedExportRange]);
+
+    const snapshotExportSummary = useMemo(() => {
+        return snapshotExportRecords.reduce(
+            (acc, item) => {
+                acc.days += 1;
+                acc.orderCount += Number(item.orderCount || 0);
+                acc.grossIncome += Number(item.grossIncome || 0);
+                acc.variableCost += Number(item.variableCost || 0);
+                acc.netProfit += Number(item.netProfit || 0);
+                acc.distanceKm += Number(item.distanceKm || 0);
+                return acc;
+            },
+            { days: 0, orderCount: 0, grossIncome: 0, variableCost: 0, netProfit: 0, distanceKm: 0 }
+        );
+    }, [snapshotExportRecords]);
+
+    const buildSnapshotExportFileName = useCallback((format: 'csv' | 'json', startDate: string, endDate: string) => {
+        const compact = (dateKey: string) => (dateKey || '').replace(/-/g, '');
+        return `daily-snapshots-${compact(startDate)}-${compact(endDate)}.${format}`;
+    }, []);
+
+    const triggerDownload = useCallback((fileName: string, content: string, mimeType: string) => {
+        const blob = new Blob([content], { type: mimeType });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(link.href);
+    }, []);
+
+    const handleExportDailySnapshots = useCallback(async () => {
+        if (dailySnapshotExportingRef.current) return;
+        if (snapshotExportRecords.length === 0) {
+            alert('目前沒有可匯出的每日快照資料。');
+            return;
+        }
+        const { start, end } = normalizedExportRange;
+        if (!start || !end) {
+            alert('請先選擇有效的匯出日期範圍。');
+            return;
+        }
+
+        const format = snapshotExportFormat;
+        const fileName = buildSnapshotExportFileName(format, start, end);
+        dailySnapshotExportingRef.current = true;
+        logHistoryEvent('stats_export_start', `type=daily_snapshots,format=${format},start=${start},end=${end},days=${snapshotExportRecords.length}`);
+        try {
+            let content = '';
+            let mimeType = 'text/csv;charset=utf-8;';
+            if (format === 'csv') {
+                const header = [
+                    '日期',
+                    '單數',
+                    '收入',
+                    '變動成本',
+                    '淨利',
+                    '距離(km)',
+                    '來源',
+                    '建立時間',
+                    '更新時間',
+                ].join(',');
+                const rows = snapshotExportRecords.map((snapshot) => ([
+                    toCsvCell(snapshot.date),
+                    Number(snapshot.orderCount || 0),
+                    Number(snapshot.grossIncome || 0).toFixed(2),
+                    Number(snapshot.variableCost || 0).toFixed(2),
+                    Number(snapshot.netProfit || 0).toFixed(2),
+                    Number(snapshot.distanceKm || 0).toFixed(2),
+                    toCsvCell(snapshot.source || 'shift_reset_auto'),
+                    toCsvCell(new Date(snapshot.createdAt || Date.now()).toISOString()),
+                    toCsvCell(new Date(snapshot.updatedAt || Date.now()).toISOString()),
+                ].join(',')));
+                content = `\uFEFF${header}\n${rows.join('\n')}`;
+                mimeType = 'text/csv;charset=utf-8;';
+            } else {
+                const payload = {
+                    exportedAt: new Date().toISOString(),
+                    range: { startDate: start, endDate: end },
+                    summary: snapshotExportSummary,
+                    records: snapshotExportRecords,
+                };
+                content = JSON.stringify(payload, null, 2);
+                mimeType = 'application/json;charset=utf-8;';
+            }
+
+            if (isAndroidNative()) {
+                try {
+                    await CsvExport.exportCsv({
+                        filename: fileName,
+                        content,
+                    });
+                    alert(`每日快照已匯出，共 ${snapshotExportRecords.length} 筆。`);
+                    logHistoryEvent('stats_export_end', `type=daily_snapshots,status=ok,format=${format},days=${snapshotExportRecords.length},target=native`);
+                    return;
+                } catch (error) {
+                    console.error('Native daily snapshot export failed', error);
+                    alert('原生匯出失敗，改用瀏覽器下載。');
+                    logHistoryEvent('stats_export_end', `type=daily_snapshots,status=fallback_web,format=${format},error=${String(error || 'unknown')}`);
+                }
+            }
+
+            triggerDownload(fileName, content, mimeType);
+            alert(`每日快照已匯出，共 ${snapshotExportRecords.length} 筆。`);
+            logHistoryEvent('stats_export_end', `type=daily_snapshots,status=ok,format=${format},days=${snapshotExportRecords.length},target=web`);
+        } finally {
+            dailySnapshotExportingRef.current = false;
+        }
+    }, [
+        snapshotExportRecords,
+        normalizedExportRange,
+        snapshotExportFormat,
+        buildSnapshotExportFileName,
+        snapshotExportSummary,
+        triggerDownload,
+        logHistoryEvent,
+    ]);
+
+    return (
+        <div className="page-content p-0">
+            <div className="p-3 space-y-3">
+                <Accordion
+                    type="multiple"
+                    value={statsOpenSections}
+                    onValueChange={handleStatsSectionChange}
+                    className="w-full space-y-3"
+                >
+                    <AccordionItem value="stats-today" className="rounded-xl border border-border/70 bg-card/20 px-3">
+                        <AccordionTrigger className="py-2 text-sm font-semibold hover:no-underline">今日統計</AccordionTrigger>
+                        <AccordionContent className="pt-2">
+                            <Card>
+                                <CardHeader className="p-4 pb-2">
+                                    <CardTitle className="text-lg">今日戰績</CardTitle>
+                                </CardHeader>
+                                <CardContent className="grid grid-cols-2 gap-3 p-4 pt-0">
+                                    <div className="rounded-lg bg-muted p-3 text-center">
+                                        <Label className="text-xs">單數</Label>
+                                        <p className="text-2xl font-bold">{todayOrderCount}</p>
+                                    </div>
+                                    <div className="rounded-lg bg-muted p-3 text-center">
+                                        <Label className="text-sm">收入</Label>
+                                        <p className="text-2xl font-bold">${todayTotalFee.toFixed(2)}</p>
+                                    </div>
+                                    <div className="rounded-lg bg-muted p-3 text-center">
+                                        <Label className="text-xs">配送距離</Label>
+                                        <p className="text-lg font-bold">{todayDeliveryKm.toFixed(1)} km</p>
+                                    </div>
+                                    <div className="rounded-lg bg-muted p-3 text-center">
+                                        <Label className="text-xs">騎乘距離</Label>
+                                        <p className="text-lg font-bold">{todayRideKm.toFixed(1)} km</p>
+                                        {currentRunRideKm > 0 && <p className="text-[11px] text-muted-foreground">含本趟距離 {currentRunRideKm.toFixed(1)} km</p>}
+                                    </div>
+                                    <div className="rounded-lg bg-muted p-3 text-center">
+                                        <Label className="text-xs">變動成本</Label>
+                                        <p className="text-lg font-bold text-destructive">${todayVariableCost.toFixed(2)}</p>
+                                        <p className="text-[11px] text-muted-foreground">依車輛每公里成本計算</p>
+                                    </div>
+                                    <div className="rounded-lg bg-muted p-3 text-center">
+                                        <Label className="text-xs">淨利</Label>
+                                        <p className="text-2xl font-bold text-primary">${todayNetProfit.toFixed(2)}</p>
+                                    </div>
+                                    <div className="rounded-lg bg-muted p-3 text-center">
+                                        <Label className="text-xs">閒置時間</Label>
+                                        <p className="text-lg font-bold">{formatDurationText(idleSeconds)}</p>
+                                    </div>
+                                    <div className="rounded-lg bg-muted p-3 text-center">
+                                        <Label className="text-xs">上線時間</Label>
+                                        <p className="text-lg font-bold">{formatDurationText(onlineSeconds)}</p>
+                                    </div>
+                                    <div className="rounded-lg bg-muted p-3 text-center">
+                                        <Label className="text-xs">毛收入時薪</Label>
+                                        <p className="text-lg font-bold">${effectiveHourly.toFixed(0)}/時</p>
+                                        <p className="text-[11px] text-muted-foreground">淨利 ${netHourly.toFixed(0)}/時</p>
+                                    </div>
+                                    <div className="rounded-lg bg-muted p-3 text-center">
+                                        <Label className="text-xs">跑單時薪</Label>
+                                        <p className="text-lg font-bold">${deliveryHourly.toFixed(0)}/時</p>
+                                    </div>
+                                    <div className="rounded-lg bg-muted p-3 text-center">
+                                        <Label className="text-xs">閒置率</Label>
+                                        <p className="text-lg font-bold">{idleRate.toFixed(0)}%</p>
+                                    </div>
+                                </CardContent>
+                            </Card>
+                        </AccordionContent>
+                    </AccordionItem>
+
+                    <AccordionItem value="stats-month" className="rounded-xl border border-border/70 bg-card/20 px-3">
+                        <AccordionTrigger className="py-2 text-sm font-semibold hover:no-underline">月份總覽</AccordionTrigger>
+                        <AccordionContent className="pt-2">
+                            <Card>
+                                <CardHeader className="p-4 pb-2">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <CardTitle className="text-base">月度戰績</CardTitle>
+                                        <Select value={selectedMonthKey} onValueChange={setSelectedMonthKey}>
+                                            <SelectTrigger className="h-8 w-[128px] text-xs">
+                                                <SelectValue placeholder="選擇月份" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {availableMonthKeys.map((monthKey) => (
+                                                    <SelectItem key={monthKey} value={monthKey} className="text-xs">
+                                                        {monthKey}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                </CardHeader>
+                                <CardContent className="grid grid-cols-2 gap-3 p-4 pt-0">
+                                    <div className="rounded-lg bg-muted p-3 text-center">
+                                        <Label className="text-xs">月收入</Label>
+                                        <p className="text-xl font-bold">${monthTotalFee.toFixed(2)}</p>
+                                    </div>
+                                    <div className="rounded-lg bg-muted p-3 text-center">
+                                        <Label className="text-xs">月變動成本</Label>
+                                        <p className="text-xl font-bold text-destructive">${monthVariableCost.toFixed(2)}</p>
+                                    </div>
+                                    <div className="rounded-lg bg-muted p-3 text-center">
+                                        <Label className="text-xs">月維護成本</Label>
+                                        <p className="text-xl font-bold text-destructive">${monthMaintenanceCost.toFixed(2)}</p>
+                                    </div>
+                                    <div className="rounded-lg bg-muted p-3 text-center">
+                                        <Label className="text-xs">月淨利</Label>
+                                        <p className="text-xl font-bold text-primary">${monthNetProfit.toFixed(2)}</p>
+                                    </div>
+                                    <div className="col-span-2 space-y-2 rounded-lg border border-dashed bg-background p-3">
+                                        <div className="flex items-center justify-between gap-3">
+                                            <Label className="text-xs font-semibold">本月維護成本</Label>
+                                            <span className="text-[11px] text-muted-foreground">{selectedMonthKey}</span>
+                                        </div>
+                                        <Input
+                                            type="tel"
+                                            inputMode="numeric"
+                                            className="h-9 text-sm"
+                                            value={String(monthMaintenanceCost)}
+                                            onChange={(e) => {
+                                                const parsed = Number(e.target.value.replace(/[^0-9]/g, '')) || 0;
+                                                setMonthlyMaintenanceCost(selectedMonthKey, parsed);
+                                            }}
+                                            placeholder="輸入本月維護成本"
+                                        />
+                                        <p className="text-[11px] text-muted-foreground">
+                                            快照累計 {monthSnapshotSummary.orderCount} 單 / {monthSnapshotSummary.distanceKm.toFixed(1)} km
+                                        </p>
+                                    </div>
+                                </CardContent>
+                            </Card>
+                        </AccordionContent>
+                    </AccordionItem>
+
+                    <AccordionItem value="stats-daily" className="rounded-xl border border-border/70 bg-card/20 px-3">
+                        <AccordionTrigger className="py-2 text-sm font-semibold hover:no-underline">每日快照（瀏覽 / 匯出）</AccordionTrigger>
+                        <AccordionContent className="pt-2">
+                            <Card>
+                                <CardHeader className="p-4 pb-2">
+                                    <CardTitle className="text-base">每日快照</CardTitle>
+                                    <CardDescription className="text-xs">可依日期瀏覽，或匯出指定區間的每日資料。</CardDescription>
+                                </CardHeader>
+                                <CardContent className="p-4 pt-0">
+                                    <Tabs value={dailySnapshotTab} onValueChange={(value) => setDailySnapshotTab(value as 'browse' | 'export')} className="w-full">
+                                        <TabsList className="grid h-10 w-full grid-cols-2">
+                                            <TabsTrigger value="browse">瀏覽</TabsTrigger>
+                                            <TabsTrigger value="export">匯出</TabsTrigger>
+                                        </TabsList>
+                                        <TabsContent value="browse" className="mt-3 space-y-3">
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <Button type="button" variant={dailyBrowseMode === 'day' ? 'default' : 'outline'} className="h-10 text-sm" onClick={() => setDailyBrowseMode('day')}>
+                                                    按日瀏覽
+                                                </Button>
+                                                <Button type="button" variant={dailyBrowseMode === 'month' ? 'default' : 'outline'} className="h-10 text-sm" onClick={() => setDailyBrowseMode('month')}>
+                                                    按月瀏覽
+                                                </Button>
+                                            </div>
+                                            {dailyBrowseMode === 'day' ? (
+                                                <div className="space-y-2">
+                                                    <Input type="date" className="h-10 text-sm" value={browseDateFilter} onChange={(e) => setBrowseDateFilter(e.target.value)} />
+                                                    {dayBrowseRecords.length === 0 ? (
+                                                        <p className="text-xs text-muted-foreground">這個日期沒有每日快照資料。</p>
+                                                    ) : (
+                                                        <Accordion type="multiple" className="w-full">
+                                                            {dayBrowseRecords.map((snapshot) => (
+                                                                <AccordionItem key={snapshot.id} value={snapshot.id} className="rounded-lg border bg-muted/20 px-2">
+                                                                    <AccordionTrigger className="py-2 text-xs hover:no-underline">
+                                                                        <div className="flex w-full items-center justify-between gap-2 text-left">
+                                                                            <span className="font-semibold">{snapshot.date}</span>
+                                                                            <span className="text-muted-foreground">{snapshot.orderCount} 單 / 淨利 ${snapshot.netProfit.toFixed(2)}</span>
+                                                                        </div>
+                                                                    </AccordionTrigger>
+                                                                    <AccordionContent className="space-y-1 pb-2 text-xs text-muted-foreground">
+                                                                        <p>收入 ${snapshot.grossIncome.toFixed(2)} / 成本 ${snapshot.variableCost.toFixed(2)} / 距離 {snapshot.distanceKm.toFixed(2)} km</p>
+                                                                        <p>來源：{snapshot.source === 'manual' ? '手動建立' : '交班自動快照'}</p>
+                                                                        <p>建立：{new Date(snapshot.createdAt).toLocaleString()} / 更新：{new Date(snapshot.updatedAt).toLocaleString()}</p>
+                                                                    </AccordionContent>
+                                                                </AccordionItem>
+                                                            ))}
+                                                        </Accordion>
+                                                    )}
+                                                </div>
+                                            ) : (
+                                                <div className="space-y-2">
+                                                    <Select value={browseMonthFilter} onValueChange={setBrowseMonthFilter}>
+                                                        <SelectTrigger className="h-10 text-sm">
+                                                            <SelectValue placeholder="選擇月份" />
+                                                        </SelectTrigger>
+                                                        <SelectContent>
+                                                            {snapshotMonthKeys.map((monthKey) => (
+                                                                <SelectItem value={monthKey} key={monthKey} className="text-xs">
+                                                                    {monthKey}
+                                                                </SelectItem>
+                                                            ))}
+                                                        </SelectContent>
+                                                    </Select>
+                                                    {monthBrowseRecords.length === 0 ? (
+                                                        <p className="text-xs text-muted-foreground">目前沒有這個月份的快照資料。</p>
+                                                    ) : (
+                                                        <Accordion type="multiple" className="w-full">
+                                                            {monthBrowseRecords.map((group) => (
+                                                                <AccordionItem key={group.monthKey} value={group.monthKey} className="rounded-lg border bg-muted/20 px-2">
+                                                                    <AccordionTrigger className="py-2 text-xs hover:no-underline">
+                                                                        <div className="flex w-full items-center justify-between gap-2 text-left">
+                                                                            <span className="font-semibold">{group.monthKey}</span>
+                                                                            <span className="text-muted-foreground">{group.items.length} 天 / 淨利 ${group.summary.netProfit.toFixed(2)}</span>
+                                                                        </div>
+                                                                    </AccordionTrigger>
+                                                                    <AccordionContent className="space-y-1 pb-2 text-xs text-muted-foreground">
+                                                                        <p>總單數 {group.summary.orderCount} 單 / 收入 ${group.summary.grossIncome.toFixed(2)} / 成本 ${group.summary.variableCost.toFixed(2)}</p>
+                                                                        <p>距離 {group.summary.distanceKm.toFixed(2)} km</p>
+                                                                    </AccordionContent>
+                                                                </AccordionItem>
+                                                            ))}
+                                                        </Accordion>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </TabsContent>
+                                        <TabsContent value="export" className="mt-3 space-y-3">
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <div className="space-y-1">
+                                                    <Label className="text-xs">起始日期</Label>
+                                                    <Input
+                                                        type="date"
+                                                        className="h-10 text-sm"
+                                                        value={exportStartDate}
+                                                        min={snapshotDateBounds.min || undefined}
+                                                        max={snapshotDateBounds.max || undefined}
+                                                        onChange={(e) => setExportStartDate(e.target.value)}
+                                                    />
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <Label className="text-xs">結束日期</Label>
+                                                    <Input
+                                                        type="date"
+                                                        className="h-10 text-sm"
+                                                        value={exportEndDate}
+                                                        min={snapshotDateBounds.min || undefined}
+                                                        max={snapshotDateBounds.max || undefined}
+                                                        onChange={(e) => setExportEndDate(e.target.value)}
+                                                    />
+                                                </div>
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <Button type="button" variant={snapshotExportFormat === 'csv' ? 'default' : 'outline'} className="h-10 text-sm" onClick={() => setSnapshotExportFormat('csv')}>
+                                                    CSV
+                                                </Button>
+                                                <Button type="button" variant={snapshotExportFormat === 'json' ? 'default' : 'outline'} className="h-10 text-sm" onClick={() => setSnapshotExportFormat('json')}>
+                                                    JSON
+                                                </Button>
+                                            </div>
+                                            <div className="space-y-1 rounded-lg border bg-muted/20 p-3 text-xs text-muted-foreground">
+                                                <p>天數：{snapshotExportSummary.days}</p>
+                                                <p>單數：{snapshotExportSummary.orderCount} 單</p>
+                                                <p>收入：${snapshotExportSummary.grossIncome.toFixed(2)} / 成本：${snapshotExportSummary.variableCost.toFixed(2)}</p>
+                                                <p>淨利：${snapshotExportSummary.netProfit.toFixed(2)} / 距離：{snapshotExportSummary.distanceKm.toFixed(2)} km</p>
+                                            </div>
+                                            <Button
+                                                type="button"
+                                                className="h-11 w-full font-bold"
+                                                onClick={handleExportDailySnapshots}
+                                                disabled={snapshotExportRecords.length === 0 || dailySnapshotExportingRef.current}
+                                            >
+                                                <FileDown className="mr-2 h-4 w-4" />
+                                                匯出每日快照（{snapshotExportFormat.toUpperCase()}）
+                                            </Button>
+                                        </TabsContent>
+                                    </Tabs>
+                                </CardContent>
+                            </Card>
+                        </AccordionContent>
+                    </AccordionItem>
+
+                    <AccordionItem value="stats-cost" className="rounded-xl border border-border/70 bg-card/20 px-3">
+                        <AccordionTrigger className="py-2 text-sm font-semibold hover:no-underline">成本 / 接單率</AccordionTrigger>
+                        <AccordionContent className="space-y-3 pt-2">
+                            {takeRateEnabled && (
+                                <Card>
+                                    <CardContent className="grid grid-cols-2 gap-2 p-3">
+                                        <div className="rounded-lg bg-muted p-3 text-center">
+                                            <Label className="text-xs">今日接單率</Label>
+                                            <p className="text-xl font-bold">{takeRatePercent.toFixed(0)}%</p>
+                                            <p className="text-[11px] text-muted-foreground">{acceptedOfferCount}/{appearedOfferCount || 0}</p>
+                                        </div>
+                                        <div className="rounded-lg bg-muted p-3 text-center">
+                                            <Label className="text-xs">最近 10 筆接單率</Label>
+                                            <p className="text-xl font-bold">{recentTakeRatePercent.toFixed(0)}%</p>
+                                            <p className="text-[11px] text-muted-foreground">{recentAcceptedOfferCount}/{recentAppearedOfferCount || 0}</p>
+                                        </div>
+                                    </CardContent>
+                                </Card>
+                            )}
+                        </AccordionContent>
+                    </AccordionItem>
+
+                    <AccordionItem value="stats-history" className="rounded-xl border border-border/70 bg-card/20 px-3">
+                        <AccordionTrigger className="py-2 text-sm font-semibold hover:no-underline">歷史紀錄 / 操作</AccordionTrigger>
+                        <AccordionContent className="space-y-3 pt-2">
+                            <div className="grid grid-cols-2 gap-2">
+                                <Button variant="secondary" onClick={handleExportCSV}><FileDown className="mr-2 h-4 w-4" />匯出 CSV</Button>
+                                <Button variant="destructive" onClick={handleNewShift}><RotateCcw className="mr-2 h-4 w-4" />開啟新班</Button>
+                            </div>
+                            <Button variant="outline" className="w-full border-destructive/40 text-destructive hover:text-destructive" onClick={handleClearPerformance}>
+                                <Trash2 className="mr-2 h-4 w-4" />
+                                清除所有統計
+                            </Button>
+                            <div className="history-list px-1">
+                                {displayedRuns.length === 0 ? (
+                                    <div className="py-10 text-center text-muted-foreground">目前沒有紀錄</div>
+                                ) : (
+                                    <Accordion type="multiple" className="w-full">
+                                        {displayedRuns.map((run: any) => (
+                                            <AccordionItem value={run.id} key={run.id}>
+                                                <AccordionTrigger className="p-3 text-sm hover:no-underline">
+                                                    <div className="grid w-full grid-cols-4 items-center gap-2 text-left">
+                                                        <div className="flex flex-col">
+                                                            <span className="font-semibold">{run.time}</span>
+                                                            <span className="text-xs text-muted-foreground">{new Date(run.id).toLocaleDateString()}</span>
+                                                        </div>
+                                                        <div className="text-center font-mono text-sm">{run.orderCount} 單</div>
+                                                        <div className="text-center font-mono text-base font-semibold text-primary">${Number(run.fee || 0).toFixed(2)}</div>
+                                                        <div className="text-right font-mono text-sm">${(run.cpm || 0).toFixed(1)}/分</div>
+                                                    </div>
+                                                </AccordionTrigger>
+                                                <AccordionContent className="px-2 pb-2">
+                                                    {run.breakdown && run.breakdown.length > 0 ? (
+                                                        <div className="rounded-md bg-muted/50 px-2 py-2">
+                                                            <h4 className="mb-2 text-center text-xs font-semibold text-muted-foreground">訂單拆分</h4>
+                                                            <div className="space-y-1">
+                                                                {run.breakdown.map((order: any, index: number) => (
+                                                                    <div key={index} className="grid grid-cols-4 items-center rounded bg-background p-1 text-xs">
+                                                                        <div className="font-semibold">第 {index + 1} 單</div>
+                                                                        <div className="text-center">${Number(order.fee || 0).toFixed(2)}</div>
+                                                                        <div className="text-center">{Math.floor(order.duration / 60)} 分 {Math.floor(order.duration % 60)} 秒</div>
+                                                                        <div className="text-right font-semibold">${order.cpm.toFixed(1)}/分</div>
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        </div>
+                                                    ) : (
+                                                        <div className="px-4 py-2 text-center text-xs text-muted-foreground">此筆紀錄沒有訂單拆分。</div>
+                                                    )}
+                                                    <div className="mt-2 px-2 text-xs text-muted-foreground">
+                                                        車輛 {getVehicleDisplayName(vehicleMap.get((run as any)?.vehicleId as VehicleId)) || (run as any)?.vehicleId || '--'} / 距離來源 {(run as any)?.distanceSource || '--'} /
+                                                        每公里成本 {(run as any)?.variableCostPerKm ? `${Number((run as any).variableCostPerKm).toFixed(2)} 元/km` : '--'}
+                                                    </div>
+                                                    <div className="mt-3 flex justify-end gap-2">
+                                                        <Button variant="outline" size="sm" onClick={() => handleEditRun(run.id)}>
+                                                            <Pencil className="mr-2 h-4 w-4" />
+                                                            編輯紀錄
+                                                        </Button>
+                                                        <Button variant="destructive" size="sm" onClick={() => handleDeleteRun(run.id)}>
+                                                            <Trash2 className="mr-2 h-4 w-4" />
+                                                            刪除紀錄
+                                                        </Button>
+                                                    </div>
+                                                </AccordionContent>
+                                            </AccordionItem>
+                                        ))}
+                                    </Accordion>
+                                )}
+                            </div>
+                        </AccordionContent>
+                    </AccordionItem>
+                </Accordion>
+            </div>
+        </div>
+    );
+};

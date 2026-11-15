@@ -1,0 +1,355 @@
+/**
+ * 跑單 / 匯出 / HUD 內容相關的輸入正規化與字串組裝工具。
+ * 規則來源：
+ * - `normalizeDigitChars` / `normalizeMoneyInputDisplay` / `toCsvCell` / 金額拆分
+ *   ＝V1.2.1.11 打包檔 `page-*.js` 內實際落地實作（逐字對齊行為，含「輸入視為分」的兩位小數規則）。
+ * - HUD 夾單 payload 格式（`fee|count`）與 `resolveAddOnModalDefaults` 的行為
+ *   ＝`src/lib/hud-add-on-prefill.test.ts` 既有測試與交接檔 §2.4 的夾單流程。
+ * - 戰績 CSV 16 欄與檔名規則＝原始 `handleExportCSV` 的實際輸出，
+ *   每日快照 CSV 欄名則依已還原的 `HistoryView.tsx`（新版文案為「距離(km)」）。
+ * 全部純函式、無 React；除了讀 Date.now() 產生 id 之外沒有副作用。
+ */
+import type {
+  DailySnapshot,
+  OldRun,
+  Order,
+  OrderType,
+  Run,
+  RunBreakdownItem,
+} from '@/features/delivery/main/types';
+import { formatWesternDateTimeForFile } from '@/features/delivery/main/lib/telemetry';
+import { normalizeVehicleId } from '@/features/delivery/main/lib/settings-utils';
+
+/** 夾單數量上限（原始 UI 只允許 1～3 單）。 */
+export const ADD_ON_COUNT_MIN = 1;
+export const ADD_ON_COUNT_MAX = 3;
+
+/** CSV 欄位一律加引號並轉義內部引號（與原始 `toCsvCell` 相同）。 */
+export const toCsvCell = (value: unknown): string => {
+  const text = value === null || value === undefined ? '' : String(value);
+  return `"${text.replace(/"/g, '""')}"`;
+};
+
+/** 把全形數字（０-９）轉成半形，其他字元原樣保留。 */
+export const normalizeDigitChars = (text: string): string =>
+  String(text ?? '').replace(/[０-９]/g, (char) =>
+    String.fromCharCode(char.charCodeAt(0) - 0xfee0)
+  );
+
+/**
+ * 金額輸入的顯示正規化：只留數字，並把整串視為「分」再轉成兩位小數。
+ * 例：'1' → '0.01'、'10500' → '105.00'、'１２３' → '1.23'；空字串回 ''。
+ * 這是原始程式的鍵盤輸入模型（邊打邊移位），因此不可改成一般浮點解析。
+ */
+export const normalizeMoneyInputDisplay = (text: string): string => {
+  const digits = normalizeDigitChars(String(text ?? ''))
+    .replace(/\D/g, '')
+    .slice(0, 9);
+  if (!digits) return '';
+  const padded = digits.padStart(3, '0');
+  const integerPart = padded.slice(0, -2).replace(/^0+(?=\d)/, '') || '0';
+  const decimalPart = padded.slice(-2);
+  return `${integerPart}.${decimalPart}`;
+};
+
+/** 把輸入限制在單數合法範圍（1～3）。 */
+export const clampBatchCount = (value: number): number => {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return ADD_ON_COUNT_MIN;
+  return Math.min(ADD_ON_COUNT_MAX, Math.max(ADD_ON_COUNT_MIN, Math.floor(numeric)));
+};
+
+/**
+ * 把總金額平均拆成 count 筆（以「分」為單位分配，前 remainder 筆多 1 分），
+ * 確保各筆加總等於原金額。用於疊單／夾單後把總額分回各單。
+ */
+export const splitFeeAcrossOrders = (totalFee: number, count: number): number[] => {
+  const slots = Math.max(1, Math.floor(Number(count) || 1));
+  const totalCents = Math.max(0, Math.round(100 * (Number(totalFee) || 0)));
+  const base = Math.floor(totalCents / slots);
+  const remainder = totalCents % slots;
+  return Array.from({ length: slots }, (_, index) => (base + (index < remainder ? 1 : 0)) / 100);
+};
+
+/** HUD 夾單草稿（payload 解析結果）。 */
+export interface HudAddOnPayload {
+  /** 原樣保留的金額字串（例如 '105.00'），由呼叫端決定是否再正規化。 */
+  fee: string;
+  count: number;
+}
+
+/**
+ * 解析 HUD 傳來的夾單草稿 payload，格式為 `${fee}|${count}`。
+ * 金額必須是 > 0 的有限數，否則回 null（HUD 上的空白輸入不應建立草稿）。
+ */
+export const parseHudAddOnPayload = (payload?: string | null): HudAddOnPayload | null => {
+  if (typeof payload !== 'string') return null;
+  const trimmed = payload.trim();
+  if (!trimmed) return null;
+  const parts = trimmed.split('|');
+  if (parts.length < 2) return null;
+  const feeText = parts[0].trim();
+  if (!feeText) return null;
+  const feeValue = Number(feeText);
+  if (!Number.isFinite(feeValue) || feeValue <= 0) return null;
+  const countValue = Number(parts[1]);
+  if (!Number.isFinite(countValue)) return null;
+  return { fee: feeText, count: clampBatchCount(countValue) };
+};
+
+/** 反向組出 HUD 夾單 payload。 */
+export const buildHudAddOnPayload = (fee: string | number, count: number): string => {
+  const feeText = typeof fee === 'number' ? (Number.isFinite(fee) ? fee.toFixed(2) : '0.00') : fee.trim();
+  return `${feeText}|${clampBatchCount(count)}`;
+};
+
+/** 夾單 modal 的預設值。 */
+export interface AddOnModalDefaults {
+  feeInput: string;
+  count: number;
+  /** 'hud' = 來自 HUD payload；'fallback' = 用呼叫端提供的預設值。 */
+  source: 'hud' | 'fallback';
+}
+
+/**
+ * 決定夾單 modal 開啟時要帶入什麼。
+ * 優先序：HUD payload → 呼叫端 fallback → 空白/1 單。
+ */
+export const resolveAddOnModalDefaults = (input?: {
+  payload?: string | null;
+  fallbackFeeInput?: string;
+  fallbackCount?: number;
+}): AddOnModalDefaults => {
+  const parsed = parseHudAddOnPayload(input?.payload);
+  if (parsed) {
+    return { feeInput: parsed.fee, count: parsed.count, source: 'hud' };
+  }
+  const fallbackFee = typeof input?.fallbackFeeInput === 'string' ? input.fallbackFeeInput.trim() : '';
+  const fallbackCount = clampBatchCount(input?.fallbackCount ?? ADD_ON_COUNT_MIN);
+  return { feeInput: fallbackFee, count: fallbackCount, source: 'fallback' };
+};
+
+/** 建立訂單 id（優先用 crypto.randomUUID，非安全環境才退回時間戳）。 */
+export const createOrderId = (): string => {
+  const globalCrypto = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+  if (globalCrypto && typeof globalCrypto.randomUUID === 'function') {
+    return globalCrypto.randomUUID();
+  }
+  return `ord-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+};
+
+/** 建立一筆新訂單（第一站預設為 'active'）。 */
+export const createOrder = (input: {
+  fee: number;
+  estTime: number;
+  status?: Order['status'];
+  startTime?: number;
+}): Order => ({
+  id: createOrderId(),
+  fee: Number.isFinite(input.fee) ? Math.max(0, input.fee) : 0,
+  estTime: Number.isFinite(input.estTime) ? Math.max(0, input.estTime) : 0,
+  status: input.status ?? 'pending',
+  startTime: input.startTime ?? 0,
+  actualDuration: 0,
+});
+
+/** 歷史紀錄的顯示時間（HH:mm）。 */
+export const formatRunTimeLabel = (date: Date = new Date()): string =>
+  date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+/** 戰績 CSV 的欄位順序（16 欄，與原始匯出相同）。 */
+export const HISTORY_CSV_HEADER = [
+  '趟次ID',
+  '趟次時間',
+  '趟次內的第幾單',
+  '單筆收入',
+  '花費時間(秒)',
+  '單筆效益(元/分)',
+  '趟次總單數',
+  '趟次總收入',
+  '趟次總時間(秒)',
+  '趟次總效益(元/分)',
+  '里程(km)',
+  '距離來源',
+  '出勤車輛ID',
+  '變動成本(元/km)',
+  '變動成本總額',
+  '淨利',
+].join(',');
+
+/** 每日快照 CSV 的欄位順序（與已還原 HistoryView 的匯出一致）。 */
+export const DAILY_SNAPSHOT_CSV_HEADER = [
+  '日期',
+  '單數',
+  '收入',
+  '變動成本',
+  '淨利',
+  '距離(km)',
+  '來源',
+  '建立時間',
+  '更新時間',
+].join(',');
+
+export type HistoryRecord = Run | OldRun;
+
+const toSafeNumber = (value: unknown): number => {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : 0;
+};
+const fixed1 = (value: unknown): string => toSafeNumber(value).toFixed(1);
+const fixed2 = (value: unknown): string => toSafeNumber(value).toFixed(2);
+const optionalFixed2 = (value: unknown): string =>
+  typeof value === 'number' && Number.isFinite(value) ? value.toFixed(2) : '';
+const optionalFixed4 = (value: unknown): string =>
+  typeof value === 'number' && Number.isFinite(value) ? value.toFixed(4) : '';
+
+/**
+ * 戰績 CSV 內容：有 breakdown 的趟次展開成多列（每單一列），否則單列。
+ * 回傳預期列數與實際列數，供呼叫端做「筆數校驗」（原始程式碼匯出前會比對，不符就中止）。
+ */
+export const buildHistoryCsv = (
+  history: readonly HistoryRecord[]
+): { content: string; rowCount: number; expectedRowCount: number; fileName: string } => {
+  const records = Array.isArray(history) ? history : [];
+  const expectedRowCount = records.reduce(
+    (sum, run) => sum + (Array.isArray(run.breakdown) && run.breakdown.length > 0 ? run.breakdown.length : 1),
+    0
+  );
+
+  const rows: string[] = [];
+  records.forEach((run) => {
+    const breakdown: RunBreakdownItem[] = Array.isArray(run.breakdown) ? run.breakdown : [];
+    const tail = [
+      optionalFixed2(run.distanceKm),
+      String(run.distanceSource ?? ''),
+      String(run.vehicleId ?? ''),
+      optionalFixed4(run.variableCostPerKm),
+      optionalFixed2(run.variableCostTotal),
+      optionalFixed2(run.netProfit),
+    ];
+    if (breakdown.length > 0) {
+      breakdown.forEach((item, index) => {
+        rows.push(
+          [
+            toCsvCell(run.id),
+            toCsvCell(run.time),
+            index + 1,
+            fixed2(item.fee),
+            fixed2(item.duration),
+            fixed1(item.cpm),
+            Number(run.orderCount || 0),
+            fixed2(run.fee),
+            fixed2(run.duration),
+            fixed1(run.cpm),
+            ...tail,
+          ].join(',')
+        );
+      });
+      return;
+    }
+    rows.push(
+      [
+        toCsvCell(run.id),
+        toCsvCell(run.time),
+        1,
+        fixed2(run.fee),
+        fixed2(run.duration),
+        fixed1(run.cpm),
+        Number(run.orderCount || 0),
+        fixed2(run.fee),
+        fixed2(run.duration),
+        fixed1(run.cpm),
+        ...tail,
+      ].join(',')
+    );
+  });
+
+  return {
+    content: `\uFEFF${HISTORY_CSV_HEADER}\n${rows.join('\n')}`,
+    rowCount: rows.length,
+    expectedRowCount,
+    fileName: buildHistoryCsvFileName(new Date()),
+  };
+};
+
+/** 戰績 CSV 檔名：熊貓跑單輔助_西元YYYY-MM-DD_HH-mm-ss_戰績匯出.csv */
+export const buildHistoryCsvFileName = (date: Date): string =>
+  `熊貓跑單輔助_西元${formatWesternDateTimeForFile(date)}_戰績匯出.csv`;
+
+/** 每日快照 CSV 內容（含 BOM）。 */
+export const buildDailySnapshotCsv = (records: readonly DailySnapshot[]): string => {
+  const snapshots = Array.isArray(records) ? records : [];
+  const rows = snapshots.map((snapshot) =>
+    [
+      toCsvCell(snapshot.date),
+      Number(snapshot.orderCount || 0),
+      fixed2(snapshot.grossIncome),
+      fixed2(snapshot.variableCost),
+      fixed2(snapshot.netProfit),
+      fixed2(snapshot.distanceKm),
+      toCsvCell(snapshot.source || 'shift_reset_auto'),
+      toCsvCell(new Date(snapshot.createdAt || Date.now()).toISOString()),
+      toCsvCell(new Date(snapshot.updatedAt || Date.now()).toISOString()),
+    ].join(',')
+  );
+  return `\uFEFF${DAILY_SNAPSHOT_CSV_HEADER}\n${rows.join('\n')}`;
+};
+
+/** 每日快照檔名：daily-snapshots-YYYYMMDD-YYYYMMDD.csv */
+export const buildDailySnapshotFileName = (
+  startDate: string,
+  endDate: string,
+  format: 'csv' | 'json'
+): string => {
+  const compact = (dateKey: string) => (dateKey || '').replace(/-/g, '');
+  return `daily-snapshots-${compact(startDate)}-${compact(endDate)}.${format}`;
+};
+
+/** 依日期區間（含頭尾）過濾每日快照；起訖顛倒時自動交換。 */
+export const filterSnapshotsByDateRange = (
+  records: readonly DailySnapshot[],
+  startDate: string,
+  endDate: string
+): DailySnapshot[] => {
+  const snapshots = Array.isArray(records) ? records : [];
+  if (!startDate || !endDate) return [];
+  const start = startDate <= endDate ? startDate : endDate;
+  const end = startDate <= endDate ? endDate : startDate;
+  return snapshots.filter((snapshot) => snapshot.date >= start && snapshot.date <= end);
+};
+
+/** 每日快照區間彙總。 */
+export interface DailySnapshotSummary {
+  days: number;
+  orderCount: number;
+  grossIncome: number;
+  variableCost: number;
+  netProfit: number;
+  distanceKm: number;
+}
+
+/** 彙總每日快照（無資料時全部為 0）。 */
+export const summarizeDailySnapshots = (
+  records: readonly DailySnapshot[]
+): DailySnapshotSummary =>
+  (Array.isArray(records) ? records : []).reduce<DailySnapshotSummary>(
+    (acc, item) => ({
+      days: acc.days + 1,
+      orderCount: acc.orderCount + Number(item.orderCount || 0),
+      grossIncome: acc.grossIncome + Number(item.grossIncome || 0),
+      variableCost: acc.variableCost + Number(item.variableCost || 0),
+      netProfit: acc.netProfit + Number(item.netProfit || 0),
+      distanceKm: acc.distanceKm + Number(item.distanceKm || 0),
+    }),
+    { days: 0, orderCount: 0, grossIncome: 0, variableCost: 0, netProfit: 0, distanceKm: 0 }
+  );
+
+/** 由原始紀錄推導訂單型態（保留給匯入 / 舊資料修復使用）。 */
+export const resolveHistoryOrderType = (orderCount: number): OrderType =>
+  Math.max(1, Math.floor(Number(orderCount) || 1)) <= 1 ? 'single' : 'stack';
+
+/** 正規化舊資料的車輛欄位，避免歷史列表顯示 undefined。 */
+export const resolveHistoryVehicleId = (run: OldRun | Run): string => {
+  const raw = typeof run.vehicleId === 'string' ? run.vehicleId : '';
+  return raw || normalizeVehicleId(null);
+};

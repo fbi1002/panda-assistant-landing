@@ -1,0 +1,176 @@
+/**
+ * 接單輔助程式的主領域型別（單一事實來源）。
+ * 規則來源：產品說明書 v1.2.1.11 §4/§6/§8、交接檔 §2.4/§2.5，以及 V1.2.1.11 打包後
+ * `_next/static/chunks/app/page-*.js` 中實際落地的資料形狀（Order / Run / VehicleProfile 等）。
+ * 本檔刻意只放型別與極少量常數陣列，不引入 React、不碰 localStorage，
+ * 讓 `main/lib/*` 與 `src/app/page.tsx` 可以共用同一組契約。
+ */
+
+/** 待機評估用的評級（對應歷史元件 globalEvalLevel；'neutral' 代表資料不足無法評分）。 */
+export type OfferEvalLevel = 'good' | 'consider' | 'reject' | 'neutral';
+
+/** 訂單情境：單筆、疊單、夾單。 */
+export type OrderType = 'single' | 'stack' | 'addon';
+
+/**
+ * 站點狀態：'active' 是目前正在跑的那一站，'pending' 是排隊中，'completed' 已送達。
+ * 注意這不是兩態——原始 page.tsx 建立訂單時第一站固定為 'active'。
+ */
+export type OrderStatus = 'active' | 'pending' | 'completed';
+
+/** App 高層狀態。 */
+export type DeliveryAppState = 'idle' | 'running' | 'summary';
+
+/** 動力模式（決定成本模型）。 */
+export type PowerMode = 'gas' | 'ev_flat' | 'ev_metered';
+
+/** 車輛代號；目前固定主車/備用車兩台。 */
+export type VehicleId = 'vehicle1' | 'vehicle2';
+
+/** 距離來源；'estimated' 代表用隱藏里程費回推，不是 GPS 實測。 */
+export type DistanceSource = 'gps' | 'estimated';
+
+/** 執行期可用的車輛代號清單。 */
+export const VEHICLE_IDS: readonly VehicleId[] = ['vehicle1', 'vehicle2'];
+
+/** 訂單（跑單中的單一待送站點）。 */
+export interface Order {
+  id: string;
+  /** 這一單的實收金額（元）。 */
+  fee: number;
+  /** 預估時間（分）。 */
+  estTime: number;
+  status: OrderStatus;
+  /** 開始跑這一站的時間戳（ms）；0 代表還沒開始。 */
+  startTime: number;
+  /** 實際花費秒數；未送達時為 0。 */
+  actualDuration: number;
+}
+
+/** 歷史紀錄裡每一單的拆分。 */
+export interface RunBreakdownItem {
+  fee: number;
+  /** 秒。 */
+  duration: number;
+  /** 元/分。 */
+  cpm: number;
+}
+
+/** 一趟（班次內的單次配送）歷史紀錄；`id` 是建立時的 ISO 時間字串。 */
+export interface Run {
+  id: string;
+  /** 顯示用的 HH:mm。 */
+  time: string;
+  fee: number;
+  /** 實際總秒數。 */
+  duration: number;
+  /** 預估總秒數（60 × 預估分鐘）。 */
+  estimatedDuration: number;
+  estKm: number;
+  distanceKm: number;
+  distanceSource: DistanceSource;
+  /** 出勤車輛代號（舊資料可能是任意字串，故不窄化成 VehicleId）。 */
+  vehicleId: string;
+  /** 元/km，四捨五入到小數 4 位。 */
+  variableCostPerKm: number;
+  variableCostTotal: number;
+  netProfit: number;
+  orderCount: number;
+  /** 整趟平均 元/分。 */
+  cpm: number;
+  breakdown: RunBreakdownItem[];
+}
+
+/**
+ * 舊版紀錄（遷移前格式）。欄位較少、且多數為選填，
+ * 因此讀取端一律要容錯（`Number(x || 0)`）。
+ */
+export interface OldRun {
+  id: string;
+  time: string;
+  fee: number;
+  duration: number;
+  orderCount: number;
+  cpm: number;
+  estimatedDuration?: number;
+  estKm?: number;
+  distanceKm?: number;
+  distanceSource?: string;
+  vehicleId?: string;
+  variableCostPerKm?: number;
+  variableCostTotal?: number;
+  netProfit?: number;
+  breakdown?: RunBreakdownItem[];
+}
+
+/** 每日快照（交班自動或手動建立）。 */
+export interface DailySnapshot {
+  id: string;
+  /** 'YYYY-MM-DD'。 */
+  date: string;
+  orderCount: number;
+  grossIncome: number;
+  variableCost: number;
+  netProfit: number;
+  distanceKm: number;
+  /** 'manual' = 手動建立，'shift_reset_auto' = 交班自動快照。 */
+  source: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** 車輛設定檔（成本模型的唯一來源）。 */
+export interface VehicleProfile {
+  id: VehicleId;
+  brand: string;
+  model: string;
+  /** brand + model 的展示名稱。 */
+  name: string;
+  powerMode: PowerMode;
+  /** 油價（元/L）。 */
+  gasPricePerL: number;
+  /** 油耗（km/L）。 */
+  gasKmPerL: number;
+  /** 每月固定成本（元）。 */
+  monthlyFixedCost: number;
+  /** 電池成本（元/km），僅 ev_metered 使用。 */
+  batteryCostPerKm: number;
+  /** 耗材成本（元/km），全車種共用。 */
+  consumableCostPerKm: number;
+}
+
+/** 可復原動作（取消跑單／完成本單）的快照。 */
+export interface PendingUndoAction {
+  type: 'cancel' | 'complete';
+  /** 到期時間戳（ms）；倒數秒數 = ceil((expiresAt - now)/1000)。 */
+  expiresAt: number;
+  /** 建立時間戳（ms）。 */
+  createdAt: number;
+  /** 復原後要還原的那一單；取消整趟時為 null。 */
+  order: Order | null;
+  /** 該單在 orders 內的索引。 */
+  orderIndex: number | null;
+  /** 復原後要還原的整趟訂單快照。 */
+  ordersSnapshot: Order[];
+  /** 復原前的 currentLegIndex。 */
+  currentLegIndexBefore: number;
+  /** 復原前的 appState。 */
+  appStateBefore: DeliveryAppState;
+  /** 復原前的 GPS 里程（km）。 */
+  distanceKmBefore?: number;
+}
+
+/** 接單率事件（只記時間戳即可算今日與近一小時接單率）。 */
+export interface OfferEvent {
+  /** 事件發生時間戳（ms）。 */
+  ts: number;
+}
+
+/** 訊息範本。 */
+export interface MessageTemplate {
+  id: string;
+  icon: string;
+  title: string;
+  template: string;
+  category: 'customer' | 'platform';
+}

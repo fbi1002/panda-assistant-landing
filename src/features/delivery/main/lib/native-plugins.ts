@@ -1,0 +1,415 @@
+/**
+ * Capacitor / Android 原生橋接的型別與安全 no-op 實作。
+ * 規則來源：V1.2.1.11 打包檔 `page-*.js` 內實際使用的 plugin 介面
+ * （`registerPlugin('HudOverlay' | 'CsvExport' | 'LocationTracker' | 'App')` 與各方法 payload），
+ * 以及交接檔 §2.4（HUD 焦點 / seq / 診斷）與 03-android-hud-gps.md 的 fallback 規則。
+ * 重要：本專案未安裝 `@capacitor/core`，因此這裡**不 import** 任何套件，
+ * 改為在執行期偵測 `globalThis.Capacitor`；偵測不到就回傳 no-op 實作，
+ * 讓瀏覽器 / SSR / Next build 都能安全執行（絕不 throw）。
+ * 所有原生呼叫都走本模組的具名匯出，UI 不直接呼叫 plugin。
+ */
+import type {
+  VehicleProfile,
+  OfferEvalLevel,
+  PowerMode,
+} from '@/features/delivery/main/types';
+
+/** HUD 版型：完整版（多欄位）與精簡版（只有數字、正圓）。 */
+export type HudMode = 'simple' | 'full';
+/** HUD 顯示狀態。 */
+export type HudState = 'idle' | 'running';
+/** 待命時的輸入方式：直接在 overlay 輸入，或回到主程式輸入。 */
+export type HudIdleInputMode = 'overlay_input' | 'quick_return';
+
+/** Capacitor 執行期物件（只宣告我們會用到的部分）。 */
+interface CapacitorRuntime {
+  isNativePlatform?: () => boolean;
+  getPlatform?: () => string;
+  registerPlugin?: (name: string) => unknown;
+}
+
+/** 取得 Capacitor 執行期物件；不存在時回 null（瀏覽器情境）。 */
+const getCapacitorRuntime = (): CapacitorRuntime | null => {
+  try {
+    const scope = globalThis as unknown as { Capacitor?: CapacitorRuntime };
+    const runtime = scope.Capacitor;
+    return runtime && typeof runtime === 'object' ? runtime : null;
+  } catch {
+    return null;
+  }
+};
+
+/** 是否在 Android 原生殼內執行（Web 一律回 false）。 */
+export const isAndroidNative = (): boolean => {
+  try {
+    const runtime = getCapacitorRuntime();
+    if (!runtime) return false;
+    const isNative =
+      typeof runtime.isNativePlatform === 'function' ? Boolean(runtime.isNativePlatform()) : false;
+    const platform = typeof runtime.getPlatform === 'function' ? runtime.getPlatform() : '';
+    return isNative && platform === 'android';
+  } catch {
+    return false;
+  }
+};
+
+/** 目前的平台字串（瀏覽器回 'web'）。 */
+export const getNativePlatform = (): string => {
+  try {
+    const runtime = getCapacitorRuntime();
+    if (!runtime || typeof runtime.getPlatform !== 'function') return 'web';
+    return runtime.getPlatform() || 'web';
+  } catch {
+    return 'web';
+  }
+};
+
+const pluginCache = new Map<string, unknown>();
+
+/** 取得原生 plugin proxy；非原生環境或取得失敗時回 null。 */
+const resolvePlugin = <TPlugin>(name: string): TPlugin | null => {
+  if (!isAndroidNative()) return null;
+  const cached = pluginCache.get(name);
+  if (cached) return cached as TPlugin;
+  try {
+    const runtime = getCapacitorRuntime();
+    if (!runtime || typeof runtime.registerPlugin !== 'function') return null;
+    const plugin = runtime.registerPlugin(name);
+    if (!plugin || typeof plugin !== 'object') return null;
+    pluginCache.set(name, plugin);
+    return plugin as TPlugin;
+  } catch {
+    return null;
+  }
+};
+
+/** Capacitor listener 控制代碼。 */
+export interface PluginListenerHandle {
+  remove: () => Promise<void>;
+}
+
+/** 建立 no-op listener。 */
+const createNoopListenerHandle = (): Promise<PluginListenerHandle> =>
+  Promise.resolve({ remove: () => Promise.resolve() });
+
+/* -------------------------------------------------------------------------- */
+/* HudOverlay                                                                  */
+/* -------------------------------------------------------------------------- */
+
+/** showHud / updateHud 共用的基礎 payload（欄位與原生效能契約一致）。 */
+export interface HudBasePayload {
+  /** JS 端送出的序號，用於偵測重複 / 跳號。 */
+  hudPayloadSeq: number;
+  /** JS 端已套用的 UI 序號。 */
+  uiAppliedSeq: number;
+  /** 送出時間戳（ms）。 */
+  updatedAt: number;
+  mode: HudMode;
+  hudState: HudState;
+  hudScalePercent: number;
+  hudSizePercent: number;
+  hudLockDeviceAspect: boolean;
+  hudWidthDp: number;
+  hudHeightDp: number;
+  idleInputMode: HudIdleInputMode;
+  idleEvalLevel: OfferEvalLevel;
+  runningEvalLevel: OfferEvalLevel;
+  runElapsedSeconds: number;
+  projectedTotalSeconds: number;
+  variableCostPerKm: number;
+  currentLeg: number;
+  totalLegs: number;
+  feeValue: number;
+  distanceKmValue: number;
+  multiplierValue: number;
+}
+
+/** showHud 只需要基礎 payload。 */
+export type HudShowPayload = HudBasePayload;
+
+/** updateHud 額外帶上顯示文字（原生端直接畫字，不再算數學）。 */
+export interface HudUpdatePayload extends HudBasePayload {
+  runTime: string;
+  timeEfficiency: string;
+  distanceEfficiency: string;
+  distanceKm: string;
+  feeText: string;
+  orderText: string;
+  estimatedKmText: string;
+  isLastLeg: boolean;
+}
+
+/** 權限查詢結果。 */
+export interface OverlayPermissionResult {
+  granted: boolean;
+}
+
+/** HUD 診斷資料（欄位皆為選填，原生版本可能增減）。 */
+export interface HudDiagnosticsResult {
+  overlay?: {
+    nativeAppliedSeq?: number;
+    logs?: string[];
+    [key: string]: unknown;
+  };
+  location?: {
+    logs?: string[];
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+/** HUD 傳回來的動作（由 JS 端 drain 後執行）。 */
+export interface HudAction {
+  /** 例如 'start_delivery:105.00|2'、'next_leg'、'complete_delivery'。 */
+  action: string;
+}
+
+/** HudOverlay plugin 介面。 */
+export interface HudOverlayPlugin {
+  showHud: (payload: HudShowPayload) => Promise<void>;
+  updateHud: (payload: HudUpdatePayload) => Promise<void>;
+  hideHud: () => Promise<void>;
+  requestOverlayPermission: () => Promise<OverlayPermissionResult>;
+  checkPermission: () => Promise<OverlayPermissionResult>;
+  getDiagnostics: (options?: { limit?: number }) => Promise<HudDiagnosticsResult>;
+  consumeHudAction: () => Promise<HudAction>;
+  addListener: (
+    eventName: string,
+    handler: (data: unknown) => void
+  ) => Promise<PluginListenerHandle>;
+}
+
+/** 瀏覽器下的 HUD no-op：全部安全解析，不做事、不 throw。 */
+const browserHudOverlay: HudOverlayPlugin = {
+  showHud: () => Promise.resolve(),
+  updateHud: () => Promise.resolve(),
+  hideHud: () => Promise.resolve(),
+  requestOverlayPermission: () => Promise.resolve({ granted: false }),
+  checkPermission: () => Promise.resolve({ granted: false }),
+  getDiagnostics: () => Promise.resolve({}),
+  consumeHudAction: () => Promise.resolve({ action: '' }),
+  addListener: () => createNoopListenerHandle(),
+};
+
+/** 取得 HUD 橋接（原生或 no-op）。 */
+export const getHudOverlay = (): HudOverlayPlugin =>
+  resolvePlugin<HudOverlayPlugin>('HudOverlay') ?? browserHudOverlay;
+
+/** 顯示 HUD（瀏覽器下 no-op）。 */
+export const showHud = (payload: HudShowPayload): Promise<void> =>
+  getHudOverlay().showHud(payload);
+
+/** 更新 HUD（瀏覽器下 no-op）。 */
+export const updateHud = (payload: HudUpdatePayload): Promise<void> =>
+  getHudOverlay().updateHud(payload);
+
+/** 隱藏 HUD（瀏覽器下 no-op）。 */
+export const hideHud = (): Promise<void> => getHudOverlay().hideHud();
+
+/** 請求懸浮權限。 */
+export const requestOverlayPermission = (): Promise<OverlayPermissionResult> =>
+  getHudOverlay().requestOverlayPermission();
+
+/** 查詢懸浮權限。 */
+export const checkOverlayPermission = (): Promise<OverlayPermissionResult> =>
+  getHudOverlay().checkPermission();
+
+/** 取回 HUD 診斷（失敗時回空物件，避免拖垮 UI）。 */
+export const getHudDiagnostics = async (
+  options?: { limit?: number }
+): Promise<HudDiagnosticsResult> => {
+  try {
+    return await getHudOverlay().getDiagnostics(options);
+  } catch {
+    return {};
+  }
+};
+
+/** 取出一個 HUD 動作；沒有動作時回空字串。 */
+export const consumeHudAction = async (): Promise<string> => {
+  try {
+    const result = await getHudOverlay().consumeHudAction();
+    return typeof result?.action === 'string' ? result.action : '';
+  } catch {
+    return '';
+  }
+};
+
+/** 訂閱 HUD 事件（原生回傳 listener handle）。 */
+export const addHudListener = (
+  eventName: string,
+  handler: (data: unknown) => void
+): Promise<PluginListenerHandle> => {
+  try {
+    return getHudOverlay().addListener(eventName, handler);
+  } catch {
+    return createNoopListenerHandle();
+  }
+};
+
+/**
+ * `addListener` 的別名（原始程式碼是 `HudOverlay.addListener(...)`）。
+ * 提供頂層同名匯出，讓呼叫端不必記得前綴。
+ */
+export const addListener = addHudListener;
+
+/* -------------------------------------------------------------------------- */
+/* CsvExport                                                                   */
+/* -------------------------------------------------------------------------- */
+
+export interface CsvExportOptions {
+  filename: string;
+  content: string;
+}
+
+export interface CsvExportResult {
+  success: boolean;
+  /** 失敗原因；瀏覽器 no-op 時為 'not_android'。 */
+  reason?: string;
+  /** 實際寫出的路徑（原生端可能提供）。 */
+  path?: string;
+}
+
+export interface CsvExportPlugin {
+  exportCsv: (options: CsvExportOptions) => Promise<CsvExportResult>;
+}
+
+/** 瀏覽器下不做事：回報 success: false 而不是 throw（呼叫端已有 web 下載 fallback）。 */
+const browserCsvExport: CsvExportPlugin = {
+  exportCsv: () => Promise.resolve({ success: false, reason: 'not_android' }),
+};
+
+/** CSV 匯出橋接；`CsvExport.exportCsv({filename, content})` 為元件實際用法。 */
+export const CsvExport: CsvExportPlugin =
+  resolvePlugin<CsvExportPlugin>('CsvExport') ?? browserCsvExport;
+
+/* -------------------------------------------------------------------------- */
+/* LocationTracker                                                             */
+/* -------------------------------------------------------------------------- */
+
+export interface LocationSnapshot {
+  distanceKm: number;
+  /** 最後一次定位時間戳（ms）。 */
+  lastFixAt?: number;
+  /** 最後一次定位精度（m）。 */
+  lastAccuracyM?: number;
+  [key: string]: unknown;
+}
+
+export interface PermissionEnsureResult {
+  granted: boolean;
+  [key: string]: unknown;
+}
+
+export interface LocationTrackerPlugin {
+  ensurePermissions: () => Promise<PermissionEnsureResult>;
+  startTracking: () => Promise<void>;
+  stopTracking: () => Promise<void>;
+  resetTracking: () => Promise<void>;
+  getSnapshot: () => Promise<LocationSnapshot>;
+  openAppSettings: () => Promise<void>;
+}
+
+const browserLocationTracker: LocationTrackerPlugin = {
+  ensurePermissions: () => Promise.resolve({ granted: false }),
+  startTracking: () => Promise.resolve(),
+  stopTracking: () => Promise.resolve(),
+  resetTracking: () => Promise.resolve(),
+  getSnapshot: () => Promise.resolve({ distanceKm: 0 }),
+  openAppSettings: () => Promise.resolve(),
+};
+
+/** 定位追蹤橋接（瀏覽器下為 no-op）。 */
+export const LocationTracker: LocationTrackerPlugin =
+  resolvePlugin<LocationTrackerPlugin>('LocationTracker') ?? browserLocationTracker;
+
+/* -------------------------------------------------------------------------- */
+/* App                                                                         */
+/* -------------------------------------------------------------------------- */
+
+export interface AppStateChangeEvent {
+  isActive: boolean;
+}
+
+export interface AppPlugin {
+  addListener: (
+    eventName: 'appStateChange' | string,
+    handler: (event: AppStateChangeEvent) => void
+  ) => Promise<PluginListenerHandle>;
+}
+
+const browserApp: AppPlugin = {
+  addListener: () => createNoopListenerHandle(),
+};
+
+/** App 生命週期橋接（前景/背景切換）。 */
+export const App: AppPlugin = resolvePlugin<AppPlugin>('App') ?? browserApp;
+
+/** 訂閱前景/背景切換。 */
+export const addAppStateListener = (
+  handler: (event: AppStateChangeEvent) => void
+): Promise<PluginListenerHandle> => {
+  try {
+    return App.addListener('appStateChange', handler);
+  } catch {
+    return createNoopListenerHandle();
+  }
+};
+
+/* -------------------------------------------------------------------------- */
+/* 便利組裝                                                                     */
+/* -------------------------------------------------------------------------- */
+
+/** 建立 HUD payload 的輸入（其餘欄位由呼叫端決定）。 */
+export interface HudPayloadSeed {
+  mode: HudMode;
+  hudState: HudState;
+  hudPayloadSeq: number;
+  uiAppliedSeq: number;
+  hudScalePercent: number;
+  hudSizePercent: number;
+  hudLockDeviceAspect: boolean;
+  hudWidthDp: number;
+  hudHeightDp: number;
+  idleInputMode: HudIdleInputMode;
+  idleEvalLevel: OfferEvalLevel;
+  runningEvalLevel: OfferEvalLevel;
+  runElapsedSeconds: number;
+  projectedTotalSeconds: number;
+  variableCostPerKm: number;
+  currentLeg: number;
+  totalLegs: number;
+  feeValue: number;
+  distanceKmValue: number;
+  multiplierValue: number;
+}
+
+/** 補上 updatedAt 後產生完整 showHud payload。 */
+export const buildHudShowPayload = (
+  seed: HudPayloadSeed,
+  now: number = Date.now()
+): HudShowPayload => ({ ...seed, updatedAt: now });
+
+/** 補上 updatedAt 後產生完整 updateHud payload。 */
+export const buildHudUpdatePayload = (
+  seed: HudPayloadSeed,
+  display: Omit<HudUpdatePayload, keyof HudPayloadSeed | 'updatedAt'>,
+  now: number = Date.now()
+): HudUpdatePayload => ({ ...seed, ...display, updatedAt: now });
+
+/** 車輛設定給 HUD 顯示時需要的欄位（保留給頁面組 payload 用）。 */
+export interface HudVehicleSummary {
+  powerMode: PowerMode;
+  name: string;
+  variableCostPerKm: number;
+}
+
+/** 由車輛設定檔產生 HUD 用的摘要（每公里成本由呼叫端算好傳入以免循環依賴）。 */
+export const buildHudVehicleSummary = (
+  vehicle: VehicleProfile | null | undefined,
+  variableCostPerKm: number
+): HudVehicleSummary => ({
+  powerMode: vehicle?.powerMode ?? 'gas',
+  name: vehicle?.name ?? '',
+  variableCostPerKm: Number.isFinite(variableCostPerKm) ? variableCostPerKm : 0,
+});
