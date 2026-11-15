@@ -29,6 +29,13 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    // 關鍵：aapt 預設的 ignoreAssetsPattern 含 `<dir>_*`，會把以底線開頭的資產整包忽略。
+    // Next.js 的輸出目錄正是 `_next/`，不覆寫這個規則就會出現
+    // 「JS chunk 回傳 index.html → Uncaught SyntaxError: Unexpected token '<'」。
+    androidResources {
+        ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'
+    }
+
     packagingOptions {
         resources {
             excludes += ['META-INF/DEPENDENCIES', 'META-INF/LICENSE*', 'META-INF/NOTICE*']

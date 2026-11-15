@@ -18,6 +18,9 @@ export interface OfferSummaryProps {
   tipInput: string;
   onTipChange: (value: string) => void;
   normalizeMoneyInput: (value: string) => string;
+  /** 專法第 9 條：平台須提供訂單預估完成時間，算單端也要能輸入。 */
+  estTimeInput: string;
+  onEstTimeChange: (value: string) => void;
 }
 
 const LEVEL_LABEL: Record<OfferEvalLevel, { text: string; className: string }> = {
@@ -37,6 +40,8 @@ export const OfferSummary = ({
   tipInput,
   onTipChange,
   normalizeMoneyInput,
+  estTimeInput,
+  onEstTimeChange,
 }: OfferSummaryProps) => {
   const badge = LEVEL_LABEL[level] ?? LEVEL_LABEL.neutral;
 
@@ -71,16 +76,29 @@ export const OfferSummary = ({
           </p>
         )}
 
-        <div className="space-y-1">
-          <Label className="text-[11px] font-semibold text-muted-foreground">小費（不計入報酬與評級）</Label>
-          <Input
-            type="tel"
-            inputMode="numeric"
-            value={tipInput}
-            onChange={(event) => onTipChange(normalizeMoneyInput(event.target.value))}
-            placeholder="選填"
-            className="h-9 rounded-lg text-sm"
-          />
+        <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-1">
+            <Label className="text-[11px] font-semibold text-muted-foreground">預估時間（分）</Label>
+            <Input
+              type="tel"
+              inputMode="numeric"
+              value={estTimeInput}
+              onChange={(event) => onEstTimeChange(event.target.value.replace(/[^0-9]/g, ''))}
+              placeholder="例：20"
+              className="h-9 rounded-lg text-sm"
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-[11px] font-semibold text-muted-foreground">小費（不計入報酬與評級）</Label>
+            <Input
+              type="tel"
+              inputMode="numeric"
+              value={tipInput}
+              onChange={(event) => onTipChange(normalizeMoneyInput(event.target.value))}
+              placeholder="選填"
+              className="h-9 rounded-lg text-sm"
+            />
+          </div>
         </div>
       </CardContent>
     </Card>

@@ -437,6 +437,19 @@ export default function DeliveryDashboard() {
     [patchData]
   );
 
+  /**
+   * 測試用入口：Android 端可用
+   *   adb shell am start -n com.deliveryassistant.app/.MainActivity --ez hudOn true --ez hudDebug true
+   * 以 `?hudOn=1` 強制開啟 HUD，讓自動化驗證不必先手動點設定；正常啟動不帶參數，行為不變。
+   */
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('hudOn') === '1') {
+      updateSettings({ hudEnabled: true });
+    }
+  }, [updateSettings]);
+
   const resetRunState = useCallback(() => {
     setOrders([]);
     setCurrentLegIndex(0);
@@ -499,9 +512,11 @@ export default function DeliveryDashboard() {
   const startDeliveryWith = useCallback(
     (params: { fee: string; count: number; minutes: number }) => {
       const totalFee = Number(params.fee || 0);
-      const minutes = Number(params.minutes || 0);
+      // 歷史 bug：「按了開始配送卻沒反應」。原因是時間欄位可能為空/未同步，
+      // 舊版直接 return。這裡改成有金額就一定要動，缺時間時用 20 分鐘的保守預設，
+      // 讓使用者至少進得去跑單中，之後可在跑單頁調整。
+      const minutes = Number(params.minutes || 0) > 0 ? Number(params.minutes) : 20;
       if (!Number.isFinite(totalFee) || totalFee <= 0) return;
-      if (!Number.isFinite(minutes) || minutes <= 0) return;
       const count = clampBatchCount(params.count);
       const fees = splitFeeAcrossOrders(totalFee, count);
       const perOrderMinutes = minutes / count;
@@ -768,6 +783,7 @@ export default function DeliveryDashboard() {
 
   // HUD payload 的序號與共用欄位：seq 每次推送遞增，原生端可據此丟棄過期 payload。
   const hudSeqRef = useRef(0);
+  const hudShownRef = useRef(false);
   const hudSeedBase = useMemo<Omit<HudPayloadSeed, 'hudPayloadSeq'>>(
     () => ({
       mode: hudMode,
@@ -825,13 +841,20 @@ export default function DeliveryDashboard() {
 
   useEffect(() => {
     if (!settings.hudEnabled || !isAndroidNative()) return;
+    hudShownRef.current = true;
     hudSeqRef.current += 1;
     void showHud(buildHudShowPayload({ ...hudSeedBase, hudPayloadSeq: hudSeqRef.current }));
   }, [hudAutoSimplified, hudMode, settings.hudAutoSimplifySeconds, settings.hudEnabled, settings.hudSizePercent, appState, hudSeedBase]);
 
   useEffect(() => {
     if (!settings.hudEnabled || !isAndroidNative()) {
-      void hideHud();
+      // 只有「曾經開過」才需要收起來。若在從未開啟時就送 hideHud，
+      // 原生服務會 stopSelf()，接著緊跟的 showHud 建好視窗後服務又被銷毀，
+      // 造成「HUD 一閃就消失」的競態（實機驗證：HUD_HIDE→HUD_SHOW→onDestroy）。
+      if (hudShownRef.current) {
+        hudShownRef.current = false;
+        void hideHud();
+      }
       return;
     }
     hudSeqRef.current += 1;
@@ -1023,6 +1046,8 @@ export default function DeliveryDashboard() {
             tipInput={tipInput}
             onTipChange={setTipInput}
             normalizeMoneyInput={normalizeMoneyInputDisplay}
+            estTimeInput={estTimeInput}
+            onEstTimeChange={setEstTimeInput}
           />
           </>
         )}

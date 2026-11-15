@@ -86,7 +86,7 @@ public class MainActivity extends AppCompatActivity {
 
         final WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
                 .setDomain(ASSET_DOMAIN)
-                .addPathHandler("/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .addPathHandler("/", new PublicAssetsPathHandler(this))
                 .build();
 
         webView.setWebViewClient(new WebViewClient() {
@@ -132,13 +132,38 @@ public class MainActivity extends AppCompatActivity {
         });
 
         webView.addJavascriptInterface(new NativeBridge(), "DSHBridge");
-        webView.loadUrl("https://" + ASSET_DOMAIN + "/index.html");
+        webView.loadUrl(buildStartUrl());
 
         IntentFilter filter = new IntentFilter(HudOverlayService.BROADCAST_EVENT);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(hudReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
         } else {
             registerReceiver(hudReceiver, filter);
+        }
+    }
+
+    /**
+     * 測試/除錯入口：`adb shell am start ... --ez hudOn true --ez hudDebug true`
+     * 會以 query string 帶進 web 端，讓 HUD 覆蓋層與除錯面板在不需要手動點設定的情況下被驗證。
+     * 正常啟動（無 extra）時網址不帶任何參數，行為與使用者端一致。
+     */
+    private String buildStartUrl() {
+        StringBuilder url = new StringBuilder("https://").append(ASSET_DOMAIN).append("/index.html");
+        Intent intent = getIntent();
+        boolean hudOn = intent != null && intent.getBooleanExtra("hudOn", false);
+        boolean hudDebug = intent != null && intent.getBooleanExtra("hudDebug", false);
+        if (hudOn || hudDebug) {
+            url.append("?hudOn=").append(hudOn ? "1" : "0").append("&hudDebug=").append(hudDebug ? "1" : "0");
+        }
+        return url.toString();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (webView != null) {
+            webView.loadUrl(buildStartUrl());
         }
     }
 
@@ -248,6 +273,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void handleHudRequest(String id, String method, String argsJson) {
+        Log.i(TAG, "hud request " + method + " argsLen=" + (argsJson == null ? 0 : argsJson.length()) + " overlayAllowed=" + canDrawOverlay());
         Intent intent = new Intent(this, HudOverlayService.class);
         switch (method) {
             case "showHud":
@@ -271,9 +297,16 @@ public class MainActivity extends AppCompatActivity {
             case "requestOverlayPermission":
                 resolveBridge(id, true, "{\"granted\":" + canDrawOverlay() + "}");
                 return;
-            case "consumeHudAction":
-                resolveBridge(id, true, JSONObject.quote(HudOverlayService.consumeAction()));
+            case "consumeHudAction": {
+                // 契約：前端期待 { action: string }（browser no-op 也回 {action:''}）。
+                // 早期版本回裸字串，導致 JS 取 result.action 得到 undefined，
+                // 動作被靜默丟棄（HUD 按了沒反應）。
+                String action = HudOverlayService.consumeAction();
+                Log.i(TAG, "consumeHudAction -> [" + action + "]");
+                String payload = "{\"action\":" + JSONObject.quote(action == null ? "" : action) + "}";
+                resolveBridge(id, true, payload);
                 return;
+            }
             case "getDiagnostics":
                 resolveBridge(id, true, HudOverlayService.diagnosticsJson());
                 return;
@@ -356,7 +389,60 @@ public class MainActivity extends AppCompatActivity {
         if (webView == null) {
             return;
         }
-        String script = "window.__DSHEvent(" + JSONObject.quote(plugin) + "," + JSONObject.quote(event) + "," + JSONObject.quote(payload == null ? "{}" : payload) + ");";
+        String script = "if (typeof window.__DSHEvent === 'function') { window.__DSHEvent(" + JSONObject.quote(plugin) + "," + JSONObject.quote(event) + "," + JSONObject.quote(payload == null ? "{}" : payload) + "); }";
         webView.evaluateJavascript(script, null);
+    }
+
+    /**
+     * 從 `assets/public/` 提供 web 資產。
+     *
+     * WebViewAssetLoader 內建的 AssetsPathHandler 會從 `assets/` 根目錄找檔案，
+     * 但 Next.js 的輸出路徑是 `assets/public/...`（沿用原本 Capacitor 的佈局），
+     * 所以必須自訂 handler，否則請求會變成 ERR_INVALID_RESPONSE。
+     * 找不到檔案時回 index.html，交由前端路由處理（SPA fallback）。
+     */
+    private static final class PublicAssetsPathHandler implements WebViewAssetLoader.PathHandler {
+        private final Context context;
+
+        PublicAssetsPathHandler(Context context) {
+            this.context = context;
+        }
+
+        @Override
+        public WebResourceResponse handle(@NonNull String path) {
+            String cleaned = path == null ? "" : path;
+            if (cleaned.startsWith("/")) {
+                cleaned = cleaned.substring(1);
+            }
+            if (cleaned.isEmpty() || cleaned.endsWith("/")) {
+                cleaned = cleaned + "index.html";
+            }
+            try {
+                java.io.InputStream stream = context.getAssets().open("public/" + cleaned);
+                return new WebResourceResponse(mimeOf(cleaned), "utf-8", stream);
+            } catch (Exception missing) {
+                try {
+                    java.io.InputStream stream = context.getAssets().open("public/index.html");
+                    return new WebResourceResponse("text/html", "utf-8", stream);
+                } catch (Exception ignored) {
+                    return null;
+                }
+            }
+        }
+
+        private static String mimeOf(String path) {
+            String lower = path.toLowerCase(java.util.Locale.US);
+            if (lower.endsWith(".html")) return "text/html";
+            if (lower.endsWith(".js") || lower.endsWith(".mjs")) return "application/javascript";
+            if (lower.endsWith(".css")) return "text/css";
+            if (lower.endsWith(".json")) return "application/json";
+            if (lower.endsWith(".ico")) return "image/x-icon";
+            if (lower.endsWith(".png")) return "image/png";
+            if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+            if (lower.endsWith(".svg")) return "image/svg+xml";
+            if (lower.endsWith(".woff2")) return "font/woff2";
+            if (lower.endsWith(".txt")) return "text/plain";
+            return "application/octet-stream";
+        }
     }
 }

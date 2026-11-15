@@ -70,6 +70,7 @@ public class HudOverlayService extends Service {
         if (action == null || action.isEmpty()) {
             return;
         }
+        Log.i(TAG, "pushAction " + action + " queueBefore=" + ACTIONS.size());
         ACTIONS.addLast(action);
         // 避免 JS 長時間沒輪詢時無限成長。
         while (ACTIONS.size() > 32) {
@@ -122,6 +123,7 @@ public class HudOverlayService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        Log.i(TAG, "onStartCommand action=" + (intent == null ? "null" : intent.getAction()) + " canDraw=" + canDrawOverlay());
         startForegroundCompat();
 
         if (intent != null) {
@@ -539,6 +541,7 @@ public class HudOverlayService extends Service {
             if (amount.isEmpty()) {
                 amount = "0";
             }
+            Log.i(TAG, "editor confirm kind=" + kind + " amount=" + amount + " count=" + count[0]);
             pushAction(kind + ":" + amount + "|" + count[0]);
             removeEditor();
             hideIme();
