@@ -1,0 +1,362 @@
+package com.deliveryassistant.app;
+
+import android.Manifest;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.util.Log;
+import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+import androidx.webkit.WebViewAssetLoader;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+/**
+ * WebView 殼：載入打包在 assets/public 的 Next.js 靜態輸出，並提供原生橋接。
+ *
+ * 為什麼不用 Capacitor：本次原始碼遺失，node_modules 內沒有 @capacitor/*，
+ * 但前端 native-plugins.ts 只依賴 window.Capacitor 這個形狀。因此這裡用
+ * native-bridge.js 墊片偽造同一個介面，Java 端以單一 request() 入口處理所有呼叫，
+ * 好處是橋接協定只有一份、可一目了然，也避免為此再拉進一整套 Capacitor 依賴。
+ */
+public class MainActivity extends AppCompatActivity {
+
+    private static final String TAG = "DeliveryAssistant";
+    private static final String ASSET_DOMAIN = WebViewAssetLoader.DEFAULT_DOMAIN; // appassets.androidplatform.net
+    private static final int REQ_LOCATION = 4101;
+
+    private WebView webView;
+    private GeolocationPermissions.Callback pendingGeoCallback;
+    private String pendingGeoOrigin;
+
+    private final BroadcastReceiver hudReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            String type = intent.getStringExtra("type");
+            if (type != null) {
+                emitNativeEvent("HudOverlay", "hudEvent", intent.getStringExtra("payload"));
+            }
+        }
+    };
+
+    @Override
+    protected void onCreate(@Nullable Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        webView = new WebView(this);
+        setContentView(webView);
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setGeolocationEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        }
+
+        final WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
+                .setDomain(ASSET_DOMAIN)
+                .addPathHandler("/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .build();
+
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return assetLoader.shouldInterceptRequest(request.getUrl());
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                // 站內（asset 網域）一律留在 WebView；外部連結交給系統瀏覽器。
+                if (uri != null && ASSET_DOMAIN.equals(uri.getHost())) {
+                    return false;
+                }
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                } catch (Exception ignored) {
+                }
+                return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                emitNativeEvent("App", "appStateChange", "{\"isActive\":true}");
+            }
+        });
+
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+                if (hasLocationPermission()) {
+                    callback.invoke(origin, true, false);
+                    return;
+                }
+                pendingGeoCallback = callback;
+                pendingGeoOrigin = origin;
+                ActivityCompat.requestPermissions(MainActivity.this,
+                        new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION},
+                        REQ_LOCATION);
+            }
+        });
+
+        webView.addJavascriptInterface(new NativeBridge(), "DSHBridge");
+        webView.loadUrl("https://" + ASSET_DOMAIN + "/index.html");
+
+        IntentFilter filter = new IntentFilter(HudOverlayService.BROADCAST_EVENT);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(hudReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(hudReceiver, filter);
+        }
+    }
+
+    private boolean hasLocationPermission() {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_LOCATION) {
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (pendingGeoCallback != null) {
+                pendingGeoCallback.invoke(pendingGeoOrigin, granted, false);
+                pendingGeoCallback = null;
+                pendingGeoOrigin = null;
+            }
+            resolveLastBridge(granted ? "{\"granted\":true}" : "{\"granted\":false}");
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        emitNativeEvent("App", "appStateChange", "{\"isActive\":true}");
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        emitNativeEvent("App", "appStateChange", "{\"isActive\":false}");
+    }
+
+    @Override
+    protected void onDestroy() {
+        try {
+            unregisterReceiver(hudReceiver);
+        } catch (Exception ignored) {
+        }
+        if (webView != null) {
+            webView.destroy();
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* JS → 原生                                                           */
+    /* ------------------------------------------------------------------ */
+
+    private String lastBridgeId;
+
+    private final class NativeBridge {
+
+        @JavascriptInterface
+        public void request(String id, String plugin, String method, String argsJson) {
+            lastBridgeId = id;
+            runOnUiThread(() -> handleRequest(id, plugin, method, argsJson));
+        }
+    }
+
+    private void handleRequest(String id, String plugin, String method, String argsJson) {
+        try {
+            switch (plugin) {
+                case "HudOverlay":
+                    handleHudRequest(id, method, argsJson);
+                    return;
+                case "CsvExport":
+                    if ("exportCsv".equals(method)) {
+                        exportCsv(id, argsJson);
+                    } else {
+                        resolveBridge(id, true, "{\"success\":false,\"reason\":\"unsupported\"}");
+                    }
+                    return;
+                case "LocationTracker":
+                    if ("ensurePermissions".equals(method)) {
+                        if (hasLocationPermission()) {
+                            resolveBridge(id, true, "{\"granted\":true}");
+                        } else {
+                            ActivityCompat.requestPermissions(MainActivity.this,
+                                    new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION},
+                                    REQ_LOCATION);
+                        }
+                    } else {
+                        resolveBridge(id, true, "{}");
+                    }
+                    return;
+                case "App":
+                    resolveBridge(id, true, "{}");
+                    return;
+                default:
+                    resolveBridge(id, false, "{\"reason\":\"unknown_plugin\"}");
+            }
+        } catch (Exception error) {
+            Log.e(TAG, "bridge error", error);
+            resolveBridge(id, false, "{\"reason\":\"" + error.getClass().getSimpleName() + "\"}");
+        }
+    }
+
+    private void handleHudRequest(String id, String method, String argsJson) {
+        Intent intent = new Intent(this, HudOverlayService.class);
+        switch (method) {
+            case "showHud":
+                intent.setAction(HudOverlayService.ACTION_SHOW);
+                intent.putExtra(HudOverlayService.EXTRA_PAYLOAD, argsJson);
+                startForegroundService(intent);
+                resolveBridge(id, true, "{}");
+                return;
+            case "updateHud":
+                intent.setAction(HudOverlayService.ACTION_UPDATE);
+                intent.putExtra(HudOverlayService.EXTRA_PAYLOAD, argsJson);
+                startForegroundService(intent);
+                resolveBridge(id, true, "{}");
+                return;
+            case "hideHud":
+                intent.setAction(HudOverlayService.ACTION_HIDE);
+                startService(intent);
+                resolveBridge(id, true, "{}");
+                return;
+            case "checkPermission":
+            case "requestOverlayPermission":
+                resolveBridge(id, true, "{\"granted\":" + canDrawOverlay() + "}");
+                return;
+            case "consumeHudAction":
+                resolveBridge(id, true, JSONObject.quote(HudOverlayService.consumeAction()));
+                return;
+            case "getDiagnostics":
+                resolveBridge(id, true, HudOverlayService.diagnosticsJson());
+                return;
+            default:
+                resolveBridge(id, true, "{}");
+        }
+    }
+
+    private boolean canDrawOverlay() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return true;
+        }
+        return Settings.canDrawOverlays(this);
+    }
+
+    private void exportCsv(String id, String argsJson) {
+        try {
+            JSONObject args = new JSONObject(argsJson == null ? "{}" : argsJson);
+            String fileName = args.optString("filename", "接單輔助程式_戰績匯出.csv");
+            String content = args.optString("content", "");
+            File dir = getExternalFilesDir(null);
+            if (dir == null) {
+                dir = getFilesDir();
+            }
+            File target = new File(dir, fileName);
+            try (FileOutputStream stream = new FileOutputStream(target)) {
+                stream.write(content.getBytes(StandardCharsets.UTF_8));
+            }
+            shareFile(target);
+            JSONObject result = new JSONObject();
+            result.put("success", true);
+            result.put("path", target.getAbsolutePath());
+            resolveBridge(id, true, result.toString());
+        } catch (Exception error) {
+            Log.e(TAG, "csv export failed", error);
+            try {
+                JSONObject result = new JSONObject();
+                result.put("success", false);
+                result.put("reason", String.valueOf(error.getMessage()));
+                resolveBridge(id, true, result.toString());
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void shareFile(File file) {
+        try {
+            Uri uri = androidx.core.content.FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("text/csv");
+            share.putExtra(Intent.EXTRA_STREAM, uri);
+            share.putExtra(Intent.EXTRA_SUBJECT, "接單輔助程式 戰績匯出");
+            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            List<ResolveInfo> targets = getPackageManager().queryIntentActivities(share, 0);
+            if (!targets.isEmpty()) {
+                startActivity(Intent.createChooser(share, "匯出戰績"));
+            } else {
+                Toast.makeText(this, "已儲存到 " + file.getAbsolutePath(), Toast.LENGTH_LONG).show();
+            }
+        } catch (Exception error) {
+            Toast.makeText(this, "已儲存到 " + file.getAbsolutePath(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void resolveLastBridge(String payload) {
+        if (lastBridgeId != null) {
+            resolveBridge(lastBridgeId, true, payload);
+        }
+    }
+
+    private void resolveBridge(String id, boolean ok, String payload) {
+        if (webView == null) {
+            return;
+        }
+        String script = "window.__DSHResolve(" + JSONObject.quote(id) + "," + ok + "," + JSONObject.quote(payload == null ? "{}" : payload) + ");";
+        webView.evaluateJavascript(script, null);
+    }
+
+    private void emitNativeEvent(String plugin, String event, String payload) {
+        if (webView == null) {
+            return;
+        }
+        String script = "window.__DSHEvent(" + JSONObject.quote(plugin) + "," + JSONObject.quote(event) + "," + JSONObject.quote(payload == null ? "{}" : payload) + ");";
+        webView.evaluateJavascript(script, null);
+    }
+}

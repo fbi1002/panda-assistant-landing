@@ -1,0 +1,23 @@
+{
+  "name": "接單輔助程式 V1.2.1.11",
+  "short_name": "接單輔助程式",
+  "description": "外送接單、跑單估算、HUD 與 GPS 輔助的工具型 App。",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#191c21",
+  "theme_color": "#191c21",
+  "icons": [
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.deliveryassistant.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.deliveryassistant.app"
+        minSdk 24
+        targetSdk 35
+        versionCode 1202111
+        versionName "1.2.1.11"
+    }
+
+    buildTypes {
+        debug {
+            debuggable true
+        }
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packagingOptions {
+        resources {
+            excludes += ['META-INF/DEPENDENCIES', 'META-INF/LICENSE*', 'META-INF/NOTICE*']
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.core:core:1.15.0'
+    implementation 'androidx.webkit:webkit:1.12.1'
+}
+
+// Kotlin 1.8 之後 kotlin-stdlib 已包含 jdk7/jdk8 的內容，
+// 但 androidx.webkit 仍會帶進舊的 kotlin-stdlib-jdk7/jdk8 1.6.x，
+// 兩者同時存在會在 checkDebugDuplicateClasses 失敗（Duplicate class kotlin.collections.jdk8...）。
+configurations.configureEach {
+    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk7'
+    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
+}
