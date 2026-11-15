@@ -63,6 +63,7 @@ import {
   buildDailySnapshotCsv,
   buildDailySnapshotFileName,
   applyRunEdit,
+  buildRunBreakdown,
   buildHistoryCsv,
   buildHistoryCsvFileName,
   clampBatchCount,
@@ -630,11 +631,19 @@ export default function DeliveryDashboard() {
         netProfit: fee - variableCostTotal,
         orderCount: finalOrders.length,
         cpm: duration > 0 ? fee / (duration / 60) : 0,
-        breakdown: finalOrders.map((order, index) => ({
-          fee: payouts[index]?.payout ?? order.fee,
-          duration: Math.round(Math.max(0, order.actualDuration)),
-          cpm: order.actualDuration > 0 ? (payouts[index]?.payout ?? order.fee) / (order.actualDuration / 60) : 0,
-        })),
+        // 逐單明細：夾單／疊單的每一單都各自算服務分鐘與法定下限（對帳用）。
+        breakdown: buildRunBreakdown(
+          finalOrders.map((order) => ({
+            fee: order.fee,
+            actualDuration: order.actualDuration,
+            acceptedAt: order.acceptedAt,
+            completedAt:
+              typeof order.acceptedAt === 'number' && order.acceptedAt > 0
+                ? order.acceptedAt + Math.max(0, order.actualDuration) * 1000
+                : undefined,
+          })),
+          rules
+        ),
         estimatedReward: Number(estimatedRewardTotal.toFixed(2)),
         actualReward: Number(actualRewardTotal.toFixed(2)),
         payoutAdjustment: Number(payoutAdjustment.toFixed(2)),

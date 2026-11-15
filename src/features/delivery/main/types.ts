@@ -53,6 +53,21 @@ export interface RunBreakdownItem {
   duration: number;
   /** 元/分。 */
   cpm: number;
+  /**
+   * 該單的服務分鐘（專法第 3 條：未滿 30 秒不計、滿 30 秒進 1 分鐘）。
+   * 疊單／夾單的每一單都要分開算，方便日後對帳。
+   */
+  serviceMinutes?: number;
+  /** 該單法定基本報酬下限（max(45, 每分鐘費率 × 分鐘)，進位到 0.1）。 */
+  legalMinimum?: number;
+  /** 平台給該單的報酬（本程式拆分後的報價）。 */
+  payout?: number;
+  /** 下限 − 報價（正值＝平台少給、可主張的差額）。 */
+  shortfall?: number;
+  /** 該單接單時間（epoch ms）。 */
+  acceptedAt?: number;
+  /** 該單完成時間（epoch ms）。 */
+  completedAt?: number;
 }
 
 /** 一趟（班次內的單次配送）歷史紀錄；`id` 是建立時的 ISO 時間字串。 */

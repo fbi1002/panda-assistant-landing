@@ -254,7 +254,7 @@ test('run-utils：金額拆分後總和守恆（以分為單位）', () => {
   assert.deepEqual(splitFeeAcrossOrders(10.01, 2), [5.01, 5]);
 });
 
-test('run-utils：戰績 CSV 具備 16 欄與 breakdown 展開', () => {
+test('run-utils：戰績 CSV 具備 20 欄（含逐單對帳欄）與 breakdown 展開', () => {
   const run: Run = {
     id: '2026-11-15T10:00:00.000Z',
     time: '18:00',
@@ -279,7 +279,7 @@ test('run-utils：戰績 CSV 具備 16 欄與 breakdown 展開', () => {
   assert.equal(result.rowCount, 2);
   assert.equal(result.expectedRowCount, 2);
   const lines = result.content.split('\n');
-  assert.equal(lines[0].replace('\uFEFF', '').split(',').length, 16);
+  assert.equal(lines[0].replace('\uFEFF', '').split(',').length, 20);
   assert.equal(lines.length, 3);
   assert.ok(result.fileName.startsWith('接單輔助程式_西元'));
   assert.ok(result.fileName.endsWith('_戰績匯出.csv'));

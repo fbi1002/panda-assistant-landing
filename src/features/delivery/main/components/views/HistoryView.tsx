@@ -821,11 +821,21 @@ export const HistoryView = ({
                                                             <h4 className="mb-2 text-center text-xs font-semibold text-muted-foreground">訂單拆分</h4>
                                                             <div className="space-y-1">
                                                                 {run.breakdown.map((order: any, index: number) => (
-                                                                    <div key={index} className="grid grid-cols-4 items-center rounded bg-background p-1 text-xs">
-                                                                        <div className="font-semibold">第 {index + 1} 單</div>
-                                                                        <div className="text-center">${Number(order.fee || 0).toFixed(2)}</div>
-                                                                        <div className="text-center">{Math.floor(order.duration / 60)} 分 {Math.floor(order.duration % 60)} 秒</div>
-                                                                        <div className="text-right font-semibold">${order.cpm.toFixed(1)}/分</div>
+                                                                    <div key={index} className="rounded bg-background p-1 text-xs">
+                                                                        <div className="grid grid-cols-4 items-center">
+                                                                            <div className="font-semibold">第 {index + 1} 單</div>
+                                                                            <div className="text-center">${Number(order.fee || 0).toFixed(2)}</div>
+                                                                            <div className="text-center">{Math.floor(order.duration / 60)} 分 {Math.floor(order.duration % 60)} 秒</div>
+                                                                            <div className="text-right font-semibold">${Number(order.cpm || 0).toFixed(1)}/分</div>
+                                                                        </div>
+                                                                        <div className="mt-0.5 grid grid-cols-4 items-center text-[10px] text-muted-foreground">
+                                                                            <div>對帳</div>
+                                                                            <div className="text-center">服務 {order.serviceMinutes ?? Math.round(Number(order.duration || 0) / 60)} 分</div>
+                                                                            <div className="text-center">下限 ${Number(order.legalMinimum ?? 0).toFixed(2)}</div>
+                                                                            <div className={`text-right ${Number(order.shortfall || 0) > 0 ? ' text-destructive' : 'text-muted-foreground'}`}>
+                                                                                {Number(order.shortfall || 0) > 0 ? `少 $${Number(order.shortfall).toFixed(2)}` : '已達標'}
+                                                                            </div>
+                                                                        </div>
                                                                     </div>
                                                                 ))}
                                                             </div>

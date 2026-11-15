@@ -19,6 +19,13 @@ import type {
 } from '@/features/delivery/main/types';
 import { formatWesternDateTimeForFile } from '@/features/delivery/main/lib/telemetry';
 import { normalizeVehicleId } from '@/features/delivery/main/lib/settings-utils';
+import {
+  ACTIVE_RATE_RULES,
+  calcOrderPayout,
+  minimumBasicRewardForOrder,
+  roundServiceMinutes,
+  type RateRules,
+} from '@/features/delivery/main/lib/rate-rules';
 
 /** 夾單數量上限（原始 UI 只允許 1～3 單）。 */
 export const ADD_ON_COUNT_MIN = 1;
@@ -167,6 +174,10 @@ export const HISTORY_CSV_HEADER = [
   '單筆收入',
   '花費時間(秒)',
   '單筆效益(元/分)',
+  '服務分鐘',
+  '法定下限',
+  '平台報價',
+  '下限差額',
   '趟次總單數',
   '趟次總收入',
   '趟次總時間(秒)',
@@ -239,6 +250,10 @@ export const buildHistoryCsv = (
             fixed2(item.fee),
             fixed2(item.duration),
             fixed1(item.cpm),
+            fixed2(item.serviceMinutes ?? item.duration / 60),
+            fixed2(item.legalMinimum ?? 0),
+            fixed2(item.payout ?? item.fee),
+            fixed2(item.shortfall ?? 0),
             Number(run.orderCount || 0),
             fixed2(run.fee),
             fixed2(run.duration),
@@ -402,3 +417,40 @@ export const applyRunEdit = (run: Run, patch: RunEditPatch): Run => {
     payoutAdjustment,
   };
 };
+/**
+ * 建立逐單明細：夾單／疊單的**每一單各自**依公式計算服務分鐘與法定下限。
+ *
+ * 對帳需求：平台可能給一個總額（疊單），但紀錄裡要能逐單看到
+ *   平台報價 / 服務分鐘 / 法定下限 / 差額 / 接單時間 / 完成時間。
+ * 這樣日後跟平台明細比對時，可以直接指出「第幾單少了多少」。
+ */
+export interface BreakdownOrderInput {
+  fee: number;
+  /** 該單實際秒數（接單 → 完成）。 */
+  actualDuration: number;
+  acceptedAt?: number;
+  completedAt?: number;
+}
+
+export const buildRunBreakdown = (
+  orders: readonly BreakdownOrderInput[],
+  rules: RateRules = ACTIVE_RATE_RULES
+): RunBreakdownItem[] =>
+  orders.map((order) => {
+    const duration = Math.max(0, Math.round(Number(order.actualDuration) || 0));
+    const fee = Math.max(0, Math.round((Number(order.fee) || 0) * 100) / 100);
+    const serviceMinutes = roundServiceMinutes(duration, rules);
+    const legalMinimum = minimumBasicRewardForOrder(duration, rules);
+    const payout = calcOrderPayout(fee, duration, rules).payout;
+    return {
+      fee,
+      duration,
+      cpm: duration > 0 ? payout / (duration / 60) : 0,
+      serviceMinutes,
+      legalMinimum,
+      payout,
+      shortfall: Math.max(0, Math.round((legalMinimum - fee) * 100) / 100),
+      acceptedAt: order.acceptedAt,
+      completedAt: order.completedAt,
+    };
+  });
