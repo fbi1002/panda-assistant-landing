@@ -19,6 +19,7 @@ import {
   calcOrderPayout,
   minimumBasicRewardForOrder,
 } from '../features/delivery/main/lib/rate-rules';
+import { evaluateOffer } from '../features/delivery/main/lib/offer-evaluation';
 
 const TOLERANCE = 0.11;
 
@@ -100,4 +101,31 @@ test('跨行手續費是每期一次，不進單筆結算', () => {
   assert.equal(ACT.bankFeePerPeriod, 10);
   const single = calcOrderPayout(45, 11 * 60, ACT);
   assert.equal(single.payout, 45); // 未被扣 10 元
+});
+
+test('platform 模型會算出「平台公式應付」與報價差額', () => {
+  // 45 元 / 11 分：平台公式也是 45（時間項 44.92 未過地板）→ 差額 0
+  const exact = evaluateOffer({ totalFee: 45, minutes: 11, orderCount: 1, multiplier: 1, variableCostPerKm: 0.6 });
+  assert.equal(exact.model, 'platform');
+  assert.equal(exact.platformExpectedReward, 45);
+  assert.equal(exact.platformRewardGap, 0);
+
+  // 60 元 / 30 分：平台公式應付 122.5，報價少 62.5
+  const low = evaluateOffer({ totalFee: 60, minutes: 30, orderCount: 1, multiplier: 1, variableCostPerKm: 0.6 });
+  assert.equal(low.platformExpectedReward, 122.5);
+  assert.equal(low.platformRewardGap, -62.5);
+
+  // 3 單 / 60 分：逐單 20 分 → 81.7 × 3
+  const batch = evaluateOffer({ totalFee: 300, minutes: 60, orderCount: 3, multiplier: 1, variableCostPerKm: 0.6 });
+  assert.equal(batch.platformExpectedReward, 245.1);
+});
+
+test('legacy 規則不產生平台公式欄位', () => {
+  const legacy = evaluateOffer(
+    { totalFee: 60, minutes: 30, orderCount: 1, multiplier: 1, variableCostPerKm: 0.6 },
+    LEGACY
+  );
+  assert.equal(legacy.model, 'legacy');
+  assert.equal(legacy.platformExpectedReward, null);
+  assert.equal(legacy.platformRewardGap, null);
 });

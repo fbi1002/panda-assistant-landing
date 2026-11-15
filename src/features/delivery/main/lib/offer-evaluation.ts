@@ -209,6 +209,20 @@ export interface OfferEvaluation {
   tipAmount: number;
   /** 第2條：排除小費後的報酬基礎（＝本模組計算報酬與評級的基準）。 */
   rewardExcludingTip: number;
+
+  /**
+   * 這次評估用哪一套模型：
+   * - `platform`：專法生效後的平台線性公式 `max(45, 4.0833 × 每單分鐘)`（真實計價）
+   * - `legacy`：舊花蓮模型（固定費／隱藏里程費／底線總額），保留作對照
+   */
+  model: 'platform' | 'legacy';
+  /**
+   * 平台公式「應該付」的報酬（逐單試算）；legacy 或無時間資訊時為 null。
+   * 用來檢核使用者輸入的報價有沒有低於平台應付金額。
+   */
+  platformExpectedReward: number | null;
+  /** 輸入報價 − 平台應付（負值＝平台少給、正值＝多給）。 */
+  platformRewardGap: number | null;
 }
 
 /** 把未知輸入收斂成非負有限數。 */
@@ -287,6 +301,26 @@ export const evaluateOffer = (
   const netHourly = 60 * minuteYield;
   const netHourlyRounded = Math.round(netHourly);
 
+  /**
+   * 評估模型：專法生效後，平台的真實計價就是 `max(45, 4.0833 × 每單分鐘)`，
+   * 不再有「隱藏里程費／底線總額」這種花蓮舊模型。因此把 model 明確標出來，
+   * UI 才能把舊模型欄位降級為對照資訊。
+   */
+  const model: OfferEvaluation['model'] = rules.legalMinRewardAppliesPerOrder ? 'platform' : 'legacy';
+  const platformSeconds = hasOrderTimes
+    ? orderSeconds
+    : minutes > 0
+      ? Array.from({ length: orderCount }, () => (minutes * 60) / orderCount)
+      : null;
+  const platformExpectedReward =
+    model === 'platform' && platformSeconds
+      ? roundMoney(
+          platformSeconds.reduce((sum, seconds) => sum + minimumBasicRewardForOrder(seconds, rules), 0)
+        )
+      : null;
+  const platformRewardGap =
+    platformExpectedReward === null ? null : roundMoney(basicBasis - platformExpectedReward);
+
   /** 依報酬金額與分鐘收益算評級；高風險夾單一律 reject。 */
   const resolveLevel = (rewardAmount: number, yieldValue: number): OfferEvalLevel => {
     if (rewardAmount <= 0) return 'neutral';
@@ -329,6 +363,9 @@ export const evaluateOffer = (
     rulesVersion: rules.version,
     tipAmount,
     rewardExcludingTip: roundMoney(rewardBase),
+    model,
+    platformExpectedReward,
+    platformRewardGap,
   };
 };
 

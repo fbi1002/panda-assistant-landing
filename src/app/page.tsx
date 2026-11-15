@@ -453,6 +453,22 @@ export default function DeliveryDashboard() {
 
   const takeRatePercent = calcTakeRatePercent(data.acceptedOfferCount, data.appearedOfferCount);
 
+  // 戰績頁期間對照：預估 vs 實際 vs 平台補差額（來自 Run.estimatedReward / actualReward / payoutAdjustment）
+  const periodSummary = useMemo(() => {
+    let estimated = 0;
+    let actual = 0;
+    let adjustment = 0;
+    let payout = 0;
+    for (const run of data.history) {
+      const record = run as Run;
+      payout += Number(record.fee || 0);
+      estimated += Number(record.estimatedReward ?? record.fee ?? 0);
+      actual += Number(record.actualReward ?? 0);
+      adjustment += Number(record.payoutAdjustment ?? 0);
+    }
+    return { estimated, actual, adjustment, payout, bankFee: Number(rules.bankFeePerPeriod || 0) };
+  }, [data.history, rules.bankFeePerPeriod]);
+
   // ------------------------------------------------------------------- helpers
   const patchData = useCallback((patch: Partial<PersistedData> | ((prev: PersistedData) => Partial<PersistedData>)) => {
     setData((prev) => {
@@ -1169,6 +1185,33 @@ export default function DeliveryDashboard() {
             onBackToCalculator={() => setTab('calculator')}
           />
         )}
+
+        {tab === 'history' && (
+          <Card className="mb-3 border-border bg-card">
+            <CardContent className="space-y-1 p-3 text-xs">
+              <p className="flex flex-wrap justify-between gap-2">
+                <span className="text-muted-foreground">預估報酬合計（平台下單時顯示）</span>
+                <span className="font-bold tabular-nums">{'$' + periodSummary.estimated.toFixed(2)}</span>
+              </p>
+              <p className="flex flex-wrap justify-between gap-2">
+                <span className="text-muted-foreground">依實際服務時間重算</span>
+                <span className="tabular-nums">{'$' + periodSummary.actual.toFixed(2)}</span>
+              </p>
+              <p className="flex flex-wrap justify-between gap-2">
+                <span className="text-muted-foreground">平台補差額（實際 &gt; 預估）</span>
+                <span className="font-bold tabular-nums text-primary">{'$' + periodSummary.adjustment.toFixed(2)}</span>
+              </p>
+              <p className="flex flex-wrap justify-between gap-2 text-muted-foreground">
+                <span>跨行手續費（每期一次）</span>
+                <span className="tabular-nums">{'-$' + periodSummary.bankFee.toFixed(2)}</span>
+              </p>
+              <p className="pt-1 text-[11px] text-muted-foreground">
+                實拿估算：{'$' + (periodSummary.payout - periodSummary.bankFee).toFixed(2)}（不含小費與稅費）
+              </p>
+            </CardContent>
+          </Card>
+        )}
+
 
         {tab === 'history' && (
           <HistoryView

@@ -90,6 +90,22 @@ export function OfferSummary({
           </div>
         )}
 
+        {hasQuote && evaluation.platformExpectedReward !== null && (
+          <div className="space-y-1 rounded-xl border border-border bg-background px-3 py-2 text-xs">
+            <p className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="text-muted-foreground">平台公式應付（每單 45 元起、每分鐘 4.0833 元）</span>
+              <span className="font-bold tabular-nums">{money(evaluation.platformExpectedReward)}</span>
+            </p>
+            {evaluation.platformRewardGap !== null && Math.abs(evaluation.platformRewardGap) >= 0.5 && (
+              <p className={evaluation.platformRewardGap < 0 ? 'text-[#ffe0a5]' : 'text-muted-foreground'}>
+                {evaluation.platformRewardGap < 0
+                  ? `報價比平台公式少 ${money(Math.abs(evaluation.platformRewardGap))}，建議先核對平台明細再決定。`
+                  : `報價比平台公式多 ${money(evaluation.platformRewardGap)}（含加成或活動獎金）。`}
+              </p>
+            )}
+          </div>
+        )}
+
         {legalCheck === 'disabled' && (
           <p className="rounded-lg border border-[#775c3c] bg-[#3c3021] px-3 py-2 text-xs text-[#ffe0a5]">
             目前使用歷史規則，法定基本報酬檢查已停用。
