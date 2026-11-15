@@ -1,0 +1,196 @@
+# 接單輔助程式 V1.2.1.11 — 本輪變更稽核包（給 Codex 複核）
+
+> 產生時間：2026-11-15（Asia/Taipei）
+> 專案主目錄：`C:\dev\panda-helper`（K: 鏡像 `K:\CODE\panda-helper`，只同步原始碼）
+> 這個檔案是**稽核用的完整事實包**：所有數字都可自己重跑驗證，請以你跑出來的結果為準，不要採信本文的結論。
+
+---
+
+## 0. 請你做的事（稽核指引）
+
+- 任務：**對抗式複核**本輪 6 個 commit 的正確性，重點在「計價模型是否與 foodpanda 實際明細一致」與「有沒有把不該刪的東西刪掉」。
+- 你可以：讀檔、跑測試、跑 build、用模擬器實測、用 `git diff` 比對。
+- 請不要：升級依賴、重構、直接修碼（發現問題請**只提出**，附檔案與重現方式）。
+- 輸出格式：
+  1. 結論摘要（3–6 句）
+  2. 逐條判定表（`CONFIRMED` / `REFUTED` / `UNVERIFIABLE` + 證據指令與輸出）
+  3. 缺陷清單（P0–P3，含檔案、重現步驟、建議修法）
+  4. 「這是錯的」清單（本文若有任何與事實不符之處，請直接列出）
+  5. 若明天就要給外送員用，最可能出錯的三個地方
+
+---
+
+## 1. 基準與環境
+
+| 項目 | 值 |
+|---|---|
+| 版本 | `V1.2.1.11`（versionCode `1202111`，label「接單輔助程式」） |
+| 本輪起點 commit | `5242714`（HUD 動作鏈修好、模擬器實測通過） |
+| 本輪終點 commit | `1fb7072` |
+| 本輪變更量 | 46 檔案、+1673 / −749 行 |
+| APK | `android/app/build/outputs/apk/debug/app-debug.apk` |
+| APK 大小 / SHA256 | 5,249,615 bytes / `BB65061D2ACB25F646DF2B4304336D6F45C9B828A4EB9E363BEC39104EBB8D81` |
+| debug 簽章 | 是（僅供驗收，不可對外發放） |
+
+環境陷阱（照做才不會得到假失敗）：
+
+- 系統 DNS 被導到 `10.0.0.1`，對外需經 `http://127.0.0.1:8877`（腳本：`K:\CODE\panda-run-helper\tools\dnsproxy.mjs`）。
+- Windows PowerShell 5.1；`.ps1` 需 `powershell -NoProfile -ExecutionPolicy Bypass -File`。
+- 讀 UTF-8 檔用 `[System.IO.File]::ReadAllText($p,[Text.Encoding]::UTF8)`，不要用 `Get-Content`（cp950 會假亂碼）。
+- Gradle：`C:\Users\fbi10\.gradle\wrapper\dists\gradle-8.11.1-all\...\bin\gradle.bat`，需 `JAVA_HOME=C:\Program Files\Eclipse Adoptium\jdk-17.0.18.8-hotspot`、`ANDROID_HOME=C:\Android\Sdk`。
+- adb：`C:\Android\Sdk\platform-tools\adb.exe`；AVD `Pixel_6_API_35`。
+- `adb shell am start ... --es dispatchAction "start_delivery:105|2"` 的 `|` 會被 adb shell 當管線，要跳脫或改用 HUD 編輯器。
+
+---
+
+## 2. 本輪 6 個 commit（做了什麼、為什麼）
+
+| commit | 主題 | 關鍵行為變化 |
+|---|---|---|
+| `aef40fd` | 平台計價對照 | 新增 `legalPerMinuteRate=4.0833`、`bankFeePerPeriod=10`、`calcOrderPayout()`（`最終發放 = max(預估,實際)`）；多單法定下限改「逐單試算」 |
+| `06e2290` | 評估模型標記 | `OfferEvaluation.model: 'platform' \| 'legacy'`、`platformExpectedReward`、`platformRewardGap`；戰績頁新增期間對照卡 |
+| `2cafed2` | 快照工時修正 | 還原時把 `startTime` 平移成 `now − 已累計`；快照加 `elapsedSeconds` 並每 15 秒落地；`pagehide`/`visibilitychange` 立即寫入；計時器只在跑單/倒數時啟動 |
+| `e27613a` | 取消里程計價 + UI 縮放 | platform 模式 `hiddenDistanceFee/estimatedKm/tripCost` 歸零、`netProfit = 報酬`；新增 `uiScalePercent`（85/100/115/130%） |
+| `de94f9f` | 跑單頁時間化 | 「淨利效率/距離」→「時間效益/工時（元/小時）」；HUD 改「每時 $」；無預估里程時不顯示 |
+| `1fb7072` | 戰績時間化 + 統計 bug | 今日戰績改「今日工時／平均時薪／平均每單分鐘」；修 `parseRunDate` 使 `run-<epoch>` 紀錄能進入今日/月度統計；新增真機驗收清單 |
+
+---
+
+## 3. 計價模型規格（本輪核心）
+
+### 3.1 專法公式（現行 platform 模式）
+
+```
+每單下限(minutes) = max(45, ceil_0.1(floor_分(4.0833 × minutes)))
+批次下限          = Σ 每單下限（逐單，不是 45 × 單數）
+最終發放(單)      = max(預估報酬, 依實際分鐘重算的報酬)
+小費              = 不列入報酬、不列入評級（第2條）
+跨行手續費        = 每期 10 元（非每單）
+```
+
+- `4.0833` 的來源：以 foodpanda 報酬明細（2026-10-26～11-08，237 筆）反推，等於最低時薪 196 × 1.25 ÷ 60。
+- 邊界：`45 ÷ (196×1.25/60) = 11.020 分` → 11 分（含）以內靠地板，12 分起由時間項推動。
+
+### 3.2 與平台明細的對照（可重跑）
+
+| 分鐘 | 平台實付 | 本程式下限 | 差 |
+|---:|---:|---:|---:|
+| 7 / 11 | 45.00 | 45.00 | 0.00 |
+| 12 | 49.01 | 49.00 | −0.01 |
+| 15 | 61.26 | 61.30 | +0.04 |
+| 17 | 69.42 | 69.50 | +0.08 |
+| 20 | 81.67 | 81.70 | +0.03 |
+| 25 | 102.09 | 102.10 | +0.01 |
+| 29 | 118.42 | 118.50 | +0.08 |
+| 48 | 196.01 | 196.00 | −0.01 |
+
+差值來源：本程式依施行細則第 4 條「無條件進位到小數第 1 位」，平台只到分。**這是規格差異，不是計算錯誤**——但請你判斷：拿進位值去和平台金額比較，會不會產生「幽靈差額」（目前 `legalShortfall` 就是這樣算的）。若你認為是問題，請說明應該用哪個精度比。
+
+### 3.3 平台結算規則驗證（真實案例）
+
+| 預估 / 實際 | 平台最終發放 | 本程式 `calcOrderPayout` |
+|---|---|---|
+| 57.17（14 分）/ 18 分 | 73.51 | 73.50（`max(57.17, 73.5)`） |
+| 61.26（15 分）/ 14 分 | 61.26 | 61.26（不扣） |
+| 105（20 分）/ 6 分 | 105 | 105（不扣） |
+
+---
+
+## 4. 驗證證據（請自己重跑）
+
+```powershell
+cd C:\dev\panda-helper
+node node_modules\typescript\bin\tsc --noEmit     # 期望：exit 0
+npm.cmd run test:hud                              # 期望：tests 61 / pass 61 / fail 0
+npm.cmd run check:version                         # 期望：Version aligned: V1.2.1.11 (1202111)
+npm.cmd run check:encoding                        # 期望：通過
+npm.cmd run build                                 # 期望：Exporting (2/2)
+node scripts\android-sync.mjs                     # 期望：複製 28 個檔案、注入 2 個 HTML
+```
+
+新增測試檔（合計 61 條）：
+
+| 檔案 | 新增/修改 | 內容 |
+|---|---|---|
+| `src/lib/platform-payout.test.ts`（新） | 8 條 | 19 點平台費率表、11.02 分交界、`max(預估,實際)` 兩案例、多單 245.1、legacy 退化、匯費不進單筆、platform 欄位、legacy 無欄位 |
+| `src/lib/run-snapshot.test.ts`（新） | 5 條 | 隔 3 小時不計入、`elapsedSeconds`、過期、缺欄位退化、`shiftStartTimeForResume` |
+| `src/lib/domain-libs.test.ts`（改） | +1 | 距離模型測試改走 legacy；新增「專法模式距離歸零、淨利＝報酬」 |
+| `src/lib/rate-rules.test.ts`、`hud-controller.test.ts` | 改 | 隨 Codex 的法定下限改動同步 |
+
+### 4.1 模擬器實測矩陣（Pixel_6_API_35，截圖在 `reports/`）
+
+| 項目 | 結果 | 證據 |
+|---|---|---|
+| 45 元 / 11 分 | 下限 45.00、差額 0、4.09 元/分、`consider` | 單元測試 + `tmp` 實跑輸出 |
+| HUD 開始/完成 | `start_delivery:105\|1` → 跑單中 → 完成回待機 | `reports/snap-A-running.png`、`ui-after-complete.png` |
+| 快照停放 60 秒 | 停前 `00:21` → 重開 `00:23`（不含關閉 60 秒） | `reports/snap-C-before-stop.png`、`snap-D-after-stop.png` |
+| 跑單頁時間效益 | `315 元/小時`、HUD「每時 $315」 | `reports/ui-running-hourly2.png` |
+| 算單頁無里程 | 不再有距離/成本/淨利卡；顯示「只看服務時間」 | `reports/ui-calc-not-distance.png` |
+| 設定頁縮放 | 85/100/115/130% 可切，115% 整頁等比放大 | `reports/ui-settings-scale.png`、`ui-scale-115.png` |
+| 戰績今日統計 | 1 單 / $105 / 今日工時 6分4秒 / 平均時薪 $1038/時 | `reports/ui-history-fixed.png` |
+
+---
+
+## 5. 已知限制與風險（請特別查這幾項）
+
+1. **`RATE_RULES_ACT_20260721.placeholder` 仍為 `true`**：`fixedFee=10 / singleBaseCost=23.03 / addonBaseCost=14.81 / addonRiskFee=33 / addonHiddenDistanceRiskFee=2` 都是舊花蓮模型的過渡值。這輪把它們在 platform 模式的**輸出**歸零了，但**物件裡的數字沒改**。若某段程式沒走 platform 分支（例如 `calcMinExpectedFee`、`highRiskAddon` 的 legacy 分支），仍可能用到這些數字。
+2. **`minExpectedFee`（底線總額）與 `runLowFeeWarning` 仍是舊模型**：跑單頁 low-fee 警示文字仍在用 `HUALIEN_FIXED_FEE`。這在專法下是否還有意義？請判斷。
+3. **毛收入時薪顯示 $0/時**：因為「上線時間」在單次測試中為 0。閒置/上線計時的累加邏輯（`idleSeconds`/`onlineSeconds`）未被這輪改動，但也未被真機驗證。
+4. **真機完全未驗**：授權三條路徑、鎖屏、省電、廠商懸浮窗、背景定位、CSV 第三方讀取。清單見 `docs/real-device-checklist.md`。
+5. **HUD 加單 / 自動精簡 / GPS 實跑**：模擬器上仍只做過部分驗證（Codex 上一輪做過加單 78 元、2 筆；本輪未重跑）。
+6. **歷史資料相容**：`parseRunDate` 現在接受 ISO / `run-<epoch>` / `HH:mm` 三種；舊資料若 `id` 是其他格式（例如 uuid）會落到 `HH:mm` 分支被視為「今天」——請判斷這是否會把舊紀錄錯誤歸類。
+7. **`bankFeePerPeriod=10` 只在期間對照卡顯示，未從任何「實拿」計算扣除**（戰績的「實拿估算」有扣）。
+
+---
+
+## 6. 請你重點回答的 10 個問題
+
+| # | 問題 | 驗收標準 |
+|---|---|---|
+| 1 | 專法模式下 `hiddenDistanceFee/estimatedKm/tripCost` 歸零，是否會讓任何**仍在使用這些欄位**的元件顯示誤導資訊？ | 列出所有讀取點與結論 |
+| 2 | `legalShortfall` 用「進位到 0.1 的下限」減「平台 2 位小數報酬」，是否會產生錯誤警示？ | 給出正確比較精度建議 |
+| 3 | `highRiskAddon` 在 platform 模式改成只看 `rewardBase <= addonRiskFee(33)`，這在專法下合理嗎（短單本來就 ≤45）？ | 指出是否會誤判 |
+| 4 | `calcOrderPayout` 用「同一套 `minimumBasicRewardForOrder`」算實際報酬，若平台實際是 `max(45, 4.0835×分)` 而我們用 4.0833，累積差異會不會有意義？ | 用 237 筆規模估算誤差 |
+| 5 | 快照 `startTime` 平移後，`Run.duration`（= `now − startTime`）是否仍能反映真實工時？跨日跑單時會不會出錯？ | 指出邊界情況 |
+| 6 | 「每 15 秒落地」在長跑單（>8 小時）下對 localStorage 與省電的影響？ | 量化（寫入次數/大小） |
+| 7 | `parseRunDate` 落在 `HH:mm` 分支時一律視為「今天」，會不會讓**昨天以前**的舊紀錄被算進今日戰績？ | 指出資料風險與修法 |
+| 8 | 戰績頁移除「配送距離/騎乘距離」後，CSV 匯出欄位是否仍一致（有沒有 UI 刪了但匯出還在、或反之）？ | 比對 UI 與 CSV 欄位 |
+| 9 | `uiScalePercent` 套在 `<html>` font-size：HUD 原生浮窗（Java，用 dp/sp）**不會跟著縮放**，這個不一致可接受嗎？ | 給出建議 |
+| 10 | 目前 `placeholder: true` 的費率若被誤用於對外說明（「已支援專法計價」），文案上有沒有需要加註？ | 指出需要加註的位置 |
+
+---
+
+## 7. 附錄
+
+### 7.1 本輪改動檔案清單
+
+```
+M src/app/page.tsx                                     # 結算/快照/計時器/縮放/期間對照卡
+M src/app/globals.css, src/app/layout.tsx, src/components/ui/button.tsx, tailwind.config.ts
+M src/features/delivery/main/lib/rate-rules.ts         # 4.0833 / 匯費 / calcOrderPayout
+M src/features/delivery/main/lib/offer-evaluation.ts   # model / 距離歸零 / platformExpectedReward
+A src/features/delivery/main/lib/run-snapshot.ts       # 快照時間還原（純函式）
+M src/features/delivery/main/lib/settings-utils.ts     # UI_SCALE_OPTIONS / clampUIScalePercent
+M src/features/delivery/main/components/views/{IdlePanel,OfferSummary,RunningPanel,SettingsView,HistoryView}.tsx
+M src/features/delivery/main/{types.ts, hud/hud-controller.ts, hud/HudDebugPanel.tsx, lib/native-plugins.ts, lib/run-utils.ts}
+A src/lib/platform-payout.test.ts, src/lib/run-snapshot.test.ts
+M src/lib/{domain-libs,rate-rules,hud-controller}.test.ts
+A docs/real-device-checklist.md, scripts/verify-version.mjs
+```
+
+### 7.2 關鍵函式位置（用名稱搜尋，行號會漂移）
+
+| 功能 | 檔案 | 符號 |
+|---|---|---|
+| 每單法定下限 | `lib/rate-rules.ts` | `minimumBasicRewardForOrder` |
+| 平台結算 | `lib/rate-rules.ts` | `calcOrderPayout` |
+| 評估模型 | `lib/offer-evaluation.ts` | `evaluateOffer`（`model` / `platformExpectedReward` / `platformRewardGap`） |
+| 快照時間還原 | `lib/run-snapshot.ts` | `resolveRestoredRunTiming` / `shiftStartTimeForResume` |
+| 介面縮放 | `lib/settings-utils.ts` | `UI_SCALE_OPTIONS` / `clampUIScalePercent` |
+| 戰績日期解析 | `components/views/HistoryView.tsx` | `parseRunDate` |
+| 跑單結算入帳 | `app/page.tsx` | `commitRunToHistory` |
+
+### 7.3 原始資料
+
+- foodpanda 報酬明細（2026-10-26～11-08，237 筆）由使用者提供，已用於反推費率；本文只引用彙總數字（預估 14,384.47 / 調整 958.89 / 最終 15,343.36 / 首頁 14,385・959・15,469 / 小費 135 / 手續費 10）。
+- 法律依據：《外送員權益保障及外送平臺管理法》施行細則（2026-07-21 施行）第 2、3、4、7、9、14 條。
