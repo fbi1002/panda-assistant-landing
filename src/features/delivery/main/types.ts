@@ -101,6 +101,10 @@ export interface Run {
   payoutAdjustment?: number;
   /** 使用者從平台報表登錄的實際入帳金額（手動登錄，用於核對補差）。 */
   platformPaid?: number;
+  /** 本趟開始時間（epoch ms），對帳用。 */
+  startedAt?: number;
+  /** 本趟結束時間（epoch ms），對帳用。 */
+  endedAt?: number;
 }
 
 /**

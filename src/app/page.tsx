@@ -618,6 +618,8 @@ export default function DeliveryDashboard() {
       const variableCostTotal = distanceKm * variableCostPerKm;
       const run: Run = {
         id: `run-${endedAt}`,
+        startedAt: runStartTime > 0 ? runStartTime : undefined,
+        endedAt,
         time: formatRunTimeLabel(new Date(runStartTime || Date.now())),
         fee,
         duration: Math.round(duration),

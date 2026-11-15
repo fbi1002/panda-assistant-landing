@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FileDown, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import { CsvExport, isAndroidNative } from "@/features/delivery/main/lib/native-plugins";
-import { toCsvCell } from "@/features/delivery/main/lib/run-utils";
+import { formatReconTimestamp, toCsvCell } from "@/features/delivery/main/lib/run-utils";
 import { STATS_COLLAPSE_STATE_KEY } from "@/features/delivery/main/lib/storage-keys";
 import { calcVehicleVariableCostPerKm, createDefaultVehicle, formatDurationText, getVehicleDisplayName, toMonthKeyFromDateKey } from "@/features/delivery/main/lib/settings-utils";
 import type { DailySnapshot, OldRun, Run, VehicleId, VehicleProfile } from "@/features/delivery/main/types";
@@ -835,6 +835,7 @@ export const HistoryView = ({
                                                                             <div className={`text-right ${Number(order.shortfall || 0) > 0 ? ' text-destructive' : 'text-muted-foreground'}`}>
                                                                                 {Number(order.shortfall || 0) > 0 ? `少 $${Number(order.shortfall).toFixed(2)}` : '已達標'}
                                                                             </div>
+                                                                        <div className="mt-0.5 text-[10px] text-muted-foreground">接單 {order.acceptedAt ? formatReconTimestamp(order.acceptedAt).slice(11) : "--"} 完成 {order.completedAt ? formatReconTimestamp(order.completedAt).slice(11) : "--"}</div>
                                                                         </div>
                                                                     </div>
                                                                 ))}

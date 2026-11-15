@@ -167,6 +167,18 @@ export const formatRunTimeLabel = (date: Date = new Date()): string =>
   date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** 戰績 CSV 的欄位順序（16 欄，與原始匯出相同）。 */
+/**
+ * 對帳用的時間戳：`YYYY-MM-DD HH:mm:ss`（本地時間）。
+ * 逐單的接單 / 完成時間都用這個格式輸出，方便直接跟平台明細比對。
+ */
+export const formatReconTimestamp = (epochMs: number | undefined): string => {
+  const ms = Number(epochMs);
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  const date = new Date(ms);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+};
+
 export const HISTORY_CSV_HEADER = [
   '趟次ID',
   '趟次時間',
@@ -178,6 +190,8 @@ export const HISTORY_CSV_HEADER = [
   '法定下限',
   '平台報價',
   '下限差額',
+  '接單時間',
+  '完成時間',
   '趟次總單數',
   '趟次總收入',
   '趟次總時間(秒)',
@@ -254,6 +268,8 @@ export const buildHistoryCsv = (
             fixed2(item.legalMinimum ?? 0),
             fixed2(item.payout ?? item.fee),
             fixed2(item.shortfall ?? 0),
+            toCsvCell(formatReconTimestamp(item.acceptedAt)),
+            toCsvCell(formatReconTimestamp(item.completedAt)),
             Number(run.orderCount || 0),
             fixed2(run.fee),
             fixed2(run.duration),
