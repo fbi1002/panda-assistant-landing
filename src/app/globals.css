@@ -4,33 +4,36 @@
 
 @layer base {
   :root {
-    --background: 220 13% 11%;
-    --foreground: 0 0% 98%;
-    --card: 220 13% 14%;
-    --card-foreground: 0 0% 98%;
-    --popover: 220 13% 14%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 220 13% 11%;
-    --secondary: 220 10% 20%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 220 10% 20%;
-    --muted-foreground: 220 6% 68%;
-    --accent: 220 10% 24%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 72% 51%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 220 10% 24%;
-    --input: 220 10% 24%;
-    --ring: 220 8% 60%;
+    color-scheme: dark;
+    --background: 288 11.63% 8.43%;
+    --foreground: 334.29 100% 98.63%;
+    --card: 306.67 14.29% 12.35%;
+    --card-foreground: var(--foreground);
+    --popover: 309.23 18.31% 13.92%;
+    --popover-foreground: var(--foreground);
+    --primary: 337.84 100% 78.24%;
+    --primary-foreground: 324.83 61.70% 9.22%;
+    --action: 334.50 86.96% 45.10%;
+    --action-foreground: 0 0% 100%;
+    --action-hover: 334.83 89.69% 38.04%;
+    --secondary: 312.86 15.56% 17.65%;
+    --secondary-foreground: var(--foreground);
+    --muted: 305.45 12.64% 17.06%;
+    --muted-foreground: 322.86 20.79% 80.20%;
+    --accent: 310.91 17.74% 24.31%;
+    --accent-foreground: var(--foreground);
+    --destructive: 0 100% 80.98%;
+    --destructive-foreground: 349.57 63.89% 14.12%;
+    --border: 315 14.12% 33.33%;
+    --input: 326.84 16.38% 54.51%;
+    --ring: 336.33 100% 78.63%;
     --radius: 0.75rem;
 
     --font-body: 'Roboto', 'Noto Sans TC', system-ui, -apple-system, 'Segoe UI', sans-serif;
     --font-headline: 'Inter', 'Noto Sans TC', system-ui, -apple-system, 'Segoe UI', sans-serif;
 
-    /* Brand accent used by KPI numbers and primary actions. */
-    --brand: 340 82% 60%;
-    --brand-foreground: 0 0% 100%;
+    --brand: var(--primary);
+    --brand-foreground: var(--primary-foreground);
   }
 
   * {

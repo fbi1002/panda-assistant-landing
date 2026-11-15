@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.DeliveryAssistant" parent="Theme.AppCompat.NoActionBar">
-        <item name="android:statusBarColor">#191c21</item>
-        <item name="android:navigationBarColor">#191c21</item>
-        <item name="android:windowBackground">#191c21</item>
+        <item name="android:statusBarColor">@color/app_surface</item>
+        <item name="android:navigationBarColor">@color/app_surface</item>
+        <item name="android:windowBackground">@color/app_surface</item>
+        <item name="colorAccent">@color/hud_highlight</item>
+        <item name="android:colorAccent">@color/hud_highlight</item>
     </style>
 </resources>

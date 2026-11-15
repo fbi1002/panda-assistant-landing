@@ -11,9 +11,9 @@ import {
   resolveRuleVersionFromStorage,
   roundServiceMinutes,
   roundUpRewardToTenth,
-  type RateRules,
+  minimumBasicRewardForOrder,
 } from '@/features/delivery/main/lib/rate-rules';
-import { evaluateOffer, describeOfferLevelFromEvaluation } from '@/features/delivery/main/lib/offer-evaluation';
+import { evaluateOffer } from '@/features/delivery/main/lib/offer-evaluation';
 
 const close = (actual: number, expected: number, epsilon = 1e-9) =>
   assert.ok(Math.abs(actual - expected) < epsilon, `expected ${expected}, got ${actual}`);
@@ -82,94 +82,47 @@ test('rate-rules：resolveRuleVersionFromStorage 容錯（含 storage 例外）'
   );
 });
 
-test('第4條：每單 45 元下限生效（單筆）', () => {
-  const result = evaluateOffer({ ...baseInput, totalFee: 30 }, RATE_RULES_ACT_20260721);
-  assert.equal(result.legalMinApplied, true);
-  close(result.basicReward, 45);
-  close(result.totalReward, 45);
-  assert.equal(result.rulesVersion, 'act-20260721');
-  // 評級與分鐘收益一律用「保底後」金額：45 / 10 分 = 4.5
-  close(result.minuteYield, 4.5);
-  close(result.rawMinuteYield, 3); // 未保底僅供診斷
-  assert.equal(result.rawLevel, 'consider');
-  assert.equal(result.level, 'consider');
+test('法定下限與平台報價的差額獨立計算', () => {
+  const result = evaluateOffer({ ...baseInput, totalFee: 60, minutes: 30, bonusFee: 0 });
+  close(result.legalMinimumReward ?? 0, 122.5);
+  close(result.legalShortfall, 62.5);
+  close(result.totalReward, 60);
+  close(result.netProfit, 60);
+  close(result.minuteYield, 2);
+  assert.equal(result.level, 'reject');
 });
 
-test('第4條：整批下限 = 每單下限 × 單數', () => {
-  const result = evaluateOffer(
-    { ...baseInput, totalFee: 100, orderCount: 3, minutes: 30 },
-    RATE_RULES_ACT_20260721
-  );
-  assert.equal(result.legalMinApplied, true);
-  close(result.basicReward, 45);
-  close(result.totalReward, 135);
-  close(result.minuteYield, 4.5); // 135 / 30
-  close(result.rawMinuteYield, 100 / 30);
+test('疊單各自計算且缺資料時只顯示固定保障額', () => {
+  const input = { ...baseInput, totalFee: 150, orderCount: 2, minutes: 30 };
+  const incomplete = evaluateOffer(input);
+  assert.equal(incomplete.legalCheck, 'fixed-only');
+  assert.equal(incomplete.legalMinimumReward, 90);
+  const byOrder = evaluateOffer({ ...input, orderServiceSeconds: [600, 1800] });
+  assert.equal(byOrder.legalCheck, 'estimated');
+  assert.equal(byOrder.legalMinimumReward, 167.5);
+  assert.equal(byOrder.legalShortfall, 17.5);
 });
 
-test('#5 定案：法定保底要反映在評級上（原本 reject → 保底後可接受）', () => {
-  // 30 元 / 12 分 / 2 單：未保底 2.5 元/分（reject），保底後 45×2=90 → 7.5 元/分（good）
-  const result = evaluateOffer(
-    { ...baseInput, totalFee: 30, minutes: 12, orderCount: 2 },
-    RATE_RULES_ACT_20260721
-  );
-  assert.equal(result.legalMinApplied, true);
-  close(result.totalReward, 90);
-  close(result.rawMinuteYield, 2.5);
-  assert.equal(result.rawLevel, 'reject');
-  close(result.minuteYield, 7.5);
-  assert.equal(result.level, 'good');
-
-  // 同一筆單在 legacy 規則下仍是 reject（沒有保底）
-  const legacy = evaluateOffer(
-    { ...baseInput, totalFee: 30, minutes: 12, orderCount: 2 },
-    RATE_RULES_LEGACY
-  );
-  assert.equal(legacy.legalMinApplied, false);
-  assert.equal(legacy.level, 'reject');
-  assert.equal(legacy.rawLevel, 'reject');
-  close(legacy.totalReward, 30);
-
-  // netProfit 也走保底後報酬（與 level 一致）：legacy（未保底）的淨利必須更低
-  assert.ok(
-    result.netProfit > legacy.netProfit,
-    `act 淨利 ${result.netProfit} 應大於未保底的 ${legacy.netProfit}`
-  );
-  close(result.netProfit, Math.round((result.totalReward - result.tripCost) * 100) / 100, 1e-9);
-  close(legacy.netProfit, Math.round((legacy.totalReward - legacy.tripCost) * 100) / 100, 1e-9);
+test('四捨五入服務分鐘後，法定金額進位，報價保留分位', () => {
+  const act = RATE_RULES_ACT_20260721;
+  close(minimumBasicRewardForOrder(689, act), 45);
+  close(minimumBasicRewardForOrder(690, act), 49);
+  close(minimumBasicRewardForOrder(13 * 60, act), 53.1);
+  close(roundUpRewardToTenth(45.10000000000001), 45.1);
+  const result = evaluateOffer({ ...baseInput, totalFee: 45.11, minutes: 20 });
+  close(result.totalReward, 45.11);
+  close(result.legalMinimumReward ?? 0, 81.7);
 });
 
-test('describeOfferLevel 在套用保底時要說明法定下限', () => {
-  const cheap = evaluateOffer(
-    { ...baseInput, totalFee: 30, minutes: 12, orderCount: 2 },
-    RATE_RULES_ACT_20260721
-  );
-  const described = describeOfferLevelFromEvaluation(cheap);
-  assert.ok(
-    described.hint.includes('已套用法定下限 45 元/單'),
-    `hint 應標示法定下限，實際：${described.hint}`
-  );
-
-  // 未觸發保底時不應出現該字樣
-  const rich = evaluateOffer({ ...baseInput, totalFee: 300, minutes: 20 }, RATE_RULES_ACT_20260721);
-  assert.equal(describeOfferLevelFromEvaluation(rich).hint.includes('法定下限'), false);
-});
-
-test('第4條：無條件進位至小數第 1 位（含浮點誤差保護）', () => {
-  close(roundUpRewardToTenth(33.333333), 33.4);
-  close(roundUpRewardToTenth(33.1), 33.1);
-  close(roundUpRewardToTenth(45), 45);
-  close(roundUpRewardToTenth(0.01), 0.1);
-
-  // 關掉法定下限、只留進位規則，驗證進位確實套在每單基本報酬上
-  const roundOnlyRules: RateRules = { ...RATE_RULES_ACT_20260721, legalMinBasicRewardPerOrder: 0 };
-  const result = evaluateOffer(
-    { ...baseInput, totalFee: 100, orderCount: 3, minutes: 30 },
-    roundOnlyRules
-  );
-  assert.equal(result.legalMinApplied, false);
-  close(result.basicReward, 33.4);
-  close(result.totalReward, 100.2);
+test('空白算單沒有虛構報酬，費率過期及舊制有可辨識狀態', () => {
+  const empty = evaluateOffer({ ...baseInput, totalFee: 0, minutes: 0 });
+  assert.equal(empty.totalReward, 0);
+  assert.equal(empty.netProfit, 0);
+  assert.equal(empty.legalShortfall, 0);
+  const unsupported = evaluateOffer({ ...baseInput, totalFee: 60, serviceDate: '2027-01-01' });
+  assert.equal(unsupported.legalCheck, 'out-of-range');
+  assert.equal(unsupported.legalMinimumReward, null);
+  assert.equal(evaluateOffer({ ...baseInput, totalFee: 60 }, RATE_RULES_LEGACY).legalCheck, 'disabled');
 });
 
 test('第2條：小費從報酬中排除，但原樣透傳（僅供實拿顯示）', () => {
@@ -222,9 +175,10 @@ test('第7條：基本報酬與獎金分開揭示', () => {
     { ...baseInput, totalFee: 200, bonusFee: 30, minutes: 20 },
     RATE_RULES_ACT_20260721
   );
-  assert.equal(result.legalMinApplied, false);
+  assert.equal(result.legalShortfall, 0);
   close(result.bonusAmount, 30);
-  close(result.basicReward, 170); // (200-30)/1，ceil 至 0.1 後仍為 170
+  close(result.basicReward, 170);
+  assert.equal(result.bonusKnown, true);
   close(result.totalReward, 200);
 
   // 舊版不拆獎金：bonus 併入基本報酬
@@ -236,28 +190,7 @@ test('第7條：基本報酬與獎金分開揭示', () => {
   close(legacy.totalReward, 200);
 });
 
-test('legacy 與 act 的結果差異（同一輸入）', () => {
-  const input = { ...baseInput, totalFee: 120, minutes: 30, orderCount: 2 };
-  const legacy = evaluateOffer(input, RATE_RULES_LEGACY);
-  const act = evaluateOffer(input, RATE_RULES_ACT_20260721);
-
-  close(legacy.totalReward, 120);
-  close(act.totalReward, 120); // 每單 60 已高於 45，下限不觸發
-  assert.equal(legacy.legalMinApplied, false);
-  assert.equal(act.legalMinApplied, false);
-  assert.equal(legacy.rulesVersion, 'legacy');
-  assert.equal(act.rulesVersion, 'act-20260721');
-
-  // 低價單才看得出差異
-  const cheap = { ...baseInput, totalFee: 60, minutes: 20, orderCount: 2 };
-  const cheapLegacy = evaluateOffer(cheap, RATE_RULES_LEGACY);
-  const cheapAct = evaluateOffer(cheap, RATE_RULES_ACT_20260721);
-  close(cheapLegacy.totalReward, 60);
-  close(cheapAct.totalReward, 90); // 45 × 2
-  assert.ok(cheapAct.totalReward > cheapLegacy.totalReward);
-});
-
-test('舊欄位全部保留（元件相容性）', () => {
+test('保留使用中的評估欄位', () => {
   const result = evaluateOffer({ ...baseInput, totalFee: 105, minutes: 20 }, RATE_RULES_ACT_20260721);
   for (const key of [
     'orderType',
@@ -279,7 +212,9 @@ test('舊欄位全部保留（元件相容性）', () => {
     'basicReward',
     'bonusAmount',
     'totalReward',
-    'legalMinApplied',
+    'legalMinimumReward',
+    'legalShortfall',
+    'basicRewardTotal',
     'rulesVersion',
     'tipAmount',
     'rewardExcludingTip',

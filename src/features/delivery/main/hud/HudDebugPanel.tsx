@@ -69,7 +69,7 @@ export const HudDebugPanel = ({
               className="h-6 px-2 text-[10px] text-amber-200 hover:bg-amber-500/20"
               onClick={onForceRefresh}
             >
-              重送
+              切回完整版
             </Button>
             <Button size="icon" variant="ghost" className="h-6 w-6 text-amber-200 hover:bg-amber-500/20" onClick={onClose}>
               <X className="h-3 w-3" />

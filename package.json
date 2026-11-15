@@ -11,7 +11,7 @@
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
     "test:hud": "tsx --test src/lib/*.test.ts",
     "check:encoding": "node scripts/check-encoding.mjs",
-    "check:version": "node scripts/automation.mjs verify-version",
+    "check:version": "node scripts/verify-version.mjs",
     "sync:sw-version": "node scripts/sync-sw-version.mjs"
   },
   "dependencies": {

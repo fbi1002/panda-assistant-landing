@@ -4,4 +4,4 @@ export const APP_DISPLAY_NAME = '接單輔助程式';
 
 export const ANDROID_VERSION_CODE = 1202111;
 
-export const appTitle = `接單輔助程式 ${APP_VERSION}`;
+export const appTitle = `${APP_DISPLAY_NAME} ${APP_VERSION}`;

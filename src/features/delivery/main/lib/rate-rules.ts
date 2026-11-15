@@ -48,7 +48,10 @@ export interface RateRules {
   /* ── 專法欄位（legacy 全關） ── */
   /** 第4條：每筆訂單基本報酬最低金額（元）。 */
   legalMinBasicRewardPerOrder: number;
-  /** true → 整批下限 = 每單下限 × 單數。 */
+  /** 最低工資時薪（元），採用對應期間的官方資料。 */
+  legalHourlyMinimumWage: number;
+  legalRatesThrough?: string;
+  /** 是否啟用逐筆訂單基本報酬檢查。 */
   legalMinRewardAppliesPerOrder: boolean;
   /** 第4條：無條件進位到小數第 1 位。 */
   rewardRoundUpToTenth: boolean;
@@ -60,6 +63,17 @@ export interface RateRules {
   splitBasicAndBonus: boolean;
   /** 第14條：職災保險費得向平台申請支付。 */
   accidentInsuranceRefundable: boolean;
+  /**
+   * 平台每分鐘費率（元／分）。以 foodpanda 2026-10-26～11-08 報酬明細反推：
+   * 12 分→49.01、20 分→81.67、29 分→118.42、48 分→196.01，斜率約 4.0833 元/分
+   * （＝最低時薪 196 × 1.25 ÷ 60）。用於「法定每筆下限」與「實際超時補償」試算。
+   * legacy 為 0（不做時間項）。
+   */
+  legalPerMinuteRate: number;
+  /**
+   * 每期跨行手續費（元）。平台是「每期扣一次」而不是每單扣，所以不進單筆評級。
+   */
+  bankFeePerPeriod: number;
 }
 
 /** 舊版（專法施行前）規則：與原本程式行為完全一致。 */
@@ -78,12 +92,15 @@ export const RATE_RULES_LEGACY: RateRules = {
   minEstimatedKm: 1.5,
   placeholder: false,
   legalMinBasicRewardPerOrder: 0,
+  legalHourlyMinimumWage: 0,
   legalMinRewardAppliesPerOrder: false,
   rewardRoundUpToTenth: false,
   excludeTipsFromReward: false,
   serviceMinuteRoundingSeconds: 0,
   splitBasicAndBonus: false,
   accidentInsuranceRefundable: false,
+  legalPerMinuteRate: 0,
+  bankFeePerPeriod: 0,
 };
 
 /**
@@ -112,12 +129,16 @@ export const RATE_RULES_ACT_20260721: RateRules = {
   minEstimatedKm: 1.5,
   placeholder: true,
   legalMinBasicRewardPerOrder: 45,
+  legalHourlyMinimumWage: 196,
+  legalRatesThrough: '2026-12-31',
   legalMinRewardAppliesPerOrder: true,
   rewardRoundUpToTenth: true,
   excludeTipsFromReward: true,
   serviceMinuteRoundingSeconds: 30,
   splitBasicAndBonus: true,
   accidentInsuranceRefundable: true,
+  legalPerMinuteRate: 4.0833,
+  bankFeePerPeriod: 10,
 };
 
 /** 目前預設使用的規則（專法已於 2026-07-21 施行）。 */
@@ -198,6 +219,41 @@ export const roundServiceMinutes = (
   const wholeMinutes = Math.floor(totalSeconds / 60);
   const remainderSeconds = totalSeconds - wholeMinutes * 60;
   return remainderSeconds >= threshold ? wholeMinutes + 1 : wholeMinutes;
+};
+
+/** 依本法第 5 條和細則第 3、4 條，計算單筆最低基本報酬。 */
+export const minimumBasicRewardForOrder = (serviceSeconds: number, rules: RateRules): number => {
+  const minutes = roundServiceMinutes(serviceSeconds, rules);
+  // 優先使用「每分鐘費率」（由平台明細反推）；沒有時才退回時薪換算。
+  const cents = rules.legalPerMinuteRate > 0
+    ? Math.floor(rules.legalPerMinuteRate * 100 * minutes)
+    : Math.floor(rules.legalHourlyMinimumWage * 125 * minutes / 60);
+  const timeMinimum = rules.rewardRoundUpToTenth ? Math.ceil(cents / 10) / 10 : cents / 100;
+  return Math.max(rules.legalMinBasicRewardPerOrder, timeMinimum);
+};
+
+/**
+ * 平台單筆結算：**最終發放 = max(預估報酬, 實際報酬)**。
+ *
+ * 依 foodpanda 2026-10-26～11-08 報酬明細驗證：
+ * - 實際比預估久 → 平台補差額（明細「金額調整」欄為正值）
+ * - 實際比預估短 → 不扣，仍付預估報酬
+ * 舊版 App 只用預估報酬，因此「跑得比預估久」的情況會低估收入。
+ */
+export const calcOrderPayout = (
+  estimatedReward: number,
+  actualSeconds: number,
+  rules: RateRules
+): { estimatedReward: number; actualReward: number; payout: number; adjustment: number } => {
+  const estimated = Math.max(0, Number.isFinite(estimatedReward) ? estimatedReward : 0);
+  const actual = minimumBasicRewardForOrder(Math.max(0, actualSeconds), rules);
+  const payout = Math.max(estimated, actual);
+  return {
+    estimatedReward: roundMoney(estimated),
+    actualReward: actual,
+    payout: roundMoney(payout),
+    adjustment: roundMoney(Math.max(0, payout - estimated)),
+  };
 };
 
 /** 第14條：職災保險費是否得向平台申請支付（legacy 為 false）。 */

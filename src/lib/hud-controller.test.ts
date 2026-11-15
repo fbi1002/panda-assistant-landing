@@ -85,6 +85,13 @@ test('deduper drops retries inside the window and accepts after it', () => {
   assert.equal(deduper.acceptedCount(), 0);
 });
 
+test('deduper keeps native IDs independent from the legacy time window', () => {
+  const deduper = createHudActionDeduper();
+  assert.equal(deduper.accept('next_leg', 1000, 'first'), true);
+  assert.equal(deduper.accept('next_leg', 1300, 'second'), true);
+  assert.equal(deduper.accept('next_leg', 5000, 'first'), false);
+});
+
 test('resolveEffectiveHudMode keeps manual simple and honours auto-simplify', () => {
   assert.equal(resolveEffectiveHudMode({ mode: 'simple', autoSimplified: false }), 'simple');
   assert.equal(resolveEffectiveHudMode({ mode: 'full', autoSimplified: true }), 'simple');

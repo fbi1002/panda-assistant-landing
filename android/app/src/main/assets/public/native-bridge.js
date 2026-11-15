@@ -34,7 +34,7 @@
     pending.delete(id);
     var data = safeParse(payload);
     if (ok) {
-      entry.resolve(data === undefined ? {} : data);
+      entry.resolve(data === null ? undefined : data === undefined ? {} : data);
     } else {
       var reason = data && data.reason ? String(data.reason) : 'native_error';
       entry.reject(new Error(reason));

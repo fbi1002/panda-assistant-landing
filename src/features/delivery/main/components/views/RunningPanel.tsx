@@ -90,9 +90,9 @@ export const RunningPanel = ({
 }: RunningPanelProps) => {
     const evalToneClass =
         globalEvalLevel === 'good'
-            ? 'text-emerald-600'
+            ? 'text-emerald-300'
             : globalEvalLevel === 'consider'
-              ? 'text-amber-600'
+              ? 'text-amber-300'
               : globalEvalLevel === 'reject'
                 ? 'text-destructive'
                 : 'text-primary';
@@ -163,7 +163,7 @@ export const RunningPanel = ({
                         <div className="flex items-start justify-between gap-4">
                             <div>
                                 <Label className="text-xs font-semibold text-muted-foreground">淨利效率 / 距離</Label>
-                                <p className="mt-1 text-[11px] text-muted-foreground">GPS 距離 {gpsDistanceKm.toFixed(2)} km</p>
+                                <p className="mt-1 text-[11px] text-muted-foreground">已記錄距離 {gpsDistanceKm.toFixed(2)} km</p>
                                 {globalNetPerKm === null && (
                                     <p className="mt-1 text-[11px] text-muted-foreground">
                                         至少滿 {NET_PER_KM_MIN_DISTANCE_KM.toFixed(1)} km 且 {Math.ceil(NET_PER_KM_MIN_ELAPSED_SECONDS / 60)} 分鐘後，才會顯示每公里淨利。
@@ -190,7 +190,7 @@ export const RunningPanel = ({
                 </CardContent>
 
                 <CardFooter className="border-t border-primary/10 px-4 py-3 text-[11px] text-foreground/75">
-                    已完成 {completedOrders.length}/{orders.length} 單，累計 {Math.floor(sharedRunElapsedSeconds / 60)} 分，剩餘約 {Math.ceil(projectedRemainingSeconds / 60)} 分，GPS {gpsDistanceKm.toFixed(2)} km / {gpsStatusText}
+                    已完成 {completedOrders.length}/{orders.length} 單，累計 {Math.floor(sharedRunElapsedSeconds / 60)} 分，剩餘約 {Math.ceil(projectedRemainingSeconds / 60)} 分，{gpsDistanceKm.toFixed(2)} km / {gpsStatusText}
                 </CardFooter>
             </Card>
 

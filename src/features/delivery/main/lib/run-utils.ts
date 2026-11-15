@@ -144,12 +144,14 @@ export const createOrder = (input: {
   estTime: number;
   status?: Order['status'];
   startTime?: number;
+  acceptedAt?: number;
 }): Order => ({
   id: createOrderId(),
   fee: Number.isFinite(input.fee) ? Math.max(0, input.fee) : 0,
   estTime: Number.isFinite(input.estTime) ? Math.max(0, input.estTime) : 0,
   status: input.status ?? 'pending',
   startTime: input.startTime ?? 0,
+  acceptedAt: input.acceptedAt,
   actualDuration: 0,
 });
 
@@ -272,9 +274,9 @@ export const buildHistoryCsv = (
   };
 };
 
-/** 戰績 CSV 檔名：熊貓跑單輔助_西元YYYY-MM-DD_HH-mm-ss_戰績匯出.csv */
+/** 戰績 CSV 檔名：接單輔助程式_西元YYYY-MM-DD_HH-mm-ss_戰績匯出.csv */
 export const buildHistoryCsvFileName = (date: Date): string =>
-  `熊貓跑單輔助_西元${formatWesternDateTimeForFile(date)}_戰績匯出.csv`;
+  `接單輔助程式_西元${formatWesternDateTimeForFile(date)}_戰績匯出.csv`;
 
 /** 每日快照 CSV 內容（含 BOM）。 */
 export const buildDailySnapshotCsv = (records: readonly DailySnapshot[]): string => {

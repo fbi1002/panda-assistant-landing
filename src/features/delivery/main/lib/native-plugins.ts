@@ -106,6 +106,8 @@ export interface HudBasePayload {
   updatedAt: number;
   mode: HudMode;
   hudState: HudState;
+  activeOrderId?: string;
+  autoSimplified?: boolean;
   hudScalePercent: number;
   hudSizePercent: number;
   hudLockDeviceAspect: boolean;
@@ -162,6 +164,8 @@ export interface HudDiagnosticsResult {
 export interface HudAction {
   /** 例如 'start_delivery:105.00|2'、'next_leg'、'complete_delivery'。 */
   action: string;
+  id?: string;
+  orderId?: string;
 }
 
 /** HudOverlay plugin 介面。 */
@@ -225,13 +229,13 @@ export const getHudDiagnostics = async (
   }
 };
 
-/** 取出一個 HUD 動作；沒有動作時回空字串。 */
-export const consumeHudAction = async (): Promise<string> => {
+/** 取出帶識別碼與站點的 HUD 動作；佇列為空時回 null。 */
+export const consumeHudAction = async (): Promise<HudAction | null> => {
   try {
     const result = await getHudOverlay().consumeHudAction();
-    return typeof result?.action === 'string' ? result.action : '';
+    return typeof result?.action === 'string' && result.action.trim() ? result : null;
   } catch {
-    return '';
+    return null;
   }
 };
 
@@ -319,7 +323,7 @@ const browserLocationTracker: LocationTrackerPlugin = {
   openAppSettings: () => Promise.resolve(),
 };
 
-/** 定位追蹤橋接（瀏覽器下為 no-op）。 */
+/** Android 的定位追蹤由 WebView 負責；原生 shell 提供權限及設定頁。 */
 export const LocationTracker: LocationTrackerPlugin =
   resolvePlugin<LocationTrackerPlugin>('LocationTracker') ?? browserLocationTracker;
 
@@ -364,6 +368,8 @@ export const addAppStateListener = (
 export interface HudPayloadSeed {
   mode: HudMode;
   hudState: HudState;
+  activeOrderId?: string;
+  autoSimplified?: boolean;
   hudPayloadSeq: number;
   uiAppliedSeq: number;
   hudScalePercent: number;

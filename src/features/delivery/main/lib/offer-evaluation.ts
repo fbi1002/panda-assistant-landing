@@ -10,8 +10,7 @@
  *   第2條 報酬排除小費、第3條 服務期間 30 秒規則、第4條 每單基本報酬下限且無條件進位
  *   至小數第 1 位、第7條 基本報酬與獎金須分開揭示。細節集中在 `rate-rules.ts`。
  * 未提供 rules 時一律使用 ACTIVE_RATE_RULES（專法），要回舊行為請明確傳 RATE_RULES_LEGACY。
- * 注意：`netProfit` 以**法定保底後報酬**計算，與 `level` 的計算基準一致（避免「評級說可接、
- * 淨利卻顯示很低」的矛盾）；未保底的值可看 `rawMinuteYield` / `rawLevel`。
+ * 評級與淨利以報價估算，法定下限獨立列出。
  * 本模組純函式、無 React、無 I/O、不 throw。
  */
 import type { OfferEvalLevel, OrderType, VehicleProfile } from '@/features/delivery/main/types';
@@ -22,7 +21,7 @@ import {
   resolveRateRules,
   roundMoney,
   roundServiceMinutes,
-  roundUpRewardToTenth,
+  minimumBasicRewardForOrder,
   type RateRules,
 } from '@/features/delivery/main/lib/rate-rules';
 
@@ -145,6 +144,10 @@ export interface OfferEvaluationInput {
   bonusFee?: number;
   /** 若已知服務秒數，可用第3條 30 秒規則換算分鐘（優先於 minutes）。 */
   serviceSeconds?: number;
+  /** 每筆訂單自接單至完成的秒數。疊單不能由總工時平均推得。 */
+  orderServiceSeconds?: readonly number[];
+  /** 台灣日期 YYYY-MM-DD，缺省時以所選規則的生效日試算。 */
+  serviceDate?: string;
 }
 
 /** 評估結果（欄位名稱與原始程式碼回傳物件一致，並追加專法欄位）。 */
@@ -160,11 +163,10 @@ export interface OfferEvaluation {
   estimatedKm: number;
   /** 預估成本 = 距離 × 每公里成本。 */
   tripCost: number;
-  /** 淨利 = 預估報酬（已含法定保底）− 預估成本。不含小費（小費只影響「實拿」）。 */
+  /** 預估淨利採報價（扣除小費）減預估成本。 */
   netProfit: number;
   /**
-   * 分鐘收益（元/分）＝ **保底後預估報酬** ÷ 分鐘。
-   * 專法 45 元下限是實際會拿到的錢，因此評級與時薪一律用保底後金額；
+   * 分鐘收益（元/分）使用輸入的預估報酬。
    * 未保底的值請看 `rawMinuteYield`。
    */
   minuteYield: number;
@@ -172,7 +174,7 @@ export interface OfferEvaluation {
   netCpm: number;
   /** 每分鐘收益的別名（部分 UI 使用 minCpm 命名）。 */
   minCpm: number;
-  /** 未計入法定保底的分鐘收益（診斷／比較用，UI 不應顯示）。 */
+  /** 相容欄位，與 minuteYield 相同。 */
   rawMinuteYield: number;
   /** 換算時薪（元/時）。 */
   netHourly: number;
@@ -184,28 +186,23 @@ export interface OfferEvaluation {
   highRiskAddon: boolean;
   /** 是否要跳低價警示（需開啟底線提醒）。 */
   lowFeeWarning: boolean;
-  /** 評級（已計入法定保底；UI 一律用這個）。 */
+  /** 以平台報價和預估工時評級。 */
   level: OfferEvalLevel;
-  /** 未計入法定保底的評級（診斷／比較用，UI 不應顯示）。 */
+  /** 相容欄位，與 level 相同。 */
   rawLevel: OfferEvalLevel;
 
-  /* ── 專法（2026-07-21）欄位 ── */
-  /**
-   * 第4條：**套用法定下限後的「每單」基本報酬**（已無條件進位至小數第 1 位）。
-   * 定義固定為「單一訂單的金額」，不是整批；整批請看 `totalReward`。
-   */
+  /** 平均每筆基本報酬，供舊呼叫端使用。 */
   basicReward: number;
-  /** 第7條：獎金金額（與基本報酬分開揭示）。 */
+  /** 輸入報價中，扣除獎金與小費後的整批基本報酬。 */
+  basicRewardTotal: number;
   bonusAmount: number;
-  /**
-   * 整批預估報酬 =
-   * `basicReward × orderCount + bonusAmount`（規則以「每單」套用下限時，即
-   * `legalMinRewardAppliesPerOrder === true`）。
-   * 若日後改成整批套用下限（false），為避免總額被低估會取 `max(報酬基礎, basicReward)`。
-   */
   totalReward: number;
-  /** 是否套用了法定每單最低報酬。 */
-  legalMinApplied: boolean;
+  /** 法定基本報酬下限。缺逐筆時間時只含固定保障額。 */
+  legalMinimumReward: number | null;
+  legalShortfall: number;
+  legalCheck: 'disabled' | 'out-of-range' | 'fixed-only' | 'estimated';
+  /** 報價中的獎金是否已明確填寫或為零。 */
+  bonusKnown: boolean;
   /** 本次計算使用的規則版本。 */
   rulesVersion: string;
   /** 第2條：本次帶入的小費（原樣透傳，不計入報酬與評級，僅供「實拿」顯示）。 */
@@ -220,13 +217,7 @@ const toNonNegative = (value: unknown): number => {
   return Number.isFinite(numeric) ? Math.max(0, numeric) : 0;
 };
 
-/**
- * 主評估函式。
- * 計算順序：
- * 1. 第2條 排除小費得「報酬基礎」→ 2. 扣固定費 → 3. 用倍率回推 → 4. 減基本成本得隱藏里程費
- * 5. 回推距離 → 6. 距離 × 每公里成本 = 預估成本 → 7. 淨利 → 8. 第3條 分鐘換算
- * 9. 分鐘收益與評級 → 10. 第4條 每單基本報酬下限＋進位 → 11. 第7條 基本報酬／獎金拆分
- */
+/* 報價用於評級與淨利，法定下限和差額另行計算。 */
 export const evaluateOffer = (
   input: OfferEvaluationInput,
   rules: RateRules = ACTIVE_RATE_RULES
@@ -265,35 +256,33 @@ export const evaluateOffer = (
     orderType === 'addon' &&
     (hiddenDistanceFee <= rules.addonHiddenDistanceRiskFee || rewardBase <= rules.addonRiskFee);
 
-  // 第7條：獎金只在規則要求分開揭示時才從基本報酬中拆出。
-  const bonusInput = rules.splitBasicAndBonus
-    ? Math.min(toNonNegative(input.bonusFee), rewardBase)
-    : 0;
-  const basicBasis = Math.max(0, rewardBase - bonusInput);
-  const perOrderBasic = basicBasis / orderCount;
-  let basicReward = perOrderBasic;
-  let legalMinApplied = false;
-  // 第4條：每筆訂單基本報酬不得低於法定最低金額。
-  if (rules.legalMinBasicRewardPerOrder > 0 && basicReward < rules.legalMinBasicRewardPerOrder) {
-    basicReward = rules.legalMinBasicRewardPerOrder;
-    legalMinApplied = true;
-  }
-  // 第4條：無條件進位至小數第 1 位。
-  if (rules.rewardRoundUpToTenth) {
-    basicReward = roundUpRewardToTenth(basicReward);
-  }
-  // 整批基本報酬：
-  // - 法定下限以「每單」套用時（專法，legalMinRewardAppliesPerOrder = true）
-  //   → basicReward × orderCount（即 lead 定案的公式）
-  // - 若規則改成整批套用（false）→ 取 max(報酬基礎, basicReward)，避免總額被低估
-  const basicRewardTotal = rules.legalMinRewardAppliesPerOrder
-    ? basicReward * orderCount
-    : Math.max(basicBasis, basicReward);
-  const totalReward = roundMoney(basicRewardTotal + bonusInput);
+  const bonusKnown = rules.splitBasicAndBonus && typeof input.bonusFee === 'number'
+    && Number.isFinite(input.bonusFee) && input.bonusFee >= 0 && input.bonusFee <= rewardBase;
+  const bonusInput = bonusKnown ? roundMoney(input.bonusFee ?? 0) : 0;
+  const totalReward = roundMoney(rewardBase);
+  const basicBasis = roundMoney(Math.max(0, totalReward - bonusInput));
 
-  // 分鐘收益／評級一律以「保底後報酬」為準（專法下限是實際會拿到的錢）；
-  // rawMinuteYield / rawLevel 保留未保底結果，僅供診斷與比較。
-  const rawMinuteYield = minutes > 0 ? rewardBase / minutes : 0;
+  const serviceDate = input.serviceDate ?? rules.effectiveFrom;
+  const orderSeconds = input.orderServiceSeconds
+    ?? (orderCount === 1 && (input.serviceSeconds ?? input.minutes * 60) > 0
+      ? [input.serviceSeconds ?? input.minutes * 60]
+      : []);
+  const hasOrderTimes = orderSeconds.length === orderCount
+    && orderSeconds.every((seconds) => Number.isFinite(seconds) && seconds >= 0);
+  let legalCheck: OfferEvaluation['legalCheck'] = 'disabled';
+  let legalMinimumReward: number | null = null;
+  if (rules.legalMinRewardAppliesPerOrder) {
+    if (serviceDate < rules.effectiveFrom || (rules.legalRatesThrough && serviceDate > rules.legalRatesThrough)) {
+      legalCheck = 'out-of-range';
+    } else {
+      legalCheck = hasOrderTimes ? 'estimated' : 'fixed-only';
+      legalMinimumReward = hasOrderTimes
+        ? roundMoney(orderSeconds.reduce((sum, seconds) => sum + minimumBasicRewardForOrder(seconds, rules), 0))
+        : roundMoney(rules.legalMinBasicRewardPerOrder * orderCount);
+    }
+  }
+
+  const rawMinuteYield = minutes > 0 ? totalReward / minutes : 0;
   const minuteYield = minutes > 0 ? totalReward / minutes : 0;
   const netHourly = 60 * minuteYield;
   const netHourlyRounded = Math.round(netHourly);
@@ -315,7 +304,7 @@ export const evaluateOffer = (
     hiddenDistanceFee,
     estimatedKm,
     tripCost,
-    netProfit: roundMoney(totalReward - tripCost),
+    netProfit: grossFee > 0 ? roundMoney(totalReward - tripCost) : 0,
     minuteYield,
     netCpm: minuteYield,
     minCpm: minuteYield,
@@ -327,10 +316,16 @@ export const evaluateOffer = (
     lowFeeWarning: Boolean(input.bottomLineAlertEnabled) && highRiskAddon,
     level,
     rawLevel,
-    basicReward: roundMoney(basicReward),
+    basicReward: roundMoney(basicBasis / orderCount),
+    basicRewardTotal: basicBasis,
     bonusAmount: roundMoney(bonusInput),
     totalReward,
-    legalMinApplied,
+    legalMinimumReward,
+    legalShortfall: grossFee > 0 && legalMinimumReward !== null
+      ? roundMoney(Math.max(0, legalMinimumReward - basicBasis))
+      : 0,
+    legalCheck,
+    bonusKnown,
     rulesVersion: rules.version,
     tipAmount,
     rewardExcludingTip: roundMoney(rewardBase),
@@ -348,62 +343,52 @@ export const evaluateOfferForVehicle = (
     rules
   );
 
-/**
- * 評級對應的建議文字（給 UI / HUD 顯示用，非計算）。
- * `legalMinApplied = true` 時會在提示後補上「已套用法定下限 X 元/單」，
- * 讓外送員知道這個評級是用保底後金額算的（第4條）。
- */
+/** 依評級產生畫面提示。 */
 export const describeOfferLevel = (
   level: OfferEvalLevel,
   highRiskAddon = false,
-  rules: RateRules = ACTIVE_RATE_RULES,
-  legalMinApplied = false
+  rules: RateRules = ACTIVE_RATE_RULES
 ): { title: string; hint: string } => {
-  const legalNote =
-    legalMinApplied && rules.legalMinBasicRewardPerOrder > 0
-      ? `（已套用法定下限 ${rules.legalMinBasicRewardPerOrder} 元/單）`
-      : '';
   if (highRiskAddon) {
     return {
       title: '高風險夾單',
-      hint: `隱藏里程費偏低或總額過低，建議跳過${legalNote}`,
+      hint: `隱藏里程費偏低或總額過低，建議跳過`,
     };
   }
   switch (level) {
     case 'good':
       return {
         title: '偏優質',
-        hint: `分鐘收益高於 ${rules.goodMinuteYield} 元/分${legalNote}`,
+        hint: `分鐘收益高於 ${rules.goodMinuteYield} 元/分`,
       };
     case 'consider':
-      return { title: '建議再看情況', hint: `分鐘收益介於中間區間${legalNote}` };
+      return { title: '建議再看情況', hint: `分鐘收益介於中間區間` };
     case 'reject':
       return {
         title: '偏不建議',
-        hint: `分鐘收益低於 ${rules.badMinuteYield} 元/分${legalNote}`,
+        hint: `分鐘收益低於 ${rules.badMinuteYield} 元/分`,
       };
     default:
       return { title: '等待評估', hint: '請輸入總運費與預估時間' };
   }
 };
 
-/** 直接吃 `evaluateOffer` 的結果產生建議文字（自動判斷是否套用法定下限）。 */
+/** 依這次評估採用的規則產生建議文字。 */
 export const describeOfferLevelFromEvaluation = (
   evaluation: OfferEvaluation
 ): { title: string; hint: string } =>
   describeOfferLevel(
     evaluation.level,
     evaluation.highRiskAddon,
-    resolveRateRules(evaluation.rulesVersion),
-    evaluation.legalMinApplied
+    resolveRateRules(evaluation.rulesVersion)
   );
 
 /**
  * 第7條揭示用的文字：把基本報酬與獎金分開列出，避免只顯示合計。
  */
 export const formatRewardBreakdown = (evaluation: OfferEvaluation): string => {
-  const bonus = evaluation.bonusAmount > 0 ? ` + 獎金 $${evaluation.bonusAmount.toFixed(2)}` : '';
-  return `基本報酬 $${evaluation.basicReward.toFixed(2)}${bonus} = 預估 $${evaluation.totalReward.toFixed(2)}`;
+  if (!evaluation.bonusKnown) return '獎金未填，請依平台明細確認基本報酬。';
+  return `基本報酬 $${evaluation.basicRewardTotal.toFixed(2)} · 獎金 $${evaluation.bonusAmount.toFixed(2)}`;
 };
 
 /**

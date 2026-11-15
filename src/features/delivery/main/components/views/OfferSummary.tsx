@@ -1,106 +1,119 @@
 'use client';
 
-import React from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
-import type { OfferEvalLevel } from '@/features/delivery/main/types';
+import { normalizeDigitChars } from '@/features/delivery/main/lib/run-utils';
+import { formatRewardBreakdown, type OfferEvaluation } from '@/features/delivery/main/lib/offer-evaluation';
 
-export interface OfferSummaryProps {
-  /** 專法第 7 條：基本報酬與獎金必須分開揭示，不可只顯示合計。 */
-  breakdownText: string;
-  legalMinApplied: boolean;
-  level: OfferEvalLevel;
-  minuteYield: number;
-  totalReward: number;
-  rewardExcludingTip: number;
+interface OfferSummaryProps {
+  evaluation: OfferEvaluation;
+  hasQuote: boolean;
+  placeholderRates: boolean;
+  batchCount: number;
   tipInput: string;
   onTipChange: (value: string) => void;
-  normalizeMoneyInput: (value: string) => string;
-  /** 專法第 9 條：平台須提供訂單預估完成時間，算單端也要能輸入。 */
+  bonusInput: string;
+  onBonusChange: (value: string) => void;
+  orderTimeInputs: string[];
+  onOrderTimeChange: (index: number, value: string) => void;
   estTimeInput: string;
   onEstTimeChange: (value: string) => void;
 }
 
-const LEVEL_LABEL: Record<OfferEvalLevel, { text: string; className: string }> = {
-  good: { text: '可接', className: 'bg-emerald-500/15 text-emerald-600' },
-  consider: { text: '再想想', className: 'bg-amber-500/15 text-amber-600' },
-  reject: { text: '不建議', className: 'bg-rose-500/15 text-rose-600' },
-  neutral: { text: '待輸入', className: 'bg-muted text-muted-foreground' },
-};
+const normalizeDecimalInput = (value: string) =>
+  normalizeDigitChars(value).replace(/[^\d.]/g, '').match(/^\d{0,6}(?:\.\d{0,2})?/)?.[0] ?? '';
 
-export const OfferSummary = ({
-  breakdownText,
-  legalMinApplied,
-  level,
-  minuteYield,
-  totalReward,
-  rewardExcludingTip,
-  tipInput,
-  onTipChange,
-  normalizeMoneyInput,
-  estTimeInput,
-  onEstTimeChange,
-}: OfferSummaryProps) => {
-  const badge = LEVEL_LABEL[level] ?? LEVEL_LABEL.neutral;
+const money = (value: number) => `$${value.toFixed(2)}`;
+
+export function OfferSummary({
+  evaluation, hasQuote, placeholderRates, batchCount, tipInput, onTipChange,
+  bonusInput, onBonusChange, orderTimeInputs, onOrderTimeChange,
+  estTimeInput, onEstTimeChange,
+}: OfferSummaryProps) {
+  const { legalCheck, legalMinimumReward, legalShortfall, minuteYield, totalReward } = evaluation;
+  const legalMode = legalCheck !== 'disabled';
 
   return (
-    <Card className="mt-3 border-primary/15 bg-card/90">
-      <CardContent className="space-y-3 p-3">
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-black">報酬明細</p>
-          <Badge className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${badge.className}`}>{badge.text}</Badge>
+    <Card className="mt-3 border-border bg-card">
+      <CardContent className="space-y-4 p-4">
+        <div className="space-y-1">
+          <h2 className="text-sm font-bold">報價與基本報酬</h2>
+          {placeholderRates && <p className="text-xs text-muted-foreground">里程與成本以過渡費率估算。</p>}
         </div>
-
-        <p className="text-xs font-semibold text-muted-foreground">{breakdownText}</p>
-
-        <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="rounded-xl border border-border/70 bg-background px-2 py-1.5">
-            <p className="text-[10px] text-muted-foreground">報酬（不含小費）</p>
-            <p className="text-sm font-black">${rewardExcludingTip.toFixed(0)}</p>
-          </div>
-          <div className="rounded-xl border border-border/70 bg-background px-2 py-1.5">
-            <p className="text-[10px] text-muted-foreground">每分鐘</p>
-            <p className="text-sm font-black">${minuteYield.toFixed(2)}</p>
-          </div>
-          <div className="rounded-xl border border-primary/20 bg-primary/5 px-2 py-1.5">
-            <p className="text-[10px] text-primary/70">合計</p>
-            <p className="text-sm font-black text-primary">${totalReward.toFixed(0)}</p>
-          </div>
-        </div>
-
-        {legalMinApplied && (
-          <p className="rounded-xl border border-sky-300/60 bg-sky-100/70 px-3 py-2 text-[11px] font-semibold text-sky-900">
-            已套用法定基本報酬下限（45 元／單，依專法第 4 條進位規則計算）
-          </p>
-        )}
 
         <div className="grid grid-cols-2 gap-2">
-          <div className="space-y-1">
-            <Label className="text-[11px] font-semibold text-muted-foreground">預估時間（分）</Label>
-            <Input
-              type="tel"
-              inputMode="numeric"
-              value={estTimeInput}
-              onChange={(event) => onEstTimeChange(event.target.value.replace(/[^0-9]/g, ''))}
-              placeholder="例：20"
-              className="h-9 rounded-lg text-sm"
-            />
+          <div className="space-y-1.5">
+            <Label htmlFor="offer-minutes" className="text-xs text-muted-foreground">全趟預估時間（分）</Label>
+            <Input id="offer-minutes" inputMode="decimal" value={estTimeInput}
+              onChange={(event) => onEstTimeChange(normalizeDecimalInput(event.target.value))} />
           </div>
-          <div className="space-y-1">
-            <Label className="text-[11px] font-semibold text-muted-foreground">小費（不計入報酬與評級）</Label>
-            <Input
-              type="tel"
-              inputMode="numeric"
-              value={tipInput}
-              onChange={(event) => onTipChange(normalizeMoneyInput(event.target.value))}
-              placeholder="選填"
-              className="h-9 rounded-lg text-sm"
-            />
-          </div>
+          {legalMode && (
+            <>
+              <div className="space-y-1.5">
+                <Label htmlFor="offer-tip" className="text-xs text-muted-foreground">報價內含的小費</Label>
+                <Input id="offer-tip" inputMode="decimal" value={tipInput}
+                  onChange={(event) => onTipChange(normalizeDecimalInput(event.target.value))} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="offer-bonus" className="text-xs text-muted-foreground">報價內含的獎金</Label>
+                <Input id="offer-bonus" inputMode="decimal" value={bonusInput} placeholder="無獎金請填 0"
+                  onChange={(event) => onBonusChange(normalizeDecimalInput(event.target.value))} />
+              </div>
+            </>
+          )}
         </div>
+
+        {legalMode && batchCount > 1 && (
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-medium text-muted-foreground">各單預估服務時間（接單至送達，分）</legend>
+            <div className="grid grid-cols-3 gap-2">
+              {Array.from({ length: batchCount }, (_, index) => (
+                <div key={index} className="space-y-1">
+                  <Label htmlFor={`offer-order-${index}`} className="text-xs">第 {index + 1} 單</Label>
+                  <Input id={`offer-order-${index}`} inputMode="decimal" value={orderTimeInputs[index] ?? ''}
+                    onChange={(event) => onOrderTimeChange(index, normalizeDecimalInput(event.target.value))} />
+                </div>
+              ))}
+            </div>
+          </fieldset>
+        )}
+
+        {hasQuote && (
+          <div className="space-y-2 border-t border-border pt-3 text-sm">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <p className="text-muted-foreground">{legalMode ? '報價扣除小費' : '報價'}</p>
+              <p className="font-bold tabular-nums text-primary">{money(totalReward)}</p>
+            </div>
+            {legalMode && <p className="text-xs text-muted-foreground">{formatRewardBreakdown(evaluation)}</p>}
+            {minuteYield > 0 && <p className="text-xs text-muted-foreground">預估每分鐘 {money(minuteYield)}</p>}
+          </div>
+        )}
+
+        {legalCheck === 'disabled' && (
+          <p className="rounded-lg border border-[#775c3c] bg-[#3c3021] px-3 py-2 text-xs text-[#ffe0a5]">
+            目前使用歷史規則，法定基本報酬檢查已停用。
+          </p>
+        )}
+        {legalCheck === 'out-of-range' && (
+          <p className="rounded-lg border border-[#775c3c] bg-[#3c3021] px-3 py-2 text-xs text-[#ffe0a5]">
+            目前日期超出已核對的法定費率涵蓋期間。
+          </p>
+        )}
+        {hasQuote && legalMinimumReward !== null && (
+          <div aria-live="polite" className={`space-y-1 rounded-xl border px-3 py-2.5 text-xs ${legalShortfall > 0
+            ? 'border-[#775c3c] bg-[#3c3021] text-[#ffe0a5]'
+            : 'border-border bg-background text-muted-foreground'}`}>
+            <p className="flex flex-wrap justify-between gap-2 font-bold">
+              <span>{legalCheck === 'fixed-only' ? '固定保障金額' : '法定基本報酬下限（試算）'}</span>
+              <span className="tabular-nums">{money(legalMinimumReward)}</span>
+            </p>
+            {legalShortfall > 0 && <p>{evaluation.bonusKnown ? '與下限差額' : '至少低於下限'} {money(legalShortfall)}</p>}
+            {legalCheck === 'fixed-only' && <p>填寫{batchCount > 1 ? '各單服務時間' : '預估時間'}後可試算時間下限。</p>}
+            {batchCount > 1 && <p>整批金額僅供對照，請核對平台逐單明細。</p>}
+          </div>
+        )}
       </CardContent>
     </Card>
   );
-};
+}

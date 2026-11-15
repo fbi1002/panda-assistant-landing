@@ -35,6 +35,9 @@ export interface SettingsViewProps {
   settings: SettingsViewSettings;
   hudAutoSimplifyOptions: readonly number[];
   onUpdateSettings: (patch: Partial<SettingsViewSettings>) => void;
+  onHudEnabledChange: (enabled: boolean) => void;
+  hudPermissionMissing: boolean;
+  hudError: boolean;
   onResetShift: () => void;
   /** Reserved: the export entry was removed from Settings on purpose (export stays on the 戰績 page). */
   onExportDailySnapshots?: () => void;
@@ -62,6 +65,9 @@ export const SettingsView = ({
   settings,
   hudAutoSimplifyOptions,
   onUpdateSettings,
+  onHudEnabledChange,
+  hudPermissionMissing,
+  hudError,
   onResetShift,
   hudPreview,
   rulesVersion,
@@ -107,9 +113,28 @@ export const SettingsView = ({
               ))}
             </div>
             <p className="text-[11px] text-muted-foreground">
-              每公里變動成本約 ${vehicleVariableCostPerKm.toFixed(2)}（{POWER_MODE_LABEL[activeVehicle?.powerMode ?? 'gas']}）
+              每公里變動成本估算 ${vehicleVariableCostPerKm.toFixed(2)}（{POWER_MODE_LABEL[activeVehicle?.powerMode ?? 'gas']}）
             </p>
           </div>
+
+          {activeVehicle && activeVehicle.powerMode !== 'gas' && (
+            <div className="space-y-1.5">
+              <Label htmlFor="vehicle-monthly-fee" className="text-xs font-semibold text-muted-foreground">每月固定費（元）</Label>
+              <Input
+                id="vehicle-monthly-fee"
+                type="text"
+                inputMode="numeric"
+                value={String(activeVehicle.monthlyFixedCost)}
+                onChange={(event) => {
+                  const value = Number(event.target.value.replace(/\D/g, ''));
+                  if (Number.isSafeInteger(value)) onUpdateVehicle(activeVehicle.id, { monthlyFixedCost: value });
+                }}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                月費與每公里變動成本分開。月租方案的超額費用以實際帳單為準。
+              </p>
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <Label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
@@ -144,8 +169,14 @@ export const SettingsView = ({
             label="啟用背景懸浮 HUD"
             hint="需一次性允許「顯示在其他應用程式上層」權限"
             checked={settings.hudEnabled}
-            onCheckedChange={(checked) => onUpdateSettings({ hudEnabled: checked })}
+            onCheckedChange={onHudEnabledChange}
           />
+          {settings.hudEnabled && (hudPermissionMissing || hudError) && (
+            <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#775c3c] bg-[#3c3021] p-3 text-xs text-[#ffe0a5]">
+              <span>{hudPermissionMissing ? 'Android 尚未允許顯示浮窗。' : '暫時無法啟動懸浮 HUD。'}</span>
+              <Button size="sm" variant="outline" onClick={() => onHudEnabledChange(true)}>重新取得權限</Button>
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <Label className="text-xs font-semibold text-muted-foreground">HUD 版型</Label>
@@ -255,7 +286,7 @@ export const SettingsView = ({
           <CardHeader className="space-y-1 p-4 pb-2">
             <CardTitle className="text-base font-black">計算規則</CardTitle>
             <CardDescription className="text-xs">
-              專法（2026-07-21 施行）已納入每單 45 元下限、進位與小費排除；可切回舊制對照
+              專法下限依每筆服務時間試算。里程與成本仍用過渡費率。切到舊制時會停用法定檢查。
             </CardDescription>
           </CardHeader>
           <CardContent className="grid grid-cols-2 gap-2 p-4 pt-0">

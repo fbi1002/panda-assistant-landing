@@ -57,46 +57,64 @@ public class HudOverlayService extends Service {
     private static final String CHANNEL_ID = "hud_overlay";
     private static final int NOTIFICATION_ID = 2201;
 
-    private static final Deque<String> ACTIONS = new ArrayDeque<>();
+    private static final Deque<JSONObject> ACTIONS = new ArrayDeque<>();
+    private static final Deque<String> RECENT_ACTIONS = new ArrayDeque<>();
     private static volatile int uiAppliedSeq = 0;
     private static volatile long lastPayloadAt = 0L;
 
-    public static synchronized String consumeAction() {
-        String action = ACTIONS.pollFirst();
-        return action == null ? "" : action;
+    public static synchronized JSONObject consumeAction() {
+        JSONObject action = ACTIONS.pollFirst();
+        if (action != null) Log.i(TAG, "consumeHudAction -> [" + action.optString("action") + "]");
+        return action;
     }
 
-    /**
-     * 測試/自動化入口：把動作直接放進佇列（等價於使用者按了 HUD 按鈕）。
-     * 用法：`adb shell am start -n com.deliveryassistant.app/.MainActivity --es dispatchAction "start_delivery:105|2"`
-     * 目的是讓回歸測試不必依賴覆蓋層的像素座標；正常使用不會用到。
-     */
-    public static void enqueueExternalAction(String action) {
-        Log.i(TAG, "enqueueExternalAction " + action);
-        pushAction(action);
+    public static void enqueueExternalAction(String action, String actionId, String orderId) {
+        enqueueAction(action, actionId, orderId);
     }
 
-    private static synchronized void pushAction(String action) {
-        if (action == null || action.isEmpty()) {
-            return;
-        }
-        Log.i(TAG, "pushAction " + action + " queueBefore=" + ACTIONS.size());
-        ACTIONS.addLast(action);
-        // 避免 JS 長時間沒輪詢時無限成長。
-        while (ACTIONS.size() > 32) {
-            ACTIONS.pollFirst();
-        }
-    }
-
-    public static String diagnosticsJson() {
-        JSONObject json = new JSONObject();
+    private static synchronized JSONObject enqueueAction(String action, String id, String orderId) {
+        if (action == null || action.isEmpty()) return null;
+        JSONObject item = new JSONObject();
         try {
-            json.put("nativeAppliedSeq", uiAppliedSeq);
-            json.put("queuedActions", ACTIONS.size());
-            json.put("lastPayloadAt", lastPayloadAt);
-        } catch (Exception ignored) {
+            item.put("action", action);
+            item.put("id", id == null || id.isEmpty() ? java.util.UUID.randomUUID().toString() : id);
+            if (orderId != null && !orderId.isEmpty()) item.put("orderId", orderId);
+        } catch (org.json.JSONException error) {
+            Log.e(TAG, "Could not queue HUD action", error);
+            return null;
         }
-        return json.toString();
+        ACTIONS.addLast(item);
+        RECENT_ACTIONS.addLast(action.split(":", 2)[0]);
+        if (ACTIONS.size() > 32) ACTIONS.pollFirst();
+        if (RECENT_ACTIONS.size() > 32) RECENT_ACTIONS.pollFirst();
+        return item;
+    }
+
+    private void pushAction(String action) {
+        JSONObject item = enqueueAction(action, null, activeOrderId);
+        if (item == null) return;
+        Intent event = new Intent(BROADCAST_EVENT).setPackage(getPackageName());
+        event.putExtra("type", "actionQueued");
+        event.putExtra("payload", item.toString());
+        sendBroadcast(event);
+    }
+
+    public static synchronized String diagnosticsJson(int limit) {
+        JSONObject result = new JSONObject();
+        JSONObject overlay = new JSONObject();
+        try {
+            overlay.put("nativeAppliedSeq", uiAppliedSeq);
+            overlay.put("queuedActions", ACTIONS.size());
+            overlay.put("lastPayloadAt", lastPayloadAt);
+            org.json.JSONArray logs = new org.json.JSONArray();
+            int skip = RECENT_ACTIONS.size() - Math.max(0, Math.min(32, limit));
+            for (String action : RECENT_ACTIONS) if (skip-- <= 0) logs.put(action);
+            overlay.put("logs", logs);
+            result.put("overlay", overlay);
+        } catch (org.json.JSONException error) {
+            Log.e(TAG, "Could not read HUD diagnostics", error);
+        }
+        return result.toString();
     }
 
     private WindowManager windowManager;
@@ -109,7 +127,6 @@ public class HudOverlayService extends Service {
     private TextView efficiencyView;
     private TextView distanceView;
     private Button startButton;
-    private Button nextButton;
     private Button completeButton;
     private Button addOnButton;
 
@@ -122,6 +139,9 @@ public class HudOverlayService extends Service {
     private int widthDp = 300;
     private int heightDp = 220;
     private boolean lastLeg = false;
+    private String activeOrderId = "";
+    private JSONObject displayPayload = new JSONObject();
+    private boolean foregroundStarted;
 
     private View editorView;
     private String pendingActionKind = "";
@@ -136,7 +156,10 @@ public class HudOverlayService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         Log.i(TAG, "onStartCommand action=" + (intent == null ? "null" : intent.getAction()) + " canDraw=" + canDrawOverlay());
-        startForegroundCompat();
+        if (!foregroundStarted) {
+            startForegroundCompat();
+            foregroundStarted = true;
+        }
 
         if (intent != null) {
             String action = intent.getAction();
@@ -146,11 +169,7 @@ public class HudOverlayService extends Service {
                 showOverlay();
             } else if (ACTION_UPDATE.equals(action)) {
                 applyPayload(payload);
-                if (overlayView == null) {
-                    showOverlay();
-                } else {
-                    renderPayload();
-                }
+                showOverlay();
             } else if (ACTION_HIDE.equals(action)) {
                 removeOverlay();
                 stopSelf();
@@ -228,13 +247,8 @@ public class HudOverlayService extends Service {
         try {
             JSONObject json = new JSONObject(payload);
             String nextMode = json.optString("mode", currentMode);
-            // 自動精簡判定：從完整被切成精簡才算「自動」，使用者手動選精簡不算。
-            if ("simple".equals(nextMode) && "full".equals(currentMode)) {
-                autoSimplified = true;
-            }
-            if ("full".equals(nextMode)) {
-                autoSimplified = false;
-            }
+            autoSimplified = json.optBoolean("autoSimplified", false);
+            activeOrderId = json.optString("activeOrderId", "");
             currentMode = nextMode;
             hudState = json.optString("hudState", hudState);
             sizePercent = json.optInt("hudSizePercent", sizePercent);
@@ -244,30 +258,35 @@ public class HudOverlayService extends Service {
             uiAppliedSeq = json.optInt("hudPayloadSeq", uiAppliedSeq);
             lastPayloadAt = System.currentTimeMillis();
 
-            if (feeView != null) {
-                feeView.setText(json.optString("feeText", "--"));
-            }
-            if (orderView != null) {
-                orderView.setText(json.optString("orderText", "--"));
-            }
-            if (runTimeView != null) {
-                runTimeView.setText(json.optString("runTime", "00:00"));
-            }
-            if (efficiencyView != null) {
-                String time = json.optString("timeEfficiency", "--");
-                String distance = json.optString("distanceEfficiency", "--");
-                efficiencyView.setText("每分 $" + time + " ｜ 每km $" + distance);
-            }
-            if (distanceView != null) {
-                String km = json.optString("distanceKm", "0.0");
-                String est = json.optString("estimatedKmText", "--");
-                distanceView.setText("里程 " + km + "km ｜ 預估 " + est + "km");
-            }
-            if (completeButton != null) {
-                completeButton.setText(lastLeg ? "完成" : "下一站");
-            }
-        } catch (Exception error) {
+            displayPayload = json;
+        } catch (org.json.JSONException error) {
             Log.e(TAG, "bad payload", error);
+        }
+    }
+
+    private void updateDisplayText() {
+        JSONObject json = displayPayload;
+        if (feeView != null) {
+            feeView.setText(json.optString("feeText", "--"));
+        }
+        if (orderView != null) {
+            orderView.setText(json.optString("orderText", "--"));
+        }
+        if (runTimeView != null) {
+            runTimeView.setText(json.optString("runTime", "00:00"));
+        }
+        if (efficiencyView != null) {
+            String time = json.optString("timeEfficiency", "--");
+            String distance = json.optString("distanceEfficiency", "--");
+            efficiencyView.setText("每分 $" + time + " ｜ 每km $" + distance);
+        }
+        if (distanceView != null) {
+            String km = json.optString("distanceKm", "0.0");
+            String est = json.optString("estimatedKmText", "--");
+            distanceView.setText("里程 " + km + "km ｜ 預估 " + est + "km");
+        }
+        if (completeButton != null) {
+            completeButton.setText(lastLeg ? "完成配送" : "下一站");
         }
     }
 
@@ -316,7 +335,13 @@ public class HudOverlayService extends Service {
                 && currentMode.equals(renderedMode)
                 && hudState.equals(renderedState);
         if (sameLayout) {
-            renderPayload();
+            WindowManager.LayoutParams params = (WindowManager.LayoutParams) overlayView.getLayoutParams();
+            int desiredWidth = "simple".equals(currentMode) ? dp(72) : Math.max(dp(220), dp(widthDp));
+            if (params.width != desiredWidth) {
+                params.width = desiredWidth;
+                windowManager.updateViewLayout(overlayView, params);
+            }
+            updateDisplayText();
             return;
         }
         removeOverlay();
@@ -335,23 +360,14 @@ public class HudOverlayService extends Service {
             attachDrag(overlayView);
         } catch (Exception error) {
             Log.e(TAG, "addView failed", error);
+            removeOverlay();
+            return;
         }
-        renderPayload();
+        updateDisplayText();
     }
 
     private int ViewGroupHeightWrap() {
         return android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
-    }
-
-    private void renderPayload() {
-        if (overlayView == null) {
-            return;
-        }
-        if ("simple".equals(currentMode) && !(overlayView instanceof TextView)) {
-            showOverlay();
-        } else if ("full".equals(currentMode) && overlayView instanceof TextView) {
-            showOverlay();
-        }
     }
 
     private void removeOverlay() {
@@ -385,7 +401,7 @@ public class HudOverlayService extends Service {
         circle.setGravity(Gravity.CENTER);
         GradientDrawable oval = new GradientDrawable();
         oval.setShape(GradientDrawable.OVAL);
-        oval.setColor(Color.parseColor("#DE0063"));
+        oval.setColor(getColor(R.color.hud_action));
         circle.setBackground(oval);
         circle.setTag("simple-hud");
         circle.setOnClickListener(view -> {
@@ -402,7 +418,6 @@ public class HudOverlayService extends Service {
         efficiencyView = null;
         distanceView = null;
         startButton = null;
-        nextButton = null;
         completeButton = null;
         addOnButton = null;
         return circle;
@@ -412,11 +427,11 @@ public class HudOverlayService extends Service {
         container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
         container.setPadding(dp(12), dp(10), dp(12), dp(10));
-        container.setBackground(rounded(Color.parseColor("#CC191C21"), 18f, Color.parseColor("#33FFFFFF")));
+        container.setBackground(rounded(getColor(R.color.hud_surface), 18f, getColor(R.color.hud_outline)));
 
         TextView title = new TextView(this);
         title.setText("接單輔助程式 HUD");
-        title.setTextColor(Color.parseColor("#B3FFFFFF"));
+        title.setTextColor(getColor(R.color.hud_text_muted));
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         container.addView(title);
 
@@ -429,19 +444,19 @@ public class HudOverlayService extends Service {
 
         orderView = new TextView(this);
         orderView.setText("--");
-        orderView.setTextColor(Color.parseColor("#FF4D94"));
+        orderView.setTextColor(getColor(R.color.hud_highlight));
         orderView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         container.addView(orderView);
 
         distanceView = new TextView(this);
         distanceView.setText("里程 --");
-        distanceView.setTextColor(Color.parseColor("#CCFFFFFF"));
+        distanceView.setTextColor(getColor(R.color.hud_text_muted));
         distanceView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         container.addView(distanceView);
 
         efficiencyView = new TextView(this);
         efficiencyView.setText("--");
-        efficiencyView.setTextColor(Color.parseColor("#CCFFFFFF"));
+        efficiencyView.setTextColor(getColor(R.color.hud_text_muted));
         efficiencyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         container.addView(efficiencyView);
 
@@ -450,19 +465,15 @@ public class HudOverlayService extends Service {
         actions.setPadding(0, dp(8), 0, 0);
 
         if ("idle".equals(hudState)) {
-            startButton = hudButton("開始配送", Color.parseColor("#DE0063"));
+            startButton = hudButton("開始配送", getColor(R.color.hud_action));
             startButton.setOnClickListener(view -> openEditor("start_delivery"));
             actions.addView(startButton);
         } else {
-            nextButton = hudButton("下一站", Color.parseColor("#3B82F6"));
-            nextButton.setOnClickListener(view -> pushAction("next_leg"));
-            actions.addView(nextButton);
-
-            completeButton = hudButton(lastLeg ? "完成" : "下一站", Color.parseColor("#10B981"));
-            completeButton.setOnClickListener(view -> pushAction("complete_delivery"));
+            completeButton = hudButton(lastLeg ? "完成配送" : "下一站", getColor(R.color.hud_action));
+            completeButton.setOnClickListener(view -> pushAction(lastLeg ? "complete_delivery" : "next_leg"));
             actions.addView(completeButton);
 
-            addOnButton = hudButton("加單", Color.parseColor("#F59E0B"));
+            addOnButton = hudButton("加單", getColor(R.color.hud_secondary));
             addOnButton.setOnClickListener(view -> openEditor("add_on"));
             actions.addView(addOnButton);
         }
@@ -478,8 +489,17 @@ public class HudOverlayService extends Service {
         button.setAllCaps(false);
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         button.setTextColor(Color.WHITE);
-        button.setBackground(rounded(color, 12f, 0));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(38), 1f);
+        button.setTypeface(button.getTypeface(), android.graphics.Typeface.BOLD);
+        int actionColor = getColor(R.color.hud_action);
+        int pressedColor = getColor(color == actionColor ? R.color.hud_action_pressed : R.color.hud_secondary_pressed);
+        android.graphics.drawable.StateListDrawable background = new android.graphics.drawable.StateListDrawable();
+        background.addState(new int[]{android.R.attr.state_pressed, android.R.attr.state_selected},
+                rounded(getColor(R.color.hud_action_pressed), 12f, 0));
+        background.addState(new int[]{android.R.attr.state_pressed}, rounded(pressedColor, 12f, 0));
+        background.addState(new int[]{android.R.attr.state_selected}, rounded(actionColor, 12f, 0));
+        background.addState(new int[]{}, rounded(color, 12f, 0));
+        button.setBackground(background);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(44), 1f);
         params.setMargins(dp(3), 0, dp(3), 0);
         button.setLayoutParams(params);
         return button;
@@ -533,7 +553,7 @@ public class HudOverlayService extends Service {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(12), dp(12), dp(12), dp(12));
-        panel.setBackground(rounded(Color.parseColor("#F2191C21"), 18f, Color.parseColor("#55FFFFFF")));
+        panel.setBackground(rounded(getColor(R.color.hud_surface), 18f, getColor(R.color.hud_outline)));
 
         TextView label = new TextView(this);
         label.setText("start_delivery".equals(kind) ? "輸入總金額與單數" : "輸入夾單金額與單數");
@@ -545,23 +565,40 @@ public class HudOverlayService extends Service {
         fee.setHint("金額");
         fee.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         fee.setTextColor(Color.WHITE);
-        fee.setHintTextColor(Color.parseColor("#80FFFFFF"));
+        fee.setHintTextColor(getColor(R.color.hud_text_muted));
+        int highlight = getColor(R.color.hud_highlight);
+        fee.setBackgroundTintList(new android.content.res.ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_focused}, new int[]{}},
+                new int[]{highlight, getColor(R.color.hud_outline)}));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && fee.getTextCursorDrawable() != null) {
+            android.graphics.drawable.Drawable cursor = fee.getTextCursorDrawable().mutate();
+            cursor.setTint(highlight);
+            fee.setTextCursorDrawable(cursor);
+        }
         panel.addView(fee);
 
         final int[] count = {1};
+        Button[] countButtons = new Button[3];
         LinearLayout countRow = new LinearLayout(this);
         countRow.setOrientation(LinearLayout.HORIZONTAL);
         for (int index = 1; index <= 3; index++) {
             final int value = index;
-            Button countButton = hudButton(value + " 單", Color.parseColor("#334155"));
-            countButton.setOnClickListener(view -> count[0] = value);
+            Button countButton = hudButton(value + " 單", getColor(R.color.hud_secondary));
+            countButton.setSelected(value == count[0]);
+            countButtons[value - 1] = countButton;
+            countButton.setOnClickListener(view -> {
+                countButtons[count[0] - 1].setSelected(false);
+                count[0] = value;
+                countButton.setSelected(true);
+            });
             countRow.addView(countButton);
         }
         panel.addView(countRow);
 
         LinearLayout confirmRow = new LinearLayout(this);
         confirmRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button confirm = hudButton("確認", Color.parseColor("#10B981"));
+        confirmRow.setPadding(0, dp(6), 0, 0);
+        Button confirm = hudButton("確認", getColor(R.color.hud_action));
         confirm.setOnClickListener(view -> {
             String amount = fee.getText().toString().trim();
             if (amount.isEmpty()) {
@@ -572,7 +609,7 @@ public class HudOverlayService extends Service {
             removeEditor();
             hideIme();
         });
-        Button cancel = hudButton("取消", Color.parseColor("#475569"));
+        Button cancel = hudButton("取消", getColor(R.color.hud_secondary));
         cancel.setOnClickListener(view -> {
             removeEditor();
             hideIme();

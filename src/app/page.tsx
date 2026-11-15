@@ -26,19 +26,18 @@ import {
   calcMultiplier,
   describeOfferLevel,
   evaluateOfferForVehicle,
-  formatRewardBreakdown,
   resolveOrderType,
 } from '@/features/delivery/main/lib/offer-evaluation';
 import {
   RATE_RULES_OPTIONS,
   RATE_RULES_STORAGE_KEY,
+  calcOrderPayout,
   resolveRateRules,
   resolveRuleVersionFromStorage,
 } from '@/features/delivery/main/lib/rate-rules';
 import {
   createHudActionDeduper,
   decideHudIntent,
-  describeHudStatus,
   parseHudAction,
   resolveEffectiveHudMode,
   shouldScheduleAutoSimplify,
@@ -54,7 +53,7 @@ import {
 } from '@/features/delivery/main/lib/metrics';
 import {
   calcVehicleVariableCostPerKm,
-  createDefaultVehicle,
+  resolveVehicleSelection,
   toDateKeyFromDate,
 } from '@/features/delivery/main/lib/settings-utils';
 import {
@@ -71,19 +70,18 @@ import {
 } from '@/features/delivery/main/lib/run-utils';
 import {
   addAppStateListener,
-  buildHudShowPayload,
+  checkOverlayPermission,
+  requestOverlayPermission,
   buildHudUpdatePayload,
   consumeHudAction,
   hideHud,
   isAndroidNative,
   CsvExport,
-  showHud,
   updateHud,
 } from '@/features/delivery/main/lib/native-plugins';
-import type { HudPayloadSeed } from '@/features/delivery/main/lib/native-plugins';
+import type { HudAction as QueuedHudAction, HudPayloadSeed } from '@/features/delivery/main/lib/native-plugins';
 import {
   calcHudLayout,
-  normalizeHudAutoSimpleSeconds,
   HUD_AUTO_SIMPLE_SECONDS_OPTIONS,
 } from '@/features/delivery/main/lib/hud-layout';
 import type {
@@ -102,6 +100,16 @@ type TabKey = 'calculator' | 'queue' | 'history' | 'settings';
 type ActiveModal = 'addOn' | 'change' | 'editOrder' | null;
 
 type HudMode = 'full' | 'simple';
+type GpsStatus = 'waiting' | 'recording' | 'denied' | 'unavailable';
+const GPS_STATUS_TEXT: Record<GpsStatus, string> = {
+  waiting: 'GPS 等待定位',
+  recording: 'GPS 記錄中',
+  denied: 'GPS 未授權',
+  unavailable: 'GPS 暫無定位',
+};
+const taipeiDate = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
+});
 
 interface AppSettings {
   soundEnabled: boolean;
@@ -141,6 +149,7 @@ interface RunSnapshot {
   startTime: number;
   distanceKm: number;
   distanceResetUsed: boolean;
+  hasGpsFix?: boolean;
   savedAt: number;
   feeInput: string;
   estTimeInput: string;
@@ -162,14 +171,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   blacklist: [],
 };
 
-const DEFAULT_VEHICLES: VehicleProfile[] = [
-  createDefaultVehicle('vehicle1', 'gas', '光陽', 'GP 125'),
-  createDefaultVehicle('vehicle2', 'ev_metered', 'Gogoro', 'VIVA'),
-];
-
 const createDefaultData = (): PersistedData => ({
-  vehicles: DEFAULT_VEHICLES,
-  activeVehicleId: 'vehicle1',
+  ...resolveVehicleSelection(),
   history: [],
   dailySnapshots: [],
   monthlyMaintenanceCosts: {},
@@ -228,6 +231,8 @@ export default function DeliveryDashboard() {
   const [currentLegIndex, setCurrentLegIndex] = useState(0);
   const [runStartTime, setRunStartTime] = useState(0);
   const [runDistanceKm, setRunDistanceKm] = useState(0);
+  const [hasGpsFix, setHasGpsFix] = useState(false);
+  const [gpsStatus, setGpsStatus] = useState<GpsStatus>('waiting');
   const [distanceResetUsed, setDistanceResetUsed] = useState(false);
   const [pendingUndo, setPendingUndo] = useState<PendingUndoAction | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -238,6 +243,8 @@ export default function DeliveryDashboard() {
   const [rules, setRules] = useState(() => resolveRateRules(resolveRuleVersionFromStorage()));
   // 小費（專法第 2 條：不計入報酬、不計入評級）。
   const [tipInput, setTipInput] = useState('');
+  const [bonusInput, setBonusInput] = useState('');
+  const [orderTimeInputs, setOrderTimeInputs] = useState<string[]>([]);
 
   // HUD 診斷：只在 ?hudDebug=1 時顯示面板。
   const [hudDebugVisible, setHudDebugVisible] = useState(false);
@@ -248,6 +255,9 @@ export default function DeliveryDashboard() {
     lastIntent: '',
   });
   const [isBackground, setIsBackground] = useState(false);
+  const [hudPermission, setHudPermission] = useState<boolean | null>(null);
+  const [hudError, setHudError] = useState(false);
+  const handleHudActionRef = useRef<(event: QueuedHudAction) => void>(() => {});
   const hudDeduperRef = useRef(createHudActionDeduper());
 
   const runStateRef = useRef<{ orders: Order[]; currentLegIndex: number }>({ orders: [], currentLegIndex: 0 });
@@ -262,13 +272,21 @@ export default function DeliveryDashboard() {
 
   // ---------------------------------------------------------------- hydration
   useEffect(() => {
+    const savedRun = readJson<RunSnapshot>(RUN_SNAPSHOT_KEY);
+    const runAge = Date.now() - (savedRun?.savedAt ?? 0);
+    const snapshot = savedRun && Array.isArray(savedRun.orders) && savedRun.orders.length > 0
+      && runAge > 0 && runAge < RUN_SNAPSHOT_MAX_AGE_MS ? savedRun : null;
     const stored = readJson<PersistedData>(DATA_KEY) ?? readJson<PersistedData>(LEGACY_DATA_KEY);
     if (stored) {
       const merged: PersistedData = {
         ...createDefaultData(),
         ...stored,
         settings: { ...DEFAULT_SETTINGS, ...(stored.settings ?? {}) },
-        vehicles: Array.isArray(stored.vehicles) && stored.vehicles.length > 0 ? stored.vehicles : DEFAULT_VEHICLES,
+        ...resolveVehicleSelection(
+          Array.isArray(stored.vehicles) ? stored.vehicles : undefined,
+          stored.activeVehicleId,
+          snapshot !== null,
+        ),
       };
       if (merged.dayDate !== toDateKeyFromDate(new Date())) {
         merged.dayDate = toDateKeyFromDate(new Date());
@@ -277,20 +295,17 @@ export default function DeliveryDashboard() {
       }
       setData(merged);
     }
-    const snapshot = readJson<RunSnapshot>(RUN_SNAPSHOT_KEY);
-    if (snapshot && Array.isArray(snapshot.orders) && snapshot.orders.length > 0) {
-      const age = Date.now() - (snapshot.savedAt ?? 0);
-      if (age > 0 && age < RUN_SNAPSHOT_MAX_AGE_MS) {
-        setOrders(snapshot.orders);
-        setCurrentLegIndex(snapshot.currentLegIndex ?? 0);
-        setRunStartTime(snapshot.startTime ?? Date.now());
-        setRunDistanceKm(snapshot.distanceKm ?? 0);
-        setDistanceResetUsed(bool(snapshot.distanceResetUsed));
-        setFeeInput(snapshot.feeInput ?? '');
-        setEstTimeInput(snapshot.estTimeInput ?? '');
-        setBatchCount(clampBatchCount(snapshot.batchCount ?? 1));
-        setAppState('running');
-      }
+    if (snapshot) {
+      setOrders(snapshot.orders);
+      setCurrentLegIndex(snapshot.currentLegIndex ?? 0);
+      setRunStartTime(snapshot.startTime ?? Date.now());
+      setRunDistanceKm(snapshot.distanceKm ?? 0);
+      setHasGpsFix(snapshot.hasGpsFix ?? (snapshot.distanceKm ?? 0) > 0);
+      setDistanceResetUsed(bool(snapshot.distanceResetUsed));
+      setFeeInput(snapshot.feeInput ?? '');
+      setEstTimeInput(snapshot.estTimeInput ?? '');
+      setBatchCount(clampBatchCount(snapshot.batchCount ?? 1));
+      setAppState('running');
     }
     setHydrated(true);
   }, []);
@@ -313,13 +328,14 @@ export default function DeliveryDashboard() {
       startTime: runStartTime,
       distanceKm: runDistanceKm,
       distanceResetUsed,
+      hasGpsFix,
       savedAt: Date.now(),
       feeInput,
       estTimeInput,
       batchCount,
     };
     writeJson(RUN_SNAPSHOT_KEY, snapshot);
-  }, [hydrated, appState, orders, currentLegIndex, runStartTime, runDistanceKm, distanceResetUsed, feeInput, estTimeInput, batchCount]);
+  }, [hydrated, appState, orders, currentLegIndex, runStartTime, runDistanceKm, distanceResetUsed, hasGpsFix, feeInput, estTimeInput, batchCount]);
 
   // -------------------------------------------------------------- clock/undo
   useEffect(() => {
@@ -334,22 +350,26 @@ export default function DeliveryDashboard() {
 
   // ---------------------------------------------------------------- GPS track
   useEffect(() => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
     if (!settings.gpsRecordEnabled || appState !== 'running') return;
+    setGpsStatus('waiting');
+    if (!navigator.geolocation) {
+      setGpsStatus('unavailable');
+      return;
+    }
     let last: GeolocationPosition | null = null;
     const watchId = navigator.geolocation.watchPosition(
       (position) => {
+        setHasGpsFix(true);
+        setGpsStatus('recording');
         if (last) {
           const meters = haversineMeters(last.coords, position.coords);
-          // Ignore jitter below 3 m and implausible jumps above 300 m in one sample.
-          if (meters > 3 && meters < 300) {
-            setRunDistanceKm((prev) => prev + meters / 1000);
-          }
+          if (meters > 3 && meters < 300) setRunDistanceKm((prev) => prev + meters / 1000);
         }
         last = position;
       },
-      () => {
-        /* permission denied or unavailable: keep the manual distance path */
+      (error) => {
+        last = null;
+        setGpsStatus(error.code === error.PERMISSION_DENIED ? 'denied' : 'unavailable');
       },
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
     );
@@ -360,8 +380,11 @@ export default function DeliveryDashboard() {
   const feeValue = Number(feeInput || 0);
   const estMinutes = Number(estTimeInput || 0);
   const multiplierBaseFee = Number(multiplierBaseFeeInput || 0);
-  const multiplier = calcMultiplier(feeValue, multiplierBaseFee > 0 ? multiplierBaseFee : calcBaseCost(resolveOrderType(batchCount), batchCount));
   const orderType = resolveOrderType(batchCount);
+  const tipAmount = Number(tipInput || 0);
+  const quotedReward = rules.excludeTipsFromReward ? Math.max(0, feeValue - tipAmount) : feeValue;
+  const multiplier = calcMultiplier(quotedReward, multiplierBaseFee > 0 ? multiplierBaseFee : calcBaseCost(orderType, batchCount, rules), rules);
+  const serviceDate = taipeiDate.format(now);
 
   const idleEval = useMemo(
     () =>
@@ -373,28 +396,38 @@ export default function DeliveryDashboard() {
           orderType,
           multiplier,
           bottomLineAlertEnabled: true,
-          // 專法第 2 條：小費不是勞務對價，不計入報酬與評級。
-          tipAmount: Number(tipInput || 0),
+          tipAmount,
+          bonusFee: bonusInput === '' ? undefined : Number(bonusInput),
+          serviceDate,
+          orderServiceSeconds: batchCount > 1
+            ? Array.from({ length: batchCount }, (_, index) => {
+                const typed = orderTimeInputs[index]?.trim();
+                if (typed) return Number(typed) * 60;
+                // 未逐筆填時間時用「總時間 ÷ 單數」推每單秒數，
+                // 否則法定下限會退化成只看 45×單數而低估（實測 3 單 60 分會低估 110 元）。
+                return estMinutes > 0 ? (estMinutes * 60) / batchCount : Number.NaN;
+              })
+            : undefined,
         },
         activeVehicle,
         rules
       ),
-    [feeValue, estMinutes, batchCount, orderType, multiplier, activeVehicle, tipInput, rules]
+    [feeValue, estMinutes, batchCount, orderType, multiplier, activeVehicle, tipAmount, bonusInput, orderTimeInputs, serviceDate, rules]
   );
 
   const evalConfig = useMemo(() => {
-    const described = describeOfferLevel(idleEval.level, idleEval.highRiskAddon);
+    const described = describeOfferLevel(idleEval.level, idleEval.highRiskAddon, rules);
     switch (idleEval.level) {
       case 'good':
-        return { title: described.title, subtitle: described.hint, textColor: 'text-emerald-900', bgColor: 'bg-emerald-100' };
+        return { title: described.title, subtitle: described.hint, textColor: 'text-[#bff0d5]', bgColor: 'bg-[#19352a]' };
       case 'consider':
-        return { title: described.title, subtitle: described.hint, textColor: 'text-amber-900', bgColor: 'bg-amber-100' };
+        return { title: described.title, subtitle: described.hint, textColor: 'text-[#ffe0a5]', bgColor: 'bg-[#3c3021]' };
       case 'reject':
-        return { title: described.title, subtitle: described.hint, textColor: 'text-rose-900', bgColor: 'bg-rose-100' };
+        return { title: described.title, subtitle: described.hint, textColor: 'text-[#ffb5b5]', bgColor: 'bg-[#46252e]' };
       default:
-        return { title: described.title, subtitle: described.hint, textColor: 'text-slate-700', bgColor: 'bg-slate-100' };
+        return { title: described.title, subtitle: described.hint, textColor: 'text-foreground', bgColor: 'bg-muted' };
     }
-  }, [idleEval]);
+  }, [idleEval, rules]);
 
   const isBlacklisted = useMemo(() => {
     const needle = blacklistCheckInput.trim();
@@ -437,16 +470,21 @@ export default function DeliveryDashboard() {
     [patchData]
   );
 
-  /**
-   * 測試用入口：Android 端可用
-   *   adb shell am start -n com.deliveryassistant.app/.MainActivity --ez hudOn true --ez hudDebug true
-   * 以 `?hudOn=1` 強制開啟 HUD，讓自動化驗證不必先手動點設定；正常啟動不帶參數，行為不變。
-   */
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('hudOn') === '1') {
-      updateSettings({ hudEnabled: true });
+  const refreshHudPermission = useCallback(async () => {
+    if (!isAndroidNative()) return;
+    const { granted } = await checkOverlayPermission();
+    setHudPermission(granted);
+  }, []);
+
+  const handleHudEnabledChange = useCallback(async (enabled: boolean) => {
+    updateSettings({ hudEnabled: enabled });
+    if (!enabled || !isAndroidNative()) return;
+    setHudError(false);
+    try {
+      const { granted } = await requestOverlayPermission();
+      setHudPermission(granted);
+    } catch {
+      setHudError(true);
     }
   }, [updateSettings]);
 
@@ -455,6 +493,7 @@ export default function DeliveryDashboard() {
     setCurrentLegIndex(0);
     setRunStartTime(0);
     setRunDistanceKm(0);
+    setHasGpsFix(false);
     setDistanceResetUsed(false);
     setPendingUndo(null);
     setAppState('idle');
@@ -466,6 +505,9 @@ export default function DeliveryDashboard() {
 
   const handleClearInputs = useCallback(() => {
     setFeeInput('');
+    setTipInput('');
+    setBonusInput('');
+    setOrderTimeInputs([]);
     setEstTimeInput('');
     setBatchCount(1);
     setMultiplierBaseFeeInput('');
@@ -474,30 +516,42 @@ export default function DeliveryDashboard() {
 
   const commitRunToHistory = useCallback(
     (finalOrders: Order[], distanceKm: number) => {
-      const fee = finalOrders.reduce((sum, order) => sum + order.fee, 0);
-      const duration = finalOrders.reduce((sum, order) => sum + Math.max(0, order.actualDuration), 0);
+      // 平台結算：最終發放 = max(預估報酬, 實際報酬)（逐單）。
+      // 依 foodpanda 2026-10-26～11-08 明細驗證：跑得比預估久會補差額，跑得短不扣。
+      const payouts = finalOrders.map((order) =>
+        calcOrderPayout(order.fee, Math.max(0, order.actualDuration), rules)
+      );
+      const estimatedRewardTotal = payouts.reduce((sum, item) => sum + item.estimatedReward, 0);
+      const actualRewardTotal = payouts.reduce((sum, item) => sum + item.actualReward, 0);
+      const payoutAdjustment = payouts.reduce((sum, item) => sum + item.adjustment, 0);
+      const fee = payouts.reduce((sum, item) => sum + item.payout, 0);
+      const endedAt = Date.now();
+      const duration = runStartTime > 0 ? Math.max(0, (endedAt - runStartTime) / 1000) : 0;
       const estimated = finalOrders.reduce((sum, order) => sum + Math.max(0, order.estTime) * 60, 0);
       const variableCostTotal = distanceKm * variableCostPerKm;
       const run: Run = {
-        id: `run-${Date.now()}`,
+        id: `run-${endedAt}`,
         time: formatRunTimeLabel(new Date(runStartTime || Date.now())),
         fee,
         duration: Math.round(duration),
         estimatedDuration: Math.round(estimated),
         estKm: 0,
         distanceKm,
-        distanceSource: settings.gpsRecordEnabled ? 'gps' : 'estimated',
+        distanceSource: hasGpsFix ? 'gps' : 'unavailable',
         vehicleId: String(data.activeVehicleId),
         variableCostPerKm,
         variableCostTotal,
         netProfit: fee - variableCostTotal,
         orderCount: finalOrders.length,
         cpm: duration > 0 ? fee / (duration / 60) : 0,
-        breakdown: finalOrders.map((order) => ({
-          fee: order.fee,
+        breakdown: finalOrders.map((order, index) => ({
+          fee: payouts[index]?.payout ?? order.fee,
           duration: Math.round(Math.max(0, order.actualDuration)),
-          cpm: order.actualDuration > 0 ? order.fee / (order.actualDuration / 60) : 0,
+          cpm: order.actualDuration > 0 ? (payouts[index]?.payout ?? order.fee) / (order.actualDuration / 60) : 0,
         })),
+        estimatedReward: Number(estimatedRewardTotal.toFixed(2)),
+        actualReward: Number(actualRewardTotal.toFixed(2)),
+        payoutAdjustment: Number(payoutAdjustment.toFixed(2)),
       };
       patchData((prev) => ({
         history: [run, ...prev.history].slice(0, 500),
@@ -506,7 +560,7 @@ export default function DeliveryDashboard() {
         deliverySeconds: prev.deliverySeconds + Math.round(duration),
       }));
     },
-    [data.activeVehicleId, patchData, runStartTime, settings.gpsRecordEnabled, variableCostPerKm]
+    [data.activeVehicleId, hasGpsFix, patchData, runStartTime, rules, variableCostPerKm]
   );
 
   const startDeliveryWith = useCallback(
@@ -520,18 +574,21 @@ export default function DeliveryDashboard() {
       const count = clampBatchCount(params.count);
       const fees = splitFeeAcrossOrders(totalFee, count);
       const perOrderMinutes = minutes / count;
+      const acceptedAt = Date.now();
       const started: Order[] = fees.map((fee, index) =>
         createOrder({
           fee,
           estTime: perOrderMinutes,
           status: index === 0 ? 'active' : 'pending',
-          startTime: Date.now(),
+          startTime: acceptedAt,
+          acceptedAt,
         })
       );
       setOrders(started);
       setCurrentLegIndex(0);
-      setRunStartTime(Date.now());
+      setRunStartTime(acceptedAt);
       setRunDistanceKm(0);
+      setHasGpsFix(false);
       setDistanceResetUsed(false);
       setPendingUndo(null);
       setAppState('running');
@@ -565,6 +622,7 @@ export default function DeliveryDashboard() {
       setCurrentLegIndex(0);
       setRunStartTime(0);
       setRunDistanceKm(0);
+      setHasGpsFix(false);
       setDistanceResetUsed(false);
       setPendingUndo(null);
       setAppState('idle');
@@ -573,14 +631,15 @@ export default function DeliveryDashboard() {
 
   const completeCurrentLeg = useCallback(() => {
     if (!activeOrder) return;
-    const stamped: Order = {
+    const completedAt = Date.now();
+    const stamped: Order = activeOrder.status === 'completed' ? activeOrder : {
       ...activeOrder,
       status: 'completed',
-      actualDuration: Math.max(0, (Date.now() - (runStartTime + 0)) / 1000),
+      actualDuration: Math.max(0, (completedAt - (activeOrder.acceptedAt || activeOrder.startTime || runStartTime)) / 1000),
     };
     const nextOrders = orders.map((order, index) => {
       if (index === currentLegIndex) return stamped;
-      if (index === currentLegIndex + 1) return { ...order, status: 'active' as const, startTime: Date.now() };
+      if (index === currentLegIndex + 1) return { ...order, status: 'active' as const, startTime: completedAt };
       return order;
     });
     if (isLastLeg) {
@@ -588,7 +647,7 @@ export default function DeliveryDashboard() {
       return;
     }
     setOrders(nextOrders);
-    setCurrentLegIndex((index) => index + 1);
+    setCurrentLegIndex(currentLegIndex + 1);
   }, [activeOrder, currentLegIndex, finishRun, isLastLeg, orders, runDistanceKm, runStartTime]);
 
   const handleLegComplete = useCallback(() => {
@@ -644,8 +703,9 @@ export default function DeliveryDashboard() {
       }
       const safeCount = clampBatchCount(count);
       const fees = splitFeeAcrossOrders(fee, safeCount);
+      const acceptedAt = Date.now();
       const added: Order[] = fees.map((item) =>
-        createOrder({ fee: item, estTime: Math.max(1, (Number(estTimeInput || 0) || 0) / Math.max(1, safeCount)), status: 'pending' })
+        createOrder({ fee: item, estTime: Math.max(1, (Number(estTimeInput || 0) || 0) / safeCount), status: 'pending', acceptedAt })
       );
       setOrders((prev) => [...prev, ...added]);
       setActiveModal(null);
@@ -658,11 +718,11 @@ export default function DeliveryDashboard() {
       if (index !== currentLegIndex) return;
       const order = orders[index];
       if (!order) return;
-      const stamped: Order = { ...order, status: 'completed', actualDuration: Math.max(0, (Date.now() - (order.startTime || Date.now())) / 1000) };
+      const stamped: Order = { ...order, status: 'completed', actualDuration: Math.max(0, (Date.now() - (order.acceptedAt || order.startTime || runStartTime)) / 1000) };
       const nextOrders = orders.map((item, i) => (i === index ? stamped : item));
       setOrders(nextOrders);
     },
-    [currentLegIndex, orders]
+    [currentLegIndex, orders, runStartTime]
   );
 
   const handleEditOrder = useCallback((index: number) => {
@@ -694,6 +754,7 @@ export default function DeliveryDashboard() {
   const resetDistanceOnce = useCallback(() => {
     if (distanceResetUsed) return;
     setRunDistanceKm(0);
+    setHasGpsFix(false);
     setDistanceResetUsed(true);
   }, [distanceResetUsed]);
 
@@ -788,6 +849,8 @@ export default function DeliveryDashboard() {
     () => ({
       mode: hudMode,
       hudState: appState === 'running' ? 'running' : 'idle',
+      activeOrderId: activeOrder?.id,
+      autoSimplified: hudAutoSimplified,
       uiAppliedSeq: hudSeqRef.current,
       hudScalePercent: settings.hudSizePercent,
       hudSizePercent: settings.hudSizePercent,
@@ -808,6 +871,8 @@ export default function DeliveryDashboard() {
     }),
     [
       hudMode,
+      activeOrder?.id,
+      hudAutoSimplified,
       appState,
       settings.hudSizePercent,
       hudLayout,
@@ -840,93 +905,84 @@ export default function DeliveryDashboard() {
   );
 
   useEffect(() => {
-    if (!settings.hudEnabled || !isAndroidNative()) return;
-    hudShownRef.current = true;
-    hudSeqRef.current += 1;
-    void showHud(buildHudShowPayload({ ...hudSeedBase, hudPayloadSeq: hudSeqRef.current }));
-  }, [hudAutoSimplified, hudMode, settings.hudAutoSimplifySeconds, settings.hudEnabled, settings.hudSizePercent, appState, hudSeedBase]);
-
-  useEffect(() => {
-    if (!settings.hudEnabled || !isAndroidNative()) {
-      // 只有「曾經開過」才需要收起來。若在從未開啟時就送 hideHud，
-      // 原生服務會 stopSelf()，接著緊跟的 showHud 建好視窗後服務又被銷毀，
-      // 造成「HUD 一閃就消失」的競態（實機驗證：HUD_HIDE→HUD_SHOW→onDestroy）。
+    if (!hydrated || !isAndroidNative()) return;
+    if (!settings.hudEnabled || !hudPermission) {
       if (hudShownRef.current) {
         hudShownRef.current = false;
-        void hideHud();
+        void hideHud().catch(() => {});
       }
       return;
     }
+    hudShownRef.current = true;
     hudSeqRef.current += 1;
-    void updateHud(
-      buildHudUpdatePayload(
-        { ...hudSeedBase, hudPayloadSeq: hudSeqRef.current },
-        {
-          runTime: hudDisplay.runTime,
-          timeEfficiency: hudDisplay.timeEfficiency,
-          distanceEfficiency: hudDisplay.distanceEfficiency,
-          distanceKm: hudDisplay.distanceKm,
-          feeText: hudDisplay.feeText,
-          orderText: hudDisplay.orderText,
-          estimatedKmText: hudDisplay.estimatedKmText,
-          isLastLeg: hudDisplay.isLastLeg,
-        }
-      )
-    );
-  }, [appState, hudDisplay, hudMode, settings.hudEnabled, hudSeedBase]);
+    void updateHud(buildHudUpdatePayload(
+      { ...hudSeedBase, hudPayloadSeq: hudSeqRef.current },
+      hudDisplay
+    )).then(() => setHudError(false)).catch(() => setHudError(true));
+  }, [hydrated, hudDisplay, hudPermission, settings.hudEnabled, hudSeedBase]);
 
-  // HUD action pump: the native overlay queues actions and JS consumes them.
+  // Read one action per interval so the next action sees the committed React state.
+  handleHudActionRef.current = handleHudAction;
   useEffect(() => {
-    if (!isAndroidNative()) return;
+    if (!hydrated || !isAndroidNative()) return;
     let cancelled = false;
+    let inFlight = false;
     const pump = async () => {
-      while (!cancelled) {
-        let action = '';
-        try {
-          action = await consumeHudAction();
-        } catch {
-          action = '';
-        }
-        if (!action) break;
-        handleHudAction(action);
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const action = await consumeHudAction();
+        if (!cancelled && action) handleHudActionRef.current(action);
+      } finally {
+        inFlight = false;
       }
     };
-    const timer = window.setInterval(() => {
-      void pump();
-    }, 900);
+    const timer = window.setInterval(() => void pump(), 350);
     void pump();
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appState, orders.length, currentLegIndex, feeInput, estTimeInput, batchCount, hudAutoSimplified]);
+  }, [hydrated]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    void addAppStateListener(({ isActive }) => {
+    if (!isAndroidNative()) return;
+    void refreshHudPermission().catch(() => setHudError(true));
+    const listener = addAppStateListener(({ isActive }) => {
       setIsBackground(!isActive);
-      if (isActive) return;
-      if (
-        !shouldScheduleAutoSimplify({
-          hudEnabled: settings.hudEnabled,
-          mode: settings.hudMode,
-          autoSimplifySeconds: settings.hudAutoSimplifySeconds,
-          isBackground: true,
-        })
-      ) {
-        return;
-      }
-      window.setTimeout(() => setHudAutoSimplified(true), settings.hudAutoSimplifySeconds * 1000);
+      if (isActive) void refreshHudPermission().catch(() => setHudError(true));
     });
-  }, [settings.hudAutoSimplifySeconds, settings.hudEnabled, settings.hudMode]);
+    return () => {
+      void listener.then((handle) => handle.remove());
+    };
+  }, [refreshHudPermission]);
 
-  // 隱藏 HUD 除錯面板：只在網址帶 ?hudDebug=1 時出現，一般使用者看不到。
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    setHudDebugVisible(params.get('hudDebug') === '1');
-  }, []);
+    const enabled = shouldScheduleAutoSimplify({
+      hudEnabled: settings.hudEnabled,
+      mode: settings.hudMode,
+      autoSimplifySeconds: settings.hudAutoSimplifySeconds,
+      isBackground,
+    });
+    if (!enabled) {
+      setHudAutoSimplified(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setHudAutoSimplified(true), settings.hudAutoSimplifySeconds * 1000);
+    return () => window.clearTimeout(timer);
+  }, [isBackground, settings.hudAutoSimplifySeconds, settings.hudEnabled, settings.hudMode]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const syncDebugFlags = () => {
+      const params = new URLSearchParams(window.location.search);
+      setHudDebugVisible(params.get('hudDebug') === '1');
+      if (params.has('hudOn')) updateSettings({ hudEnabled: params.get('hudOn') === '1' });
+    };
+    syncDebugFlags();
+    window.addEventListener('deliveryHudDebugChanged', syncDebugFlags);
+    return () => window.removeEventListener('deliveryHudDebugChanged', syncDebugFlags);
+  }, [hydrated, updateSettings]);
 
   /**
    * HUD 動作入口：解析 → 去重 → 決策 → 執行。
@@ -934,19 +990,22 @@ export default function DeliveryDashboard() {
    * 這樣「重送的 next_leg 不會重複完成一單」與「idle 收到 complete 不會半套套用」
    * 都是可單元測試的行為，而不是散落在事件處理裡的 if。
    */
-  function handleHudAction(raw: string) {
-    const now = Date.now();
-    if (!hudDeduperRef.current.accept(raw, now)) {
+  function handleHudAction(event: QueuedHudAction) {
+    const raw = event.action;
+    const action = parseHudAction(raw);
+    const wrongOrder = (action.kind === 'next_leg' || action.kind === 'complete_delivery')
+      && event.orderId && event.orderId !== activeOrder?.id;
+    const fallbackKey = [activeOrder?.id, action.kind, raw].join(':');
+    if (wrongOrder || !hudDeduperRef.current.accept(fallbackKey, Date.now(), event.id)) {
       setHudDiagnostics((prev) => ({
         ...prev,
         dropped: hudDeduperRef.current.droppedCount(),
         lastRaw: raw,
-        lastIntent: 'dropped_duplicate',
+        lastIntent: wrongOrder ? 'ignore:stale_order' : 'dropped_duplicate',
       }));
       return;
     }
 
-    const action = parseHudAction(raw);
     const intent = decideHudIntent(action, {
       appState,
       hasOrders: orders.length > 0,
@@ -959,15 +1018,15 @@ export default function DeliveryDashboard() {
       accepted: hudDeduperRef.current.acceptedCount(),
       dropped: hudDeduperRef.current.droppedCount(),
       lastRaw: raw,
-      lastIntent: intent.type,
+      lastIntent: intent.type === 'ignore' ? `ignore:${intent.reason}` : intent.type,
     }));
 
     switch (intent.type) {
       case 'start_delivery': {
         setFeeInput(intent.feeText);
         setBatchCount(intent.count);
-        // 修掉歷史 bug：HUD 觸發時不可依賴畫面上的 estTimeInput（可能尚未同步）。
-        const minutes = Math.max(1, Math.round((Number(estTimeInput || 0) || 20) / Math.max(1, intent.count)));
+        const quotedMinutes = Number(estTimeInput);
+        const minutes = Number.isFinite(quotedMinutes) && quotedMinutes > 0 ? quotedMinutes : 20;
         setEstTimeInput(String(minutes));
         startDeliveryWith({ fee: intent.feeText, count: intent.count, minutes });
         break;
@@ -997,7 +1056,7 @@ export default function DeliveryDashboard() {
     <div className="app-shell bg-background">
       <header className="flex items-center justify-between px-4 pb-2 pt-[calc(0.75rem+env(safe-area-inset-top))]">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">Delivery Assistant</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">接單輔助程式</p>
           <h1 className="text-lg font-black leading-tight">{APP_VERSION}</h1>
         </div>
         <div className="flex items-center gap-2 rounded-full border border-border/70 bg-card px-3 py-1">
@@ -1010,7 +1069,6 @@ export default function DeliveryDashboard() {
         {tab === 'calculator' && appState !== 'running' && (
           <>
           <IdlePanel
-            allowCalculatorScroll
             activeVehicle={activeVehicle}
             activePowerMode={activeVehicle?.powerMode ?? 'gas'}
             multiplierBaseFeeInput={multiplierBaseFeeInput}
@@ -1035,20 +1093,26 @@ export default function DeliveryDashboard() {
             estTimeInput={estTimeInput}
             handleClearInputs={handleClearInputs}
             handleStartDelivery={handleStartDelivery}
-          />
-          <OfferSummary
-            breakdownText={formatRewardBreakdown(idleEval)}
-            legalMinApplied={Boolean(idleEval.legalMinApplied)}
-            level={idleEval.level}
-            minuteYield={idleEval.minuteYield}
-            totalReward={Number(idleEval.totalReward ?? idleEval.netProfit + idleEval.tripCost)}
-            rewardExcludingTip={Number(idleEval.rewardExcludingTip ?? idleEval.unscaledFee)}
-            tipInput={tipInput}
-            onTipChange={setTipInput}
-            normalizeMoneyInput={normalizeMoneyInputDisplay}
-            estTimeInput={estTimeInput}
-            onEstTimeChange={setEstTimeInput}
-          />
+          >
+           <OfferSummary
+             evaluation={idleEval}
+             hasQuote={feeValue > 0}
+             placeholderRates={rules.placeholder}
+             batchCount={batchCount}
+             tipInput={tipInput}
+             onTipChange={setTipInput}
+             bonusInput={bonusInput}
+             onBonusChange={setBonusInput}
+             orderTimeInputs={orderTimeInputs}
+             onOrderTimeChange={(index, value) => setOrderTimeInputs((current) => {
+               const next = [...current];
+               next[index] = value;
+               return next;
+             })}
+             estTimeInput={estTimeInput}
+             onEstTimeChange={setEstTimeInput}
+           />
+          </IdlePanel>
           </>
         )}
 
@@ -1073,9 +1137,9 @@ export default function DeliveryDashboard() {
             completedOrders={completedOrders}
             sharedRunElapsedSeconds={runElapsedSeconds}
             projectedRemainingSeconds={projectedRemainingSeconds}
-            gpsStatusText={settings.gpsRecordEnabled ? 'GPS 記錄中' : 'GPS 已關閉'}
+            gpsStatusText={settings.gpsRecordEnabled ? GPS_STATUS_TEXT[gpsStatus] : 'GPS 已關閉'}
             runLowFeeWarning={idleEval.lowFeeWarning}
-            runMinExpectedFee={calcMinExpectedFee(batchCount, multiplier, orderType)}
+            runMinExpectedFee={calcMinExpectedFee(batchCount, multiplier, orderType, rules)}
             pendingQueueCount={pendingQueueCount}
             openQueueTab={() => setTab('queue')}
             longPressConfirmEnabled={settings.longPressConfirmEnabled}
@@ -1153,6 +1217,9 @@ export default function DeliveryDashboard() {
             settings={settings}
             hudAutoSimplifyOptions={HUD_AUTO_SIMPLE_SECONDS_OPTIONS}
             onUpdateSettings={updateSettings}
+            onHudEnabledChange={(enabled) => void handleHudEnabledChange(enabled)}
+            hudPermissionMissing={hudPermission === false}
+            hudError={hudError}
             onResetShift={handleNewShift}
             onExportDailySnapshots={handleExportDailySnapshots}
             hudPreview={hudLayout}

@@ -4,8 +4,8 @@
   "description": "外送接單、跑單估算、HUD 與 GPS 輔助的工具型 App。",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#191c21",
-  "theme_color": "#191c21",
+  "background_color": "#171318",
+  "theme_color": "#171318",
   "icons": [
     {
       "src": "/icons/icon-192x192.png",

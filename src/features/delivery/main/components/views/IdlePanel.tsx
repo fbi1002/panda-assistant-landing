@@ -19,7 +19,7 @@ interface IdleEvalConfig {
 }
 
 export interface IdlePanelProps {
-    allowCalculatorScroll: boolean;
+    children?: React.ReactNode;
     activeVehicle: VehicleProfile | null | undefined;
     activePowerMode: PowerMode;
     multiplierBaseFeeInput: string;
@@ -47,7 +47,7 @@ export interface IdlePanelProps {
 }
 
 export const IdlePanel = ({
-    allowCalculatorScroll,
+    children,
     activeVehicle,
     activePowerMode,
     multiplierBaseFeeInput,
@@ -75,22 +75,20 @@ export const IdlePanel = ({
 }: IdlePanelProps) => {
     const vehicleName = getVehicleDisplayName(activeVehicle);
     const activePowerModeLabel = POWER_MODE_LABEL[activePowerMode];
+    const monthlyFee = activeVehicle?.monthlyFixedCost ?? 0;
 
     return (
-        <div
-            className="page-content"
-            style={{
-                overflowY: allowCalculatorScroll ? 'auto' : 'hidden',
-                WebkitOverflowScrolling: 'touch',
-                paddingBottom: allowCalculatorScroll ? '5.5rem' : '4.85rem',
-                height: 'calc(100dvh - 4.5rem - env(safe-area-inset-bottom))',
-            }}
-        >
-            <section className="rounded-[1.25rem] border border-primary/20 bg-[linear-gradient(135deg,hsl(var(--primary)/0.16),hsl(var(--background))_65%)] px-4 py-3 shadow-[0_18px_45px_rgba(222,0,99,0.12)]">
+        <div className="space-y-3">
+            <section className="rounded-[1.25rem] border border-primary/20 bg-[linear-gradient(135deg,hsl(var(--primary)/0.16),hsl(var(--background))_65%)] px-4 py-3 shadow-[0_14px_30px_rgba(0,0,0,0.16)]">
                 <div className="flex items-center justify-between gap-3">
                     <div>
-                        <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-primary/70">Current Ride</p>
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-primary">目前車輛</p>
                         <p className="mt-1 text-base font-black text-foreground">{vehicleName}</p>
+                        {activePowerMode !== 'gas' && monthlyFee > 0 && (
+                            <p className="mt-1 text-xs font-semibold text-muted-foreground">
+                                月費 {monthlyFee.toLocaleString('zh-TW')} 元
+                            </p>
+                        )}
                     </div>
                     <div className="rounded-full border border-primary/20 bg-background/80 px-3 py-1 text-right shadow-sm">
                         <p className="text-[10px] font-semibold text-muted-foreground">動力模式</p>
@@ -102,7 +100,7 @@ export const IdlePanel = ({
                     <Input
                         type="text"
                         inputMode="decimal"
-                        className="h-10 border-primary/15 bg-background text-sm font-extrabold text-primary shadow-none focus-visible:ring-primary/25"
+                        className="h-10 border-input bg-background text-sm font-extrabold text-primary shadow-none focus-visible:ring-primary/25"
                         value={multiplierBaseFeeInput}
                         onChange={(event) => {
                             const normalized = normalizeDigitChars(event.target.value).replace(/[^0-9.]/g, '');
@@ -141,7 +139,7 @@ export const IdlePanel = ({
                     <div className="relative">
                         <Input
                             type="text"
-                            className="h-10 w-full rounded-xl border-primary/15 bg-background pl-9 text-sm shadow-none"
+                            className="h-10 w-full rounded-xl border-input bg-background pl-9 text-sm shadow-none"
                             placeholder="輸入黑名單地址、關鍵字或備註"
                             value={blacklistCheckInput}
                             onChange={(event) => setBlacklistCheckInput(event.target.value)}
@@ -188,7 +186,7 @@ export const IdlePanel = ({
                                 id="fee-input"
                                 type="tel"
                                 inputMode="numeric"
-                                className="h-16 rounded-[1.25rem] border-primary/15 bg-background pl-10 text-center text-[1.9rem] font-black tracking-tight shadow-none outdoor-boost outdoor-kpi"
+                                className="h-16 rounded-[1.25rem] border-input bg-background pl-10 text-center text-[1.9rem] font-black tracking-tight shadow-none outdoor-boost outdoor-kpi"
                                 value={feeInput}
                                 onChange={(event) => setFeeInput(normalizeMoneyInputDisplay(event.target.value))}
                                 placeholder="輸入總單金額"
@@ -203,13 +201,13 @@ export const IdlePanel = ({
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
-                        <div className="rounded-2xl border border-emerald-300/60 bg-emerald-100/70 px-3 py-2">
-                            <p className="text-[10px] font-semibold text-emerald-900/80">預估距離</p>
-                            <p className="mt-1 text-base font-black text-emerald-950">{estimatedKm.toFixed(1)} km</p>
+                        <div className="rounded-2xl border border-[#754b65] bg-[#3d2335] px-3 py-2">
+                            <p className="text-[10px] font-semibold text-[#ffd7ea]">預估距離</p>
+                            <p className="mt-1 text-base font-black text-[#ffd7ea]">{estimatedKm.toFixed(1)} km</p>
                         </div>
-                        <div className="rounded-2xl border border-sky-300/60 bg-sky-100/70 px-3 py-2">
-                            <p className="text-[10px] font-semibold text-sky-900/80">固定加給</p>
-                            <p className="mt-1 text-base font-black text-sky-950">${HUALIEN_FIXED_FEE.toFixed(0)}</p>
+                        <div className="rounded-2xl border border-border bg-secondary px-3 py-2">
+                            <p className="text-[10px] font-semibold text-muted-foreground">估算固定費</p>
+                            <p className="mt-1 text-base font-black text-foreground">${HUALIEN_FIXED_FEE.toFixed(0)}</p>
                         </div>
                     </div>
 
@@ -219,7 +217,7 @@ export const IdlePanel = ({
                             <p className="mt-1 text-base font-black text-foreground">${tripCost.toFixed(1)}</p>
                         </div>
                         <div className="rounded-2xl border border-primary/15 bg-primary/5 px-3 py-2">
-                            <p className="text-[10px] font-semibold text-primary/70">預估淨利</p>
+                            <p className="text-[10px] font-semibold text-primary">預估淨利</p>
                             <p className="mt-1 text-base font-black text-primary">${netProfit.toFixed(0)}</p>
                         </div>
                     </div>
@@ -239,16 +237,18 @@ export const IdlePanel = ({
                 </CardContent>
             </Card>
 
-            <div className="sticky bottom-0 z-20 mt-auto grid grid-cols-[auto_1fr] items-center gap-2 rounded-[1.25rem] border border-primary/20 bg-background/95 px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(0,0,0,0.16)] backdrop-blur">
+            {children}
+            <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 grid grid-cols-[auto_1fr] items-center gap-2 rounded-[1.25rem] border border-primary/20 bg-background/95 px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(0,0,0,0.16)] backdrop-blur">
                 <Button
                     variant="ghost"
                     size="icon"
+                    aria-label="清除算單輸入"
                     onClick={handleClearInputs}
                     className="h-12 w-12 rounded-2xl border border-border/70 bg-card outdoor-boost"
                 >
                     <Eraser className="h-4 w-4" />
                 </Button>
-                <Button className="h-12 rounded-2xl text-lg font-black tracking-wide outdoor-boost" onClick={handleStartDelivery}>
+                <Button className="h-12 rounded-2xl text-lg font-black tracking-wide outdoor-boost" onClick={handleStartDelivery} disabled={Number(feeInput) <= 0}>
                     <Rocket className="mr-2 h-5 w-5" />
                     開始跑單
                 </Button>

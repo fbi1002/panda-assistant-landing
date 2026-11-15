@@ -24,14 +24,12 @@ export type DeliveryAppState = 'idle' | 'running' | 'summary';
 /** 動力模式（決定成本模型）。 */
 export type PowerMode = 'gas' | 'ev_flat' | 'ev_metered';
 
-/** 車輛代號；目前固定主車/備用車兩台。 */
-export type VehicleId = 'vehicle1' | 'vehicle2';
+/** 車輛代號與戰績中的車輛關聯。 */
+export const VEHICLE_IDS = ['vehicle1', 'vehicle2', 'ionex-mig9'] as const;
+export type VehicleId = (typeof VEHICLE_IDS)[number];
 
 /** 距離來源；'estimated' 代表用隱藏里程費回推，不是 GPS 實測。 */
-export type DistanceSource = 'gps' | 'estimated';
-
-/** 執行期可用的車輛代號清單。 */
-export const VEHICLE_IDS: readonly VehicleId[] = ['vehicle1', 'vehicle2'];
+export type DistanceSource = 'gps' | 'estimated' | 'unavailable';
 
 /** 訂單（跑單中的單一待送站點）。 */
 export interface Order {
@@ -43,6 +41,7 @@ export interface Order {
   status: OrderStatus;
   /** 開始跑這一站的時間戳（ms）；0 代表還沒開始。 */
   startTime: number;
+  acceptedAt?: number;
   /** 實際花費秒數；未送達時為 0。 */
   actualDuration: number;
 }
@@ -79,6 +78,12 @@ export interface Run {
   /** 整趟平均 元/分。 */
   cpm: number;
   breakdown: RunBreakdownItem[];
+  /** 平台「預估報酬」合計（下單當下顯示的金額）；舊資料沒有此欄位。 */
+  estimatedReward?: number;
+  /** 依實際服務時間重算的報酬合計（每分鐘費率 × 實際分鐘）。 */
+  actualReward?: number;
+  /** 平台補的差額（= 最終發放 − 預估報酬，僅正值）。 */
+  payoutAdjustment?: number;
 }
 
 /**

@@ -54,6 +54,8 @@ public class MainActivity extends AppCompatActivity {
     private WebView webView;
     private GeolocationPermissions.Callback pendingGeoCallback;
     private String pendingGeoOrigin;
+    private final java.util.ArrayList<String> pendingLocationRequests = new java.util.ArrayList<>();
+    private boolean requestingLocation;
 
     private final BroadcastReceiver hudReceiver = new BroadcastReceiver() {
         @Override
@@ -125,9 +127,7 @@ public class MainActivity extends AppCompatActivity {
                 }
                 pendingGeoCallback = callback;
                 pendingGeoOrigin = origin;
-                ActivityCompat.requestPermissions(MainActivity.this,
-                        new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION},
-                        REQ_LOCATION);
+                requestLocationPermission();
             }
         });
 
@@ -151,8 +151,8 @@ public class MainActivity extends AppCompatActivity {
     private String buildStartUrl() {
         StringBuilder url = new StringBuilder("https://").append(ASSET_DOMAIN).append("/index.html");
         Intent intent = getIntent();
-        boolean hudOn = intent != null && intent.getBooleanExtra("hudOn", false);
-        boolean hudDebug = intent != null && intent.getBooleanExtra("hudDebug", false);
+        boolean hudOn = isDebuggable() && intent != null && intent.getBooleanExtra("hudOn", false);
+        boolean hudDebug = isDebuggable() && intent != null && intent.getBooleanExtra("hudDebug", false);
         if (hudOn || hudDebug) {
             url.append("?hudOn=").append(hudOn ? "1" : "0").append("&hudDebug=").append(hudDebug ? "1" : "0");
         }
@@ -163,8 +163,12 @@ public class MainActivity extends AppCompatActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (webView != null) {
-            webView.loadUrl(buildStartUrl());
+        if (webView != null && isDebuggable() && (intent.hasExtra("hudOn") || intent.hasExtra("hudDebug"))) {
+            String script = "(()=>{const url=new URL(location.href);"
+                    + (intent.hasExtra("hudOn") ? "url.searchParams.set('hudOn','" + (intent.getBooleanExtra("hudOn", false) ? "1" : "0") + "');" : "")
+                    + (intent.hasExtra("hudDebug") ? "url.searchParams.set('hudDebug','" + (intent.getBooleanExtra("hudDebug", false) ? "1" : "0") + "');" : "")
+                    + "history.replaceState(null,'',url);dispatchEvent(new Event('deliveryHudDebugChanged'));})()";
+            webView.evaluateJavascript(script, null);
         }
         dispatchIntentAction(intent);
     }
@@ -174,13 +178,24 @@ public class MainActivity extends AppCompatActivity {
      * 效果等同使用者按下覆蓋層按鈕，供回歸測試使用（不需依賴座標）。
      */
     private void dispatchIntentAction(Intent intent) {
-        if (intent == null) {
-            return;
-        }
+        if (!isDebuggable() || intent == null) return;
         String action = intent.getStringExtra("dispatchAction");
         if (action != null && !action.isEmpty()) {
-            HudOverlayService.enqueueExternalAction(action);
+            HudOverlayService.enqueueExternalAction(action, intent.getStringExtra("dispatchActionId"),
+                    intent.getStringExtra("dispatchOrderId"));
         }
+    }
+
+    private boolean isDebuggable() {
+        return (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+    }
+
+    private void requestLocationPermission() {
+        if (requestingLocation) return;
+        requestingLocation = true;
+        ActivityCompat.requestPermissions(this,
+                new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION},
+                REQ_LOCATION);
     }
 
     private boolean hasLocationPermission() {
@@ -192,13 +207,17 @@ public class MainActivity extends AppCompatActivity {
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_LOCATION) {
-            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            requestingLocation = false;
+            boolean granted = hasLocationPermission();
             if (pendingGeoCallback != null) {
                 pendingGeoCallback.invoke(pendingGeoOrigin, granted, false);
                 pendingGeoCallback = null;
                 pendingGeoOrigin = null;
             }
-            resolveLastBridge(granted ? "{\"granted\":true}" : "{\"granted\":false}");
+            for (String bridgeId : pendingLocationRequests) {
+                resolveBridge(bridgeId, true, "{\"granted\":" + granted + "}");
+            }
+            pendingLocationRequests.clear();
         }
     }
 
@@ -239,13 +258,10 @@ public class MainActivity extends AppCompatActivity {
     /* JS → 原生                                                           */
     /* ------------------------------------------------------------------ */
 
-    private String lastBridgeId;
-
     private final class NativeBridge {
 
         @JavascriptInterface
         public void request(String id, String plugin, String method, String argsJson) {
-            lastBridgeId = id;
             runOnUiThread(() -> handleRequest(id, plugin, method, argsJson));
         }
     }
@@ -268,12 +284,15 @@ public class MainActivity extends AppCompatActivity {
                         if (hasLocationPermission()) {
                             resolveBridge(id, true, "{\"granted\":true}");
                         } else {
-                            ActivityCompat.requestPermissions(MainActivity.this,
-                                    new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION},
-                                    REQ_LOCATION);
+                            pendingLocationRequests.add(id);
+                            requestLocationPermission();
                         }
+                    } else if ("openAppSettings".equals(method)) {
+                        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName())));
+                        resolveBridge(id, true, "null");
                     } else {
-                        resolveBridge(id, true, "{}");
+                        resolveBridge(id, false, "{\"reason\":\"location_tracking_owned_by_webview\"}");
                     }
                     return;
                 case "App":
@@ -288,43 +307,42 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void handleHudRequest(String id, String method, String argsJson) {
-        Log.i(TAG, "hud request " + method + " argsLen=" + (argsJson == null ? 0 : argsJson.length()) + " overlayAllowed=" + canDrawOverlay());
+    private void handleHudRequest(String id, String method, String argsJson) throws org.json.JSONException {
         Intent intent = new Intent(this, HudOverlayService.class);
         switch (method) {
             case "showHud":
-                intent.setAction(HudOverlayService.ACTION_SHOW);
-                intent.putExtra(HudOverlayService.EXTRA_PAYLOAD, argsJson);
-                startForegroundService(intent);
-                resolveBridge(id, true, "{}");
-                return;
             case "updateHud":
-                intent.setAction(HudOverlayService.ACTION_UPDATE);
+                if (!canDrawOverlay()) {
+                    resolveBridge(id, false, "{\"reason\":\"overlay_permission_denied\"}");
+                    return;
+                }
+                intent.setAction("showHud".equals(method) ? HudOverlayService.ACTION_SHOW : HudOverlayService.ACTION_UPDATE);
                 intent.putExtra(HudOverlayService.EXTRA_PAYLOAD, argsJson);
-                startForegroundService(intent);
-                resolveBridge(id, true, "{}");
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent);
+                else startService(intent);
+                resolveBridge(id, true, "null");
                 return;
             case "hideHud":
-                intent.setAction(HudOverlayService.ACTION_HIDE);
-                startService(intent);
-                resolveBridge(id, true, "{}");
+                stopService(intent);
+                resolveBridge(id, true, "null");
                 return;
-            case "checkPermission":
             case "requestOverlayPermission":
+                if (!canDrawOverlay()) {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:" + getPackageName())));
+                }
                 resolveBridge(id, true, "{\"granted\":" + canDrawOverlay() + "}");
                 return;
-            case "consumeHudAction": {
-                // 契約：前端期待 { action: string }（browser no-op 也回 {action:''}）。
-                // 早期版本回裸字串，導致 JS 取 result.action 得到 undefined，
-                // 動作被靜默丟棄（HUD 按了沒反應）。
-                String action = HudOverlayService.consumeAction();
-                Log.i(TAG, "consumeHudAction -> [" + action + "]");
-                String payload = "{\"action\":" + JSONObject.quote(action == null ? "" : action) + "}";
-                resolveBridge(id, true, payload);
+            case "checkPermission":
+                resolveBridge(id, true, "{\"granted\":" + canDrawOverlay() + "}");
                 return;
-            }
+            case "consumeHudAction":
+                JSONObject action = HudOverlayService.consumeAction();
+                resolveBridge(id, true, action == null ? "{\"action\":\"\"}" : action.toString());
+                return;
             case "getDiagnostics":
-                resolveBridge(id, true, HudOverlayService.diagnosticsJson());
+                JSONObject options = new JSONObject(argsJson == null ? "{}" : argsJson);
+                resolveBridge(id, true, HudOverlayService.diagnosticsJson(options.optInt("limit", 10)));
                 return;
             default:
                 resolveBridge(id, true, "{}");
@@ -384,12 +402,6 @@ public class MainActivity extends AppCompatActivity {
             }
         } catch (Exception error) {
             Toast.makeText(this, "已儲存到 " + file.getAbsolutePath(), Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private void resolveLastBridge(String payload) {
-        if (lastBridgeId != null) {
-            resolveBridge(lastBridgeId, true, payload);
         }
     }
 

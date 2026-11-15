@@ -146,10 +146,10 @@ export const decideHudIntent = (action: HudAction, context: HudDecisionContext):
 
 /**
  * 去重器：native 重送（ack 遺失）時，我們只套用第一次。
- * 同一 raw 字串在視窗內重複出現就丟棄，並記錄被丟棄次數供除錯面板顯示。
+ * 識別碼保留最近 128 筆；舊版字串以短時間窗去重。
  */
 export interface HudActionDeduper {
-  accept: (raw: string, now?: number) => boolean;
+  accept: (raw: string, now?: number, actionId?: string) => boolean;
   droppedCount: () => number;
   acceptedCount: () => number;
   reset: () => void;
@@ -158,6 +158,7 @@ export interface HudActionDeduper {
 
 export const createHudActionDeduper = (windowMs: number = HUD_ACTION_DEDUPE_WINDOW_MS): HudActionDeduper => {
   const recent = new Map<string, number>();
+  const actionIds = new Set<string>();
   let dropped = 0;
   let accepted = 0;
 
@@ -168,7 +169,18 @@ export const createHudActionDeduper = (windowMs: number = HUD_ACTION_DEDUPE_WIND
   };
 
   return {
-    accept: (raw: string, now: number = Date.now()) => {
+    accept: (raw: string, now: number = Date.now(), actionId?: string) => {
+      if (actionId) {
+        if (actionIds.has(actionId)) {
+          dropped += 1;
+          return false;
+        }
+        actionIds.add(actionId);
+        const oldest = actionIds.values().next().value;
+        if (actionIds.size > 128 && oldest) actionIds.delete(oldest);
+        accepted += 1;
+        return true;
+      }
       const key = typeof raw === 'string' ? raw.trim() : '';
       if (!key) return false;
       prune(now);
@@ -185,6 +197,7 @@ export const createHudActionDeduper = (windowMs: number = HUD_ACTION_DEDUPE_WIND
     acceptedCount: () => accepted,
     reset: () => {
       recent.clear();
+      actionIds.clear();
       dropped = 0;
       accepted = 0;
     },

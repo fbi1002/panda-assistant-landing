@@ -12,7 +12,7 @@ import { VEHICLE_IDS } from '@/features/delivery/main/types';
 /** 動力模式的中文標籤（key 必須是 PowerMode，元件直接以索引取值）。 */
 export const POWER_MODE_LABEL: Record<PowerMode, string> = {
   gas: '油車',
-  ev_flat: '電車吃到飽',
+  ev_flat: '電車月租方案',
   ev_metered: '電車按量計費',
 };
 
@@ -32,7 +32,7 @@ export type PowerModeCostDefaults = Pick<
 /**
  * 各動力模式的預設成本模型：
  * - gas（油車）：油價 30 元/L、油耗 35 km/L、每月固定成本 0、耗材 1.5 元/km
- * - ev_flat（吃到飽）：每月固定 499、耗材 0.6 元/km、無電池成本
+ * - ev_flat（月租）：月費獨立設定，預設耗材 0.6 元/km
  * - ev_metered（按量計費）：每月固定 319、電池 1.5 + 耗材 0.6 元/km
  */
 export const getPowerModeCostDefaults = (powerMode: PowerMode): PowerModeCostDefaults => {
@@ -65,7 +65,7 @@ export const getPowerModeCostDefaults = (powerMode: PowerMode): PowerModeCostDef
 
 /** 車輛是否為合法的 VehicleId。 */
 export const isVehicleId = (value: unknown): value is VehicleId =>
-  value === 'vehicle1' || value === 'vehicle2';
+  VEHICLE_IDS.some((id) => id === value);
 
 /** 把任意輸入正規化成 VehicleId（不合法時退回主車）。 */
 export const normalizeVehicleId = (value: unknown): VehicleId =>
@@ -124,10 +124,41 @@ export const createDefaultVehicle = (
   ...getPowerModeCostDefaults(powerMode),
 });
 
+const GP125_PRESET = createDefaultVehicle('vehicle1', 'gas', '光陽', 'GP 125');
+const VIVA_PRESET = createDefaultVehicle('vehicle2', 'ev_metered', 'Gogoro', 'VIVA');
+const IONEX_MIG9_PRESET: VehicleProfile = {
+  ...createDefaultVehicle('ionex-mig9', 'ev_flat', 'Ionex', 'MIG9'),
+  monthlyFixedCost: 498,
+};
+
+/** 新安裝選用 MIG9。升級時只替換未調整過的預設選擇。 */
+export const resolveVehicleSelection = (
+  storedVehicles?: VehicleProfile[],
+  activeVehicleId?: VehicleId,
+  hasActiveRun = false
+): { vehicles: VehicleProfile[]; activeVehicleId: VehicleId } => {
+  const existing = storedVehicles?.filter((vehicle) => vehicle && isVehicleId(vehicle.id)) ?? [];
+  if (!existing.length) {
+    return {
+      vehicles: [IONEX_MIG9_PRESET, GP125_PRESET, VIVA_PRESET],
+      activeVehicleId: IONEX_MIG9_PRESET.id,
+    };
+  }
+
+  const hasIonex = existing.some(({ id }) => id === IONEX_MIG9_PRESET.id);
+  const selected = existing.find(({ id }) => id === activeVehicleId) ?? existing[0];
+  const wasDefault = (Object.keys(GP125_PRESET) as (keyof VehicleProfile)[])
+    .every((key) => selected[key] === GP125_PRESET[key]);
+  return {
+    vehicles: hasIonex ? existing : [IONEX_MIG9_PRESET, ...existing],
+    activeVehicleId: !hasIonex && !hasActiveRun && wasDefault ? IONEX_MIG9_PRESET.id : selected.id,
+  };
+};
+
 /**
  * 每公里變動成本（元/km）：
  * - gas：油價 ÷ 油耗 + 耗材
- * - ev_flat：只算耗材（電池已含在月費）
+ * - ev_flat：只計耗材，月租和可能的超額費用另列
  * - ev_metered：電池 + 耗材
  * 皆以 max(0, …) 收斂，油耗 ≤ 0 時只計耗材。
  */

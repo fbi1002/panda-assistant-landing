@@ -15,6 +15,7 @@ import {
   createDefaultVehicle,
   formatDurationText,
   getVehicleDisplayName,
+  resolveVehicleSelection,
   toMonthKeyFromDateKey,
 } from '@/features/delivery/main/lib/settings-utils';
 import {
@@ -147,6 +148,30 @@ test('settings-utils：每公里成本依動力模式計算', () => {
   assert.equal(calcVehicleVariableCostPerKm(null), 0);
 });
 
+test('新安裝預設 Ionex MIG9，月費與每公里成本分開', () => {
+  const { vehicles, activeVehicleId } = resolveVehicleSelection();
+  assert.equal(activeVehicleId, 'ionex-mig9');
+  assert.equal(getVehicleDisplayName(vehicles[0]), 'Ionex MIG9');
+  assert.equal(vehicles[0].monthlyFixedCost, 498);
+  close(calcVehicleVariableCostPerKm(vehicles[0]), 0.6);
+});
+
+test('加入 MIG9 預設時保留既有車輛和自訂選擇', () => {
+  const stock = createDefaultVehicle('vehicle1', 'gas', '光陽', 'GP 125');
+  const backup = createDefaultVehicle('vehicle2', 'ev_metered', 'Gogoro', 'VIVA');
+  const legacyVehicles = [stock, backup];
+  const upgraded = resolveVehicleSelection(legacyVehicles, stock.id);
+  assert.equal(upgraded.activeVehicleId, 'ionex-mig9');
+  assert.deepEqual(upgraded.vehicles.slice(1), legacyVehicles);
+  assert.equal(resolveVehicleSelection(legacyVehicles, stock.id, true).activeVehicleId, stock.id);
+  assert.equal(resolveVehicleSelection(legacyVehicles, backup.id).activeVehicleId, backup.id);
+
+  const edited = { ...stock, gasPricePerL: 32 };
+  assert.equal(resolveVehicleSelection([edited, backup], edited.id).activeVehicleId, edited.id);
+  const ionex = { ...upgraded.vehicles[0], monthlyFixedCost: 520 };
+  assert.equal(resolveVehicleSelection([ionex, stock, backup], ionex.id).vehicles[0].monthlyFixedCost, 520);
+});
+
 test('settings-utils：顯示名稱與時長格式', () => {
   const vehicle = createDefaultVehicle('vehicle1', 'ev_flat', '預設車輛', '預設');
   assert.equal(vehicle.name, '預設車輛 預設');
@@ -240,7 +265,7 @@ test('run-utils：戰績 CSV 具備 16 欄與 breakdown 展開', () => {
   const lines = result.content.split('\n');
   assert.equal(lines[0].replace('\uFEFF', '').split(',').length, 16);
   assert.equal(lines.length, 3);
-  assert.ok(result.fileName.startsWith('熊貓跑單輔助_西元'));
+  assert.ok(result.fileName.startsWith('接單輔助程式_西元'));
   assert.ok(result.fileName.endsWith('_戰績匯出.csv'));
 });
 
