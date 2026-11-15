@@ -20,6 +20,7 @@ import {
   RUN_SNAPSHOT_KEY,
   RUN_SNAPSHOT_MAX_AGE_MS,
 } from '@/features/delivery/main/lib/storage-keys';
+import { resolveRestoredRunTiming } from '@/features/delivery/main/lib/run-snapshot';
 import {
   calcBaseCost,
   calcMinExpectedFee,
@@ -151,6 +152,8 @@ interface RunSnapshot {
   distanceResetUsed: boolean;
   hasGpsFix?: boolean;
   savedAt: number;
+  /** 存檔當下已累計秒數；新式快照才有（舊資料用 savedAt − startTime 推算）。 */
+  elapsedSeconds?: number;
   feeInput: string;
   estTimeInput: string;
   batchCount: number;
@@ -273,9 +276,22 @@ export default function DeliveryDashboard() {
   // ---------------------------------------------------------------- hydration
   useEffect(() => {
     const savedRun = readJson<RunSnapshot>(RUN_SNAPSHOT_KEY);
-    const runAge = Date.now() - (savedRun?.savedAt ?? 0);
+    const nowMs = Date.now();
+    // 快照原本只存 startTime，App 關閉期間會被算進工時（實測隔 3 小時顯示 191 分）。
+    // 還原時把 startTime 平移到「now − 已累計秒數」，關閉期間不計入。
+    const restoredTiming = savedRun
+      ? resolveRestoredRunTiming(
+          {
+            startTime: savedRun.startTime ?? 0,
+            savedAt: savedRun.savedAt ?? 0,
+            elapsedSeconds: savedRun.elapsedSeconds,
+          },
+          nowMs,
+          RUN_SNAPSHOT_MAX_AGE_MS
+        )
+      : null;
     const snapshot = savedRun && Array.isArray(savedRun.orders) && savedRun.orders.length > 0
-      && runAge > 0 && runAge < RUN_SNAPSHOT_MAX_AGE_MS ? savedRun : null;
+      && restoredTiming !== null && !restoredTiming.expired ? savedRun : null;
     const stored = readJson<PersistedData>(DATA_KEY) ?? readJson<PersistedData>(LEGACY_DATA_KEY);
     if (stored) {
       const merged: PersistedData = {
@@ -298,7 +314,7 @@ export default function DeliveryDashboard() {
     if (snapshot) {
       setOrders(snapshot.orders);
       setCurrentLegIndex(snapshot.currentLegIndex ?? 0);
-      setRunStartTime(snapshot.startTime ?? Date.now());
+      setRunStartTime(restoredTiming ? restoredTiming.startTime : snapshot.startTime ?? Date.now());
       setRunDistanceKm(snapshot.distanceKm ?? 0);
       setHasGpsFix(snapshot.hasGpsFix ?? (snapshot.distanceKm ?? 0) > 0);
       setDistanceResetUsed(bool(snapshot.distanceResetUsed));
@@ -322,26 +338,70 @@ export default function DeliveryDashboard() {
       if (typeof window !== 'undefined') window.localStorage.removeItem(RUN_SNAPSHOT_KEY);
       return;
     }
-    const snapshot: RunSnapshot = {
-      orders,
-      currentLegIndex,
-      startTime: runStartTime,
-      distanceKm: runDistanceKm,
-      distanceResetUsed,
-      hasGpsFix,
-      savedAt: Date.now(),
-      feeInput,
-      estTimeInput,
-      batchCount,
+    const saveSnapshot = () => {
+      const snapshot: RunSnapshot = {
+        orders,
+        currentLegIndex,
+        startTime: runStartTime,
+        distanceKm: runDistanceKm,
+        distanceResetUsed,
+        hasGpsFix,
+        savedAt: Date.now(),
+        elapsedSeconds: Math.max(0, Math.round((Date.now() - runStartTime) / 1000)),
+        feeInput,
+        estTimeInput,
+        batchCount,
+      };
+      writeJson(RUN_SNAPSHOT_KEY, snapshot);
     };
-    writeJson(RUN_SNAPSHOT_KEY, snapshot);
+    saveSnapshot();
+    // 跑單中每 15 秒刷新 savedAt / elapsedSeconds：若只在狀態變更時寫入，
+    // 長時間沒換站的話 elapsedSeconds 會停在起跑那一刻（實測：跑 6 秒被停，還原後歸零）。
+    const timer = window.setInterval(saveSnapshot, 15000);
+    return () => window.clearInterval(timer);
   }, [hydrated, appState, orders, currentLegIndex, runStartTime, runDistanceKm, distanceResetUsed, hasGpsFix, feeInput, estTimeInput, batchCount]);
 
-  // -------------------------------------------------------------- clock/undo
+  // 關閉頁面／切到背景時立刻寫入快照：React 的 effect 可能還沒跑到就被系統砍掉
+  // （Codex 稽核時觀察到「輸入後立刻 ADB 強制停止」偶爾掉資料）。
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const flush = () => {
+      if (appState !== 'running' || orders.length === 0) return;
+      const elapsedSeconds = Math.max(0, Math.round((Date.now() - runStartTime) / 1000));
+      writeJson(RUN_SNAPSHOT_KEY, {
+        orders,
+        currentLegIndex,
+        startTime: runStartTime,
+        distanceKm: runDistanceKm,
+        distanceResetUsed,
+        hasGpsFix,
+        savedAt: Date.now(),
+        elapsedSeconds,
+        feeInput,
+        estTimeInput,
+        batchCount,
+      });
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [appState, orders, currentLegIndex, runStartTime, runDistanceKm, distanceResetUsed, hasGpsFix, feeInput, estTimeInput, batchCount]);
+
+  // -------------------------------------------------------------- clock/undo
+  // 只在「有東西需要每跳秒更新」時才跑計時器：跑單中，或 undo 倒數進行中。
+  // 之前是無條件每秒 setNow，導致閒置時整個頁面（含 800+ 行的戰績頁）每秒重繪。
+  useEffect(() => {
+    if (appState !== 'running' && !pendingUndo) return;
+    setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [appState, pendingUndo]);
 
   useEffect(() => {
     if (!pendingUndo) return;
