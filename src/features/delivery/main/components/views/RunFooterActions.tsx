@@ -29,12 +29,14 @@ export const RunFooterActions = ({
                     <span className="flex items-center justify-center gap-1">
                         <Ban className="h-4 w-4" />
                         取消
+                        長按
                     </span>
                 </LongPressActionButton>
             ) : (
                 <Button variant="destructive" className="h-12 rounded-2xl text-xs font-bold outdoor-boost" onClick={handleCancelRun}>
                     <Ban className="h-4 w-4" />
                     取消
+                    長按
                 </Button>
             )}
             <Button variant="secondary" className="h-12 rounded-2xl text-xs font-bold outdoor-boost" onClick={() => setActiveModal('addOn')}>
@@ -50,6 +52,7 @@ export const RunFooterActions = ({
                     <span className="flex items-center justify-center gap-1">
                         <Flag className="h-4 w-4" />
                         完成
+                        長按
                     </span>
                 </LongPressActionButton>
             ) : (

@@ -797,8 +797,13 @@ export default function DeliveryDashboard() {
   }, [pendingUndo]);
 
   const handleCancelRun = useCallback(() => {
-    setPendingUndo({
-      type: 'cancel',
+    /**
+     * 注意順序：`resetRunState()` 內部會 `setPendingUndo(null)`，
+     * 所以必須先重置、再寫入 undo 快照，否則「取消」後 8 秒復原列永遠不會出現
+     * （實測：取消成功但無法復原）。
+     */
+    const snapshot = {
+      type: 'cancel' as const,
       expiresAt: Date.now() + 8000,
       createdAt: Date.now(),
       order: null,
@@ -807,8 +812,9 @@ export default function DeliveryDashboard() {
       currentLegIndexBefore: currentLegIndex,
       appStateBefore: appState,
       distanceKmBefore: runDistanceKm,
-    });
+    };
     resetRunState();
+    setPendingUndo(snapshot);
   }, [appState, currentLegIndex, orders, resetRunState, runDistanceKm]);
 
   const handleAddOnConfirm = useCallback(
