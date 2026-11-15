@@ -133,6 +133,7 @@ public class MainActivity extends AppCompatActivity {
 
         webView.addJavascriptInterface(new NativeBridge(), "DSHBridge");
         webView.loadUrl(buildStartUrl());
+        dispatchIntentAction(getIntent());
 
         IntentFilter filter = new IntentFilter(HudOverlayService.BROADCAST_EVENT);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -164,6 +165,21 @@ public class MainActivity extends AppCompatActivity {
         setIntent(intent);
         if (webView != null) {
             webView.loadUrl(buildStartUrl());
+        }
+        dispatchIntentAction(intent);
+    }
+
+    /**
+     * 自動化入口：`--es dispatchAction "start_delivery:105|2"` 會把動作直接排進 HUD 佇列，
+     * 效果等同使用者按下覆蓋層按鈕，供回歸測試使用（不需依賴座標）。
+     */
+    private void dispatchIntentAction(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        String action = intent.getStringExtra("dispatchAction");
+        if (action != null && !action.isEmpty()) {
+            HudOverlayService.enqueueExternalAction(action);
         }
     }
 

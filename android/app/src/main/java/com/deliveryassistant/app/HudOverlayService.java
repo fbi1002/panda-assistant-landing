@@ -66,6 +66,16 @@ public class HudOverlayService extends Service {
         return action == null ? "" : action;
     }
 
+    /**
+     * 測試/自動化入口：把動作直接放進佇列（等價於使用者按了 HUD 按鈕）。
+     * 用法：`adb shell am start -n com.deliveryassistant.app/.MainActivity --es dispatchAction "start_delivery:105|2"`
+     * 目的是讓回歸測試不必依賴覆蓋層的像素座標；正常使用不會用到。
+     */
+    public static void enqueueExternalAction(String action) {
+        Log.i(TAG, "enqueueExternalAction " + action);
+        pushAction(action);
+    }
+
     private static synchronized void pushAction(String action) {
         if (action == null || action.isEmpty()) {
             return;
@@ -105,6 +115,8 @@ public class HudOverlayService extends Service {
 
     private String currentMode = "full";
     private String hudState = "idle";
+    private String renderedMode = null;
+    private String renderedState = null;
     private boolean autoSimplified = false;
     private int sizePercent = 100;
     private int widthDp = 300;
@@ -297,12 +309,24 @@ public class HudOverlayService extends Service {
             Log.w(TAG, "overlay permission missing");
             return;
         }
+        // 重要：只有「版型」改變（full/simple 或 idle/running）才重建視窗。
+        // 每次狀態更新都 remove+add 的話，重建瞬間的點擊會被吞掉，
+        // 實機表現就是「HUD 按了有時沒反應」。
+        boolean sameLayout = overlayView != null
+                && currentMode.equals(renderedMode)
+                && hudState.equals(renderedState);
+        if (sameLayout) {
+            renderPayload();
+            return;
+        }
         removeOverlay();
         if ("simple".equals(currentMode)) {
             overlayView = buildSimpleView();
         } else {
             overlayView = buildFullView();
         }
+        renderedMode = currentMode;
+        renderedState = hudState;
         try {
             windowManager.addView(overlayView, baseParams(
                     "simple".equals(currentMode) ? dp(72) : Math.max(dp(220), dp(widthDp)),
@@ -338,6 +362,8 @@ public class HudOverlayService extends Service {
             }
             overlayView = null;
         }
+        renderedMode = null;
+        renderedState = null;
         removeEditor();
     }
 
