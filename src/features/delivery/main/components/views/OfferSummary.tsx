@@ -130,7 +130,12 @@ export function OfferSummary({
             </p>
             {legalShortfall > 0 && <p>{evaluation.bonusKnown ? '與下限差額' : '至少低於下限'} {money(legalShortfall)}</p>}
             {legalCheck === 'fixed-only' && <p>填寫{batchCount > 1 ? '各單服務時間' : '預估時間'}後可試算時間下限。</p>}
-            {batchCount > 1 && <p>整批金額僅供對照，請核對平台逐單明細。</p>}
+            {batchCount > 1 && (
+              <p>
+                疊單：平台只給一個總額（你看到的就是這個數字），法定下限是<b>逐單分開計算</b>後加總
+                （每單至少 45 元）；報酬低於下限時可向平台確認。
+              </p>
+            )}
           </div>
         )}
       </CardContent>

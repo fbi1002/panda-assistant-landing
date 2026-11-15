@@ -742,81 +742,23 @@ public class HudOverlayService extends Service {
         panel.addView(fee);
 
         final int[] count = {1};
-        // 逐單金額：夾單／疊單常是不同金額（53.09、61.26），所以要能一單一單輸入。
-        final String[] orderAmounts = {"", "", ""};
-        final int[] editingIndex = {0};
-        TextView targetLabel = new TextView(this);
-        targetLabel.setTextColor(getColor(R.color.hud_highlight));
-        targetLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        targetLabel.setPadding(0, dp(6), 0, 0);
-        targetLabel.setText("正在輸入：第 1 單");
-
         Button[] countButtons = new Button[3];
         LinearLayout countRow = new LinearLayout(this);
         countRow.setOrientation(LinearLayout.HORIZONTAL);
-
-        // 切換正在編輯的單（會先存回目前這單的金額）。
-        Runnable[] switchTo = new Runnable[1];
-        LinearLayout[] slotsRowRef = new LinearLayout[1];
-        Runnable[] refreshSlots = new Runnable[1];
-        refreshSlots[0] = () -> {
-            if (slotsRowRef[0] != null) {
-                for (int i = 0; i < orderAmounts.length; i++) {
-                    View child = slotsRowRef[0].getChildAt(i);
-                    if (child instanceof Button) {
-                        Button slotButton = (Button) child;
-                        String shown = orderAmounts[i] == null || orderAmounts[i].isEmpty() ? "--" : orderAmounts[i];
-                        slotButton.setText("第" + (i + 1) + "單 " + shown);
-                        slotButton.setSelected(i == editingIndex[0] && i < count[0]);
-                        slotButton.setVisibility(i < count[0] ? View.VISIBLE : View.GONE);
-                    }
-                }
-            }
-            targetLabel.setText("正在輸入：第 " + (editingIndex[0] + 1) + " 單");
-        };
-
         for (int index = 1; index <= 3; index++) {
             final int value = index;
             Button countButton = hudButton(value + " 單", getColor(R.color.hud_secondary));
             countButton.setSelected(value == count[0]);
             countButtons[value - 1] = countButton;
             countButton.setOnClickListener(view -> {
-                orderAmounts[editingIndex[0]] = fee.getText().toString().trim();
                 countButtons[count[0] - 1].setSelected(false);
                 count[0] = value;
                 countButton.setSelected(true);
-                if (editingIndex[0] >= count[0]) {
-                    editingIndex[0] = 0;
-                }
-                fee.setText(orderAmounts[editingIndex[0]] == null ? "" : orderAmounts[editingIndex[0]]);
-                refreshSlots[0].run();
             });
             countRow.addView(countButton);
         }
         panel.addView(countRow);
-
-        LinearLayout slotsRow = new LinearLayout(this);
-        slotsRow.setOrientation(LinearLayout.HORIZONTAL);
-        slotsRow.setPadding(0, dp(4), 0, 0);
-        slotsRowRef[0] = slotsRow;
-        for (int index = 0; index < 3; index++) {
-            final int slot = index;
-            Button slotButton = hudButton("第" + (index + 1) + "單 --", getColor(R.color.hud_secondary));
-            LinearLayout.LayoutParams slotParams = (LinearLayout.LayoutParams) slotButton.getLayoutParams();
-            slotParams.height = dp(40);
-            slotButton.setLayoutParams(slotParams);
-            slotButton.setOnClickListener(view -> {
-                orderAmounts[editingIndex[0]] = fee.getText().toString().trim();
-                editingIndex[0] = Math.min(slot, count[0] - 1);
-                fee.setText(orderAmounts[editingIndex[0]] == null ? "" : orderAmounts[editingIndex[0]]);
-                fee.setSelection(fee.getText().length());
-                refreshSlots[0].run();
-            });
-            slotsRow.addView(slotButton);
-        }
-        refreshSlots[0].run();
-        panel.addView(targetLabel);
-        panel.addView(slotsRow);
+        // 逐單金額：夾單／疊單常是不同金額（53.09、61.26），所以要能一單一單輸入。
 
         // 懸浮窗叫不出系統鍵盤（實測 mInputShown=false），所以輸入只能靠這組最小數字鍵。
         String[][] keypad = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {".", "0", "⌫"}};
@@ -855,32 +797,20 @@ public class HudOverlayService extends Service {
         confirmRow.setPadding(0, dp(6), 0, 0);
         Button confirm = hudButton("確認", getColor(R.color.hud_action));
         confirm.setOnClickListener(view -> {
-            orderAmounts[editingIndex[0]] = fee.getText().toString().trim();
-            StringBuilder amountsBuilder = new StringBuilder();
-            for (int slot = 0; slot < count[0]; slot++) {
-                String part = orderAmounts[slot] == null ? "" : orderAmounts[slot].trim();
-                double parsed = 0;
-                try {
-                    parsed = Double.parseDouble(part);
-                } catch (Exception ignored) {
-                }
-                if (part.isEmpty() || parsed <= 0) {
-                    // 逐單金額沒填完就不送出，避免「按了卻沒寫入」。
-                    label.setText("請輸入第 " + (slot + 1) + " 單的金額");
-                    label.setTextColor(getColor(R.color.hud_highlight));
-                    editingIndex[0] = slot;
-                    fee.setText(part);
-                    fee.requestFocus();
-                    refreshSlots[0].run();
-                    return;
-                }
-                if (amountsBuilder.length() > 0) {
-                    amountsBuilder.append("+");
-                }
-                amountsBuilder.append(part);
+            String amount = fee.getText().toString().trim();
+            double parsedAmount = 0;
+            try {
+                parsedAmount = Double.parseDouble(amount);
+            } catch (Exception ignored) {
             }
-            String amount = amountsBuilder.toString();
-            Log.i(TAG, "editor confirm kind=" + kind + " amounts=" + amount + " count=" + count[0]);
+            if (amount.isEmpty() || parsedAmount <= 0) {
+                // 未填金額就不送出（避免「按了卻沒寫入」）。
+                label.setText("請先輸入大於 0 的金額");
+                label.setTextColor(getColor(R.color.hud_highlight));
+                fee.requestFocus();
+                return;
+            }
+            Log.i(TAG, "editor confirm kind=" + kind + " amount=" + amount + " count=" + count[0]);
             pushAction(kind + ":" + amount + "|" + count[0]);
             removeEditor();
             hideIme();
