@@ -105,15 +105,18 @@ export const SortablePendingOrderCard = ({
                         </div>
                     </div>
                     <div className="rounded-lg bg-primary/10 border border-primary/30 px-2 py-2 text-center">
-                        <div className="text-[11px] text-primary/80">平台結算</div>
-                        <div className="text-xl font-black leading-tight tabular-nums text-primary">{view.payoutLabel}</div>
-                        <div className="text-[10px] leading-tight text-muted-foreground">max(預估, 實際)</div>
+                        <div className="text-[11px] text-primary/80">實際金額</div>
+                        <div className="text-xl font-black leading-tight tabular-nums text-primary">{view.actualLabel}</div>
+                        <div className="text-[10px] leading-tight text-muted-foreground">{view.actualCaption}</div>
                     </div>
                 </div>
 
                 <div className="rounded-lg border border-dashed border-border/80 bg-background/60 px-2 py-1.5">
                     <div className="text-[10px] font-semibold text-muted-foreground">實際算法</div>
                     <div className="text-[11px] leading-snug tabular-nums text-foreground/90">{view.actualFormula}</div>
+                    {view.bonusNote && (
+                        <div className="mt-0.5 text-[10px] font-semibold text-primary/90">{view.bonusNote}</div>
+                    )}
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-muted-foreground">

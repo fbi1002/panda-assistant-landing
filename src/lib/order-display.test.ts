@@ -124,3 +124,39 @@ test('30 秒規則：29 秒不計、30 秒進 1 分', () => {
   assert.equal(at29.actualMinutes, 0);
   assert.equal(at30.actualMinutes, 1);
 });
+
+test('實際金額：從 45 元起算、隨服務時間往上加（不是取 max）', () => {
+  const order = { fee: 200, estTime: 10, status: 'active' as const, startTime: T0, acceptedAt: T0, actualDuration: 0 };
+  const at5 = describeOrderCard({ order, now: T0 + minutes(5), isActive: true, rules: ACT });
+  const at12 = describeOrderCard({ order, now: T0 + minutes(12), isActive: true, rules: ACT });
+  const at20 = describeOrderCard({ order, now: T0 + minutes(20), isActive: true, rules: ACT });
+  assert.equal(at5.actualLabel, '$45.00');
+  assert.equal(at5.actualCaption, '45 元地板（11 分內都是 45）');
+  assert.equal(at12.actualLabel, '$49.00');
+  assert.equal(at20.actualLabel, '$81.70');
+  assert.equal(at20.actualCaption, '45 元起、每分 4.0833 元累計');
+  // 預估 200 元遠高於實際，不會出現「超過預估」提示
+  assert.equal(at20.bonusNote, null);
+});
+
+test('實際金額超過預估時，提示實領取實際與差額', () => {
+  const view = describeOrderCard({
+    order: { fee: 53.09, estTime: 13, status: 'active', startTime: T0, acceptedAt: T0, actualDuration: 0 },
+    now: T0 + minutes(18),
+    isActive: true,
+    rules: ACT,
+  });
+  assert.equal(view.actualLabel, '$73.50');
+  assert.equal(view.bonusNote, '已超過預估 $53.09，實領取實際（+$20.41）');
+});
+
+test('還沒有服務時間時，實際金額顯示待補而不是 45', () => {
+  const view = describeOrderCard({
+    order: { fee: 55, estTime: 20, status: 'pending', startTime: 0, acceptedAt: T0, actualDuration: 0 },
+    now: T0 + minutes(4),
+    isActive: false,
+    rules: ACT,
+  });
+  assert.equal(view.actualLabel, '待補');
+  assert.equal(view.actualCaption, '開始配送後從 45 元起算');
+});

@@ -394,16 +394,21 @@ public class HudOverlayService extends Service {
             return;
         }
         // 完整版：以「眼前這一單」為主（2026-11-16 使用者指定）：
-        // 大字＝本單報價；第二行＝第幾單／共幾單 + 本單已服務時間 + 本單試算；
+        // 大字＝實際金額（從 45 元起、隨服務時間往上加）；
+        // 第二行＝第幾單／共幾單 + 本單已服務時間 + 預估金額；
         // 第三行才是整趟（時間、金額）與每分／每時效率。
         String legText = json.optString("legText", "");
         String legTime = json.optString("legElapsedText", "");
+        String legActual = json.optString("legActualText", "");
+        String legEstimate = json.optString("legEstimateText", "");
         String legFee = json.optString("legFeeText", "");
-        String legTrial = json.optString("legTrialText", "");
         String runTotal = json.optString("runTotalText", "");
 
         if (feeView != null) {
-            feeView.setText(legFee.isEmpty() || "--".equals(legFee) ? json.optString("feeText", "--") : legFee);
+            String shown = !legActual.isEmpty() && !"--".equals(legActual) ? legActual
+                    : !legFee.isEmpty() && !"--".equals(legFee) ? legFee
+                    : json.optString("feeText", "--");
+            feeView.setText(shown);
         }
         if (orderView != null) {
             String head = legText.isEmpty() ? json.optString("orderText", "--") : legText;
@@ -411,8 +416,8 @@ public class HudOverlayService extends Service {
             if (!legTime.isEmpty() && !"--".equals(legTime)) {
                 line.append("　已服務 ").append(legTime);
             }
-            if (!legTrial.isEmpty()) {
-                line.append("\n").append(legTrial);
+            if (!legEstimate.isEmpty()) {
+                line.append("\n").append(legEstimate);
             }
             orderView.setText(line.toString());
         }

@@ -1171,6 +1171,16 @@ export default function DeliveryDashboard() {
             rules
           ).toFixed(2)}`
         : '',
+      // HUD 大字＝實際金額（從 45 元起、隨服務時間往上加）；預估金額退到第二行。
+      legActualText: appState === 'running' && activeOrder
+        ? `$${minimumBasicRewardForOrder(
+            Math.max(0, (now - (activeOrder.startTime || runStartTime || now)) / 1000),
+            rules
+          ).toFixed(2)}`
+        : '--',
+      legEstimateText: appState === 'running' && activeOrder && activeOrder.fee > 0
+        ? `預估 $${activeOrder.fee.toFixed(2)}`
+        : '',
       runTotalText: appState === 'running' ? `整趟 $${totalPlannedFee.toFixed(2)}` : '',
       isLastLeg,
       // HUD 端的操作安全與便利性：

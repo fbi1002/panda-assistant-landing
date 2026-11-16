@@ -148,8 +148,8 @@ export const RunningPanel = ({
                             </p>
                             <p className="mt-1 text-[11px] font-semibold text-foreground/80">
                                 {payoutNow.gap > 0
-                                    ? `現在結束 $${payoutNow.payout.toFixed(2)}（補差 +$${payoutNow.gap.toFixed(2)}）`
-                                    : `現在結束 $${payoutNow.payout.toFixed(2)}`}
+                                    ? `實際 $${legalNow.toFixed(2)} → 實領 $${payoutNow.payout.toFixed(2)}（+$${payoutNow.gap.toFixed(2)}）`
+                                    : `實際 $${legalNow.toFixed(2)} ｜ 實領 $${payoutNow.payout.toFixed(2)}`}
                             </p>
                         </div>
                     </div>

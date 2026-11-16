@@ -143,6 +143,10 @@ export interface HudUpdatePayload extends HudBasePayload {
   legElapsedText?: string;
   legFeeText?: string;
   legTrialText?: string;
+  /** 實際金額（HUD 大字）：從 45 元起、隨服務時間增加。 */
+  legActualText?: string;
+  /** 預估金額（第二行）。 */
+  legEstimateText?: string;
   /** 整趟金額（次要行）。 */
   runTotalText?: string;
   isLastLeg: boolean;

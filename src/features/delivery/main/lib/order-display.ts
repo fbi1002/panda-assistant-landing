@@ -33,6 +33,12 @@ export interface OrderCardView {
   actualAmount: number | null;
   /** 算式原文，例如「4.0833 × 18 分 = 73.50 → $73.50」或「45 元地板」。 */
   actualFormula: string;
+  /** 實際金額（＝隨服務時間增加的那個數字），沒有服務時間就是「待補」。 */
+  actualLabel: string;
+  /** 實際金額的說明：從 45 元起、隨服務時間往上加。 */
+  actualCaption: string;
+  /** 實際金額已經超過預估時，提醒實領會取實際（含差額）。 */
+  bonusNote: string | null;
   /** 平台結算：max(預估, 實際)；兩邊都沒有就 null。 */
   payoutAmount: number | null;
   payoutLabel: string;
@@ -136,6 +142,17 @@ export function describeOrderCard({ order, now, isActive, rules, feeIsSplit = fa
     actualMinutes,
     actualAmount,
     actualFormula,
+    actualLabel: actualAmount === null ? '待補' : money(actualAmount),
+    actualCaption:
+      actualMinutes === null
+        ? '開始配送後從 45 元起算'
+        : actualMinutes <= 11
+          ? '45 元地板（11 分內都是 45）'
+          : `45 元起、每分 ${rules.legalPerMinuteRate} 元累計`,
+    bonusNote:
+      actualAmount !== null && estimatedAmount !== null && actualAmount > estimatedAmount + 0.005
+        ? `已超過預估 ${money(estimatedAmount)}，實領取實際（+${money(actualAmount - estimatedAmount)}）`
+        : null,
     payoutAmount,
     payoutLabel: payoutAmount === null ? '待補' : money(payoutAmount),
     feeIsSplit: feeIsSplit && order.fee > 0,
