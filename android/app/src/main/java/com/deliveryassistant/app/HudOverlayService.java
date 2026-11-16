@@ -393,11 +393,28 @@ public class HudOverlayService extends Service {
             }
             return;
         }
+        // 完整版：以「眼前這一單」為主（2026-11-16 使用者指定）：
+        // 大字＝本單報價；第二行＝第幾單／共幾單 + 本單已服務時間 + 本單試算；
+        // 第三行才是整趟（時間、金額）與每分／每時效率。
+        String legText = json.optString("legText", "");
+        String legTime = json.optString("legElapsedText", "");
+        String legFee = json.optString("legFeeText", "");
+        String legTrial = json.optString("legTrialText", "");
+        String runTotal = json.optString("runTotalText", "");
+
         if (feeView != null) {
-            feeView.setText(json.optString("feeText", "--"));
+            feeView.setText(legFee.isEmpty() || "--".equals(legFee) ? json.optString("feeText", "--") : legFee);
         }
         if (orderView != null) {
-            orderView.setText(json.optString("orderText", "--"));
+            String head = legText.isEmpty() ? json.optString("orderText", "--") : legText;
+            StringBuilder line = new StringBuilder(head);
+            if (!legTime.isEmpty() && !"--".equals(legTime)) {
+                line.append("　已服務 ").append(legTime);
+            }
+            if (!legTrial.isEmpty()) {
+                line.append("\n").append(legTrial);
+            }
+            orderView.setText(line.toString());
         }
         if (runTimeView != null) {
             runTimeView.setText(json.optString("runTime", "00:00"));
@@ -405,7 +422,15 @@ public class HudOverlayService extends Service {
         if (efficiencyView != null) {
             String time = json.optString("timeEfficiency", "--");
             String distance = json.optString("distanceEfficiency", "--");
-            efficiencyView.setText("每分 $" + time + " ｜ 每時 $" + distance + (pendingSync ? " ｜ 待同步" : ""));
+            StringBuilder line = new StringBuilder();
+            if (!runTotal.isEmpty()) {
+                line.append(runTotal).append(" ｜ 整趟 ").append(json.optString("runTime", "00:00")).append(" ｜ ");
+            }
+            line.append("每分 $").append(time).append(" ｜ 每時 $").append(distance);
+            if (pendingSync) {
+                line.append(" ｜ 待同步");
+            }
+            efficiencyView.setText(line.toString());
         }
         if (distanceView != null) {
             String km = json.optString("distanceKm", "0.0");

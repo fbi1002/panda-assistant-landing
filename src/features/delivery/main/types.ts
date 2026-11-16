@@ -44,6 +44,11 @@ export interface Order {
   acceptedAt?: number;
   /** 實際花費秒數；未送達時為 0。 */
   actualDuration: number;
+  /**
+   * 逐單金額是不是「整批總額 ÷ 單數」分攤出來的（使用者只輸入一個總額）。
+   * true 時畫面要標「分攤估計」，提醒拿到平台明細後逐筆補正。
+   */
+  feeSplit?: boolean;
 }
 
 /** 歷史紀錄裡每一單的拆分。 */

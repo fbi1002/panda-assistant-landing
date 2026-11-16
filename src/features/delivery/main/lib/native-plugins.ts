@@ -138,6 +138,13 @@ export interface HudUpdatePayload extends HudBasePayload {
   feeText: string;
   orderText: string;
   estimatedKmText: string;
+  /** 眼前這一單（完整版 HUD 主區塊）：第幾單／本單已服務／本單報價／本單試算。 */
+  legText?: string;
+  legElapsedText?: string;
+  legFeeText?: string;
+  legTrialText?: string;
+  /** 整趟金額（次要行）。 */
+  runTotalText?: string;
   isLastLeg: boolean;
   /** 長按確認（完成／取消）是否生效。 */
   confirmLongPress?: boolean;

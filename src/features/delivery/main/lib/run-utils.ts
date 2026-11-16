@@ -152,6 +152,7 @@ export const createOrder = (input: {
   status?: Order['status'];
   startTime?: number;
   acceptedAt?: number;
+  feeSplit?: boolean;
 }): Order => ({
   id: createOrderId(),
   fee: Number.isFinite(input.fee) ? Math.max(0, input.fee) : 0,
@@ -160,6 +161,7 @@ export const createOrder = (input: {
   startTime: input.startTime ?? 0,
   acceptedAt: input.acceptedAt,
   actualDuration: 0,
+  feeSplit: input.feeSplit === true,
 });
 
 /** 歷史紀錄的顯示時間（HH:mm）。 */

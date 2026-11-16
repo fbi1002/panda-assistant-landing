@@ -7,7 +7,6 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
 import { Eraser, Rocket } from 'lucide-react';
 import { normalizeMoneyInputDisplay } from '@/features/delivery/main/lib/run-utils';
-
 interface IdleEvalConfig {
     title: string;
     subtitle: string;
@@ -89,7 +88,7 @@ export const IdlePanel = ({
                             className="h-14 rounded-[1.15rem] border-input bg-background pl-9 pr-32 text-[1.75rem] font-black tracking-tight shadow-none outdoor-boost outdoor-kpi"
                             value={feeInput}
                             onChange={(event) => setFeeInput(normalizeMoneyInputDisplay(event.target.value))}
-                            placeholder="輸入總單金額"
+                            placeholder="輸入平台預估金額"
                             autoFocus
                         />
                         <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1 rounded-xl border border-input bg-background px-2 py-1">
@@ -106,6 +105,10 @@ export const IdlePanel = ({
                             <span className="text-[10px] font-semibold text-muted-foreground">分</span>
                         </div>
                     </div>
+
+                    <p className="text-[10px] leading-snug text-muted-foreground">
+                        填接單畫面顯示的預估金額；實際發放會依跑單分鐘補差，跑得比預估久才加，跑得短不扣。
+                    </p>
 
                     <div className="grid grid-cols-3 gap-1.5">
                         {[1, 2, 3].map((preset) => (
@@ -146,7 +149,7 @@ export const IdlePanel = ({
 
             {children}
 
-            <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 grid grid-cols-[auto_1fr] items-center gap-2 rounded-[1.15rem] border border-primary/20 bg-background/95 px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(0,0,0,0.16)] backdrop-blur">
+            <div className="sticky bottom-[calc(5.6rem+env(safe-area-inset-bottom))] z-20 grid grid-cols-[auto_1fr] items-center gap-2 rounded-[1.15rem] border border-primary/20 bg-background/95 px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(0,0,0,0.16)] backdrop-blur">
                 <Button
                     variant="ghost"
                     size="icon"

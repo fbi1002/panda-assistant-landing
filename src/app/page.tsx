@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Calculator, ClipboardList, Gauge, History as HistoryIcon, Settings as SettingsIcon, X } from 'lucide-react';
+import { Calculator, ClipboardList, Gauge, History as HistoryIcon, MessageSquare, Settings as SettingsIcon, X } from 'lucide-react';
 
 import { IdlePanel } from '@/features/delivery/main/components/views/IdlePanel';
 import { RunningPanel } from '@/features/delivery/main/components/views/RunningPanel';
@@ -17,10 +17,16 @@ import { UndoBar } from '@/features/delivery/main/components/views/UndoBar';
 
 import {
   DATA_KEY,
+  LEGACY_AGE_KEYS,
   LEGACY_DATA_KEY,
   RUN_SNAPSHOT_KEY,
   RUN_SNAPSHOT_MAX_AGE_MS,
 } from '@/features/delivery/main/lib/storage-keys';
+import { MessagesView, type MessageTemplateDraft } from '@/features/delivery/main/components/views/MessagesView';
+import {
+  DEFAULT_MESSAGE_TEMPLATES,
+  resolveMessageTemplates,
+} from '@/features/delivery/main/lib/message-templates';
 import { resolveRestoredRunTiming } from '@/features/delivery/main/lib/run-snapshot';
 import { buildUndoRestore } from '@/features/delivery/main/lib/undo-restore';
 import {
@@ -35,6 +41,7 @@ import {
   RATE_RULES_OPTIONS,
   RATE_RULES_STORAGE_KEY,
   calcOrderPayout,
+  minimumBasicRewardForOrder,
   resolveRateRules,
   resolveRuleVersionFromStorage,
 } from '@/features/delivery/main/lib/rate-rules';
@@ -96,6 +103,7 @@ import {
 import type {
   DailySnapshot,
   DeliveryAppState,
+  MessageTemplate,
   OldRun,
   Order,
   PendingUndoAction,
@@ -105,7 +113,7 @@ import type {
 } from '@/features/delivery/main/types';
 import { APP_VERSION } from '@/features/delivery/app-version';
 
-type TabKey = 'calculator' | 'queue' | 'history' | 'settings';
+type TabKey = 'calculator' | 'queue' | 'messages' | 'history' | 'settings';
 type ActiveModal = 'addOn' | 'change' | 'editOrder' | null;
 
 type HudMode = 'full' | 'simple';
@@ -144,6 +152,8 @@ interface PersistedData {
   deliverySeconds: number;
   acceptedOfferCount: number;
   appearedOfferCount: number;
+  /** 訊息範本（舊版 panda_data_v28.messageTemplates 的同一份資料）。 */
+  messageTemplates: MessageTemplate[];
 }
 
 interface RunSnapshot {
@@ -192,6 +202,7 @@ const createDefaultData = (): PersistedData => ({
   deliverySeconds: 0,
   acceptedOfferCount: 0,
   appearedOfferCount: 0,
+  messageTemplates: DEFAULT_MESSAGE_TEMPLATES.map((item) => ({ ...item })),
 });
 
 const readJson = <T,>(key: string): T | null => {
@@ -233,6 +244,8 @@ export default function DeliveryDashboard() {
   const [batchCount, setBatchCount] = useState(1);
   const [multiplierBaseFeeInput, setMultiplierBaseFeeInput] = useState('');
   const [blacklistCheckInput, setBlacklistCheckInput] = useState('');
+  /** 訊息頁的單號：照原輸入保留前導零與英數字，不做數字正規化。 */
+  const [messageOrderNumber, setMessageOrderNumber] = useState('');
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [currentLegIndex, setCurrentLegIndex] = useState(0);
@@ -316,6 +329,21 @@ export default function DeliveryDashboard() {
         merged.dayOrders = 0;
         merged.dayTotal = 0;
       }
+      // 訊息範本遷移：
+      //   1. panda_data_v28.messageTemplates 有陣列就沿用（含使用者刪到空陣列）。
+      //   2. 沒有欄位才依序往回找舊 key（v27～v22）裡的同名欄位。
+      //   3. 都找不到（真正的新安裝）才補五則預設，且只在這次補一次。
+      const legacyTemplates = (() => {
+        for (const key of LEGACY_AGE_KEYS) {
+          const raw = readJson<{ messageTemplates?: unknown }>(key);
+          if (raw && Array.isArray(raw.messageTemplates)) return raw.messageTemplates;
+        }
+        return null;
+      })();
+      merged.messageTemplates = resolveMessageTemplates(
+        (stored as { messageTemplates?: unknown }).messageTemplates,
+        legacyTemplates
+      );
       setData(merged);
     }
     if (snapshot) {
@@ -531,6 +559,48 @@ export default function DeliveryDashboard() {
     [patchData]
   );
 
+  // ------------------------------------------------------------ 訊息範本 CRUD
+  // 一律走 patchData，只動 messageTemplates 一個欄位，不會覆蓋戰績／設定／車輛。
+  const handleCreateMessageTemplate = useCallback(
+    (draft: MessageTemplateDraft) => {
+      patchData((prev) => ({
+        messageTemplates: [
+          ...(Array.isArray(prev.messageTemplates) ? prev.messageTemplates : []),
+          {
+            id: `msg-${Date.now()}`,
+            icon: 'HelpCircle',
+            title: draft.title,
+            template: draft.template,
+            category: draft.category,
+          },
+        ],
+      }));
+    },
+    [patchData]
+  );
+
+  const handleUpdateMessageTemplate = useCallback(
+    (id: string, draft: MessageTemplateDraft) => {
+      patchData((prev) => ({
+        messageTemplates: (prev.messageTemplates ?? []).map((item) =>
+          item.id === id
+            ? { ...item, title: draft.title, template: draft.template, category: draft.category }
+            : item
+        ),
+      }));
+    },
+    [patchData]
+  );
+
+  const handleDeleteMessageTemplate = useCallback(
+    (id: string) => {
+      patchData((prev) => ({
+        messageTemplates: (prev.messageTemplates ?? []).filter((item) => item.id !== id),
+      }));
+    },
+    [patchData]
+  );
+
   const refreshHudPermission = useCallback(async () => {
     if (!isAndroidNative()) return;
     const { granted } = await checkOverlayPermission();
@@ -672,6 +742,8 @@ export default function DeliveryDashboard() {
           status: index === 0 ? 'active' : 'pending',
           startTime: acceptedAt,
           acceptedAt,
+          // 只給總額時逐單金額是分攤出來的，畫面要標「分攤估計」。
+          feeSplit: providedFees.length !== count,
         })
       );
       setOrders(started);
@@ -833,7 +905,13 @@ export default function DeliveryDashboard() {
       setAddOnFees(null);
       const acceptedAt = Date.now();
       const added: Order[] = fees.map((item) =>
-        createOrder({ fee: item, estTime: Math.max(1, (Number(estTimeInput || 0) || 0) / safeCount), status: 'pending', acceptedAt })
+        createOrder({
+          fee: item,
+          estTime: Math.max(1, (Number(estTimeInput || 0) || 0) / safeCount),
+          status: 'pending',
+          acceptedAt,
+          feeSplit: !provided,
+        })
       );
       setOrders((prev) => [...prev, ...added]);
       setActiveModal(null);
@@ -843,14 +921,26 @@ export default function DeliveryDashboard() {
 
   const handleDeliverOrder = useCallback(
     (index: number) => {
-      if (index !== currentLegIndex) return;
       const order = orders[index];
       if (!order) return;
-      const stamped: Order = { ...order, status: 'completed', actualDuration: Math.max(0, (Date.now() - (order.acceptedAt || order.startTime || runStartTime)) / 1000) };
-      const nextOrders = orders.map((item, i) => (i === index ? stamped : item));
-      setOrders(nextOrders);
+      // 目前站點就是正在跑的那一單 → 走跟「下一單」完全同一條路徑
+      // （含 undo 快照、把 station 標記完成、推進 currentLegIndex、最後一單結算）。
+      // 舊版只把 status 改成 completed、currentLegIndex 不動，
+      // 所以畫面仍停在原站、按了看起來像「沒作用」。
+      if (index === currentLegIndex) {
+        handleLegCompleteWithUndo();
+        return;
+      }
+      // 佇列裡不是目前站點的單：只標記完成，不動站點順序與結算。
+      const completedAt = Date.now();
+      const stamped: Order = {
+        ...order,
+        status: 'completed',
+        actualDuration: Math.max(0, (completedAt - (order.acceptedAt || order.startTime || runStartTime)) / 1000),
+      };
+      setOrders(orders.map((item, i) => (i === index ? stamped : item)));
     },
-    [currentLegIndex, orders, runStartTime]
+    [currentLegIndex, handleLegCompleteWithUndo, orders, runStartTime]
   );
 
   const handleEditOrder = useCallback((index: number) => {
@@ -1058,6 +1148,30 @@ export default function DeliveryDashboard() {
           ? `${batchCount} 單`
           : '待命',
       estimatedKmText: idleEval.estimatedKm > 0 ? idleEval.estimatedKm.toFixed(1) : '--',
+      // 完整版 HUD 以「眼前這一單」為主：第幾單、本單已服務時間、本單報價、本單試算；
+      // 整趟的金額與時間退到次要一行。
+      legText: appState === 'running'
+        ? `第 ${Math.min(currentLegIndex + 1, orders.length)} / ${orders.length} 單`
+        : feeValue > 0
+          ? `${batchCount} 單`
+          : '待命',
+      legElapsedText: appState === 'running'
+        ? formatStopwatch(
+            Math.max(0, (now - (activeOrder?.startTime || runStartTime || now)) / 1000)
+          )
+        : '--',
+      legFeeText: appState === 'running'
+        ? (activeOrder && activeOrder.fee > 0 ? `$${activeOrder.fee.toFixed(2)}` : '本單報價待補')
+        : feeValue > 0
+          ? `$${feeValue.toFixed(2)}`
+          : '--',
+      legTrialText: appState === 'running' && activeOrder
+        ? `本單試算 $${minimumBasicRewardForOrder(
+            Math.max(0, (now - (activeOrder.startTime || runStartTime || now)) / 1000),
+            rules
+          ).toFixed(2)}`
+        : '',
+      runTotalText: appState === 'running' ? `整趟 $${totalPlannedFee.toFixed(2)}` : '',
       isLastLeg,
       // HUD 端的操作安全與便利性：
       // - confirmLongPress：設定頁的「長按確認」要對 HUD 生效（避免騎車誤觸完成）
@@ -1274,7 +1388,7 @@ export default function DeliveryDashboard() {
         </div>
       </header>
 
-      <main className="app-scroll px-3 pb-24">
+      <main className="app-scroll px-3 pb-32">
         {tab === 'calculator' && appState !== 'running' && (
           <>
           <IdlePanel
@@ -1323,7 +1437,6 @@ export default function DeliveryDashboard() {
             currentLegIndex={currentLegIndex}
             orders={orders}
             activeElapsedTime={runElapsedSeconds}
-            onDeliverOrder={handleDeliverOrder}
             onEditOrder={handleEditOrder}
             onDeleteOrder={handleDeleteOrder}
             globalEvalLevel={idleEval.level}
@@ -1355,11 +1468,24 @@ export default function DeliveryDashboard() {
           <QueueView
             appState={appState}
             runStateRef={runStateRef}
+            now={now}
+            rules={rules}
             onEditOrder={handleEditOrder}
             onDeleteOrder={handleDeleteOrder}
             onReorderOrder={handleReorderOrder}
             onDeliverOrder={handleDeliverOrder}
             onBackToCalculator={() => setTab('calculator')}
+          />
+        )}
+
+        {tab === 'messages' && (
+          <MessagesView
+            templates={data.messageTemplates ?? []}
+            orderNumber={messageOrderNumber}
+            onOrderNumberChange={setMessageOrderNumber}
+            onCreateTemplate={handleCreateMessageTemplate}
+            onUpdateTemplate={handleUpdateMessageTemplate}
+            onDeleteTemplate={handleDeleteMessageTemplate}
           />
         )}
 
@@ -1467,12 +1593,13 @@ export default function DeliveryDashboard() {
         onUndo={handleUndo}
       />
 
-      {appState !== 'running' && (
-        <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 gap-1 border-t border-border/70 bg-background/95 px-2 pb-[calc(0.4rem+env(safe-area-inset-bottom))] pt-1 backdrop-blur">
+      {(
+        <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 gap-1 border-t border-border/70 bg-background/95 px-2 pb-[calc(0.4rem+env(safe-area-inset-bottom))] pt-1 backdrop-blur">
           {(
             [
               { key: 'calculator' as TabKey, label: '算單', icon: Calculator },
               { key: 'queue' as TabKey, label: '佇列', icon: ClipboardList },
+              { key: 'messages' as TabKey, label: '訊息', icon: MessageSquare },
               { key: 'history' as TabKey, label: '戰績', icon: HistoryIcon },
               { key: 'settings' as TabKey, label: '設定', icon: SettingsIcon },
             ]

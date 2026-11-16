@@ -10,6 +10,20 @@ export const LEGACY_ANCIENT_DATA_KEY = 'panda_data_v24';
 export const LEGACY_ARCHIVE_DATA_KEY = 'panda_data_v23';
 export const LEGACY_OLDER_ARCHIVE_DATA_KEY = 'panda_data_v22';
 
+/**
+ * 舊版備份 key（新到舊）。
+ * 訊息範本若在目前資料（DATA_KEY）找不到欄位，會依序往回找這些 key，
+ * 避免使用者升級時把舊 APK 留下的自訂範本弄丟。
+ */
+export const LEGACY_AGE_KEYS = [
+  LEGACY_DATA_KEY,
+  LEGACY_OLDER_DATA_KEY,
+  LEGACY_OLDEST_DATA_KEY,
+  LEGACY_ANCIENT_DATA_KEY,
+  LEGACY_ARCHIVE_DATA_KEY,
+  LEGACY_OLDER_ARCHIVE_DATA_KEY,
+] as const;
+
 export const RUN_SNAPSHOT_KEY = 'panda_active_run_v11';
 export const RUN_SNAPSHOT_BACKUP_KEY = 'panda_active_run_v11_backup';
 export const RUN_SNAPSHOT_MAX_AGE_MS = 36 * 60 * 60 * 1000;

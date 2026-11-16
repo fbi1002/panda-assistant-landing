@@ -7,13 +7,13 @@ import { Label } from "@/components/ui/label";
 import { Clock, ClipboardList, Pencil, Trash2 } from 'lucide-react';
 import type { Order } from "@/features/delivery/main/types";
 import { HUALIEN_FIXED_FEE } from "@/features/delivery/main/lib/offer-evaluation";
+import { ACTIVE_RATE_RULES, minimumBasicRewardForOrder } from "@/features/delivery/main/lib/rate-rules";
 import { RunFooterActions } from "@/features/delivery/main/components/views/RunFooterActions";
 
 export interface RunningPanelProps {
     currentLegIndex: number;
     orders: Order[];
     activeElapsedTime: number;
-    onDeliverOrder: (index: number) => void;
     onEditOrder: (index: number) => void;
     onDeleteOrder: (index: number) => void;
     globalEvalLevel: 'good' | 'consider' | 'reject' | 'neutral';
@@ -47,7 +47,6 @@ export const RunningPanel = ({
     currentLegIndex,
     orders,
     activeElapsedTime,
-    onDeliverOrder,
     onEditOrder,
     onDeleteOrder,
     globalEvalLevel,
@@ -78,6 +77,12 @@ export const RunningPanel = ({
                 ? 'text-destructive'
                 : 'text-primary';
 
+    // 明細實證（666 筆）：最終發放 = max(預估報酬, 依實際服務時間算的金額)，跑得久才補差、跑得短不扣。
+    // activeElapsedTime 的單位是「秒」，minimumBasicRewardForOrder 也吃秒，不要再乘 60。
+    const legalNow = minimumBasicRewardForOrder(Math.max(0, activeElapsedTime), ACTIVE_RATE_RULES);
+    const payoutNowValue = Math.max(activeFee, legalNow);
+    const payoutNow = { payout: payoutNowValue, gap: Math.max(0, payoutNowValue - activeFee) };
+
     return (
         <div className="page-content">
             <Card className="overflow-hidden border-primary/20 bg-[linear-gradient(145deg,hsl(var(--primary)/0.12),hsl(var(--background))_55%)] shadow-[0_18px_42px_rgba(222,0,99,0.12)]">
@@ -98,15 +103,12 @@ export const RunningPanel = ({
                         </div>
                     </div>
                     <CardDescription className="text-xs text-foreground/75">
-                        可直接標記送達、編輯或刪除目前訂單，並持續追蹤整體效率與 GPS 狀態。
+                        可直接編輯或刪除目前訂單，送達與換站用下方的「下一單」；報酬只看服務時間（GPS 已停用）。
                     </CardDescription>
                 </CardHeader>
 
                 <CardContent className="space-y-3 p-4">
-                    <div className="grid grid-cols-3 gap-2">
-                        <Button type="button" size="sm" className="h-10 rounded-2xl text-xs font-bold" onClick={() => onDeliverOrder(currentLegIndex)}>
-                            送達
-                        </Button>
+                    <div className="grid grid-cols-2 gap-2">
                         <Button type="button" size="sm" variant="outline" className="h-10 rounded-2xl text-xs font-semibold" onClick={() => onEditOrder(currentLegIndex)}>
                             <Pencil className="mr-1 h-3.5 w-3.5" />
                             編輯
@@ -133,7 +135,12 @@ export const RunningPanel = ({
                             <Label className="text-xs font-semibold text-muted-foreground">本單資訊</Label>
                             <p className="mt-2 text-2xl font-black text-primary">{formatMmSs(activeElapsedTime)}</p>
                             <p className="mt-1 text-[11px] text-muted-foreground">
-                                收入 ${activeFee.toFixed(2)} / 預估 {activeEstTime.toFixed(0)} 分
+                                預估 ${activeFee.toFixed(2)} / 平台抓 {activeEstTime.toFixed(0)} 分
+                            </p>
+                            <p className="mt-1 text-[11px] font-semibold text-foreground/80">
+                                {payoutNow.gap > 0
+                                    ? `現在結束 $${payoutNow.payout.toFixed(2)}（補差 +$${payoutNow.gap.toFixed(2)}）`
+                                    : `現在結束 $${payoutNow.payout.toFixed(2)}`}
                             </p>
                         </div>
                     </div>

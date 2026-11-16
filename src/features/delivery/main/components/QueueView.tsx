@@ -19,6 +19,8 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { SortablePendingOrderCard } from "@/features/delivery/main/components/SortablePendingOrderCard";
+import type { RateRules } from "@/features/delivery/main/lib/rate-rules";
+import { describeOrderCard } from "@/features/delivery/main/lib/order-display";
 
 type DeliveryAppState = 'idle' | 'running' | 'summary';
 
@@ -30,6 +32,9 @@ interface QueueRunStateSnapshot {
 interface QueueViewProps {
     appState: DeliveryAppState;
     runStateRef: React.MutableRefObject<QueueRunStateSnapshot>;
+    /** 讓每張卡片用同一把時鐘算「已服務／已接單」，和主畫面一致。 */
+    now: number;
+    rules: RateRules;
     onEditOrder: (index: number) => void;
     onDeleteOrder: (index: number) => void;
     onReorderOrder: (fromIndex: number, toIndex: number) => void;
@@ -40,6 +45,8 @@ interface QueueViewProps {
 export const QueueView = ({
     appState,
     runStateRef,
+    now,
+    rules,
     onEditOrder,
     onDeleteOrder,
     onReorderOrder,
@@ -105,6 +112,7 @@ export const QueueView = ({
     };
 
     const completedOrders = orders.filter((order) => order.status === 'completed');
+    const activeOrder = orders[currentLegIndex];
 
     return (
         <div className="page-content select-none">
@@ -126,6 +134,27 @@ export const QueueView = ({
                     <div className="mb-3 text-xs text-muted-foreground">
                         目前進度 {currentLegIndex + 1} / {orders.length} 單，長按下方卡片左側把手可重新安排配送順序。
                     </div>
+                    {activeOrder && (
+                        <div className="mb-3 space-y-2">
+                            <p className="px-1 text-xs font-semibold text-muted-foreground">
+                                配送中（第 {currentLegIndex + 1} 單，共 {orders.length} 單）
+                            </p>
+                            <SortablePendingOrderCard
+                                id={`active-${activeOrder.id}`}
+                                index={currentLegIndex}
+                                order={activeOrder}
+                                now={now}
+                                rules={rules}
+                                isActive
+                                draggable={false}
+                                feeIsSplit={Boolean(activeOrder.feeSplit)}
+                                onEditOrder={onEditOrder}
+                                onDeleteOrder={onDeleteOrder}
+                                onDeliverOrder={onDeliverOrder}
+                            />
+                        </div>
+                    )}
+                    <p className="mb-2 px-1 text-xs font-semibold text-muted-foreground">待送（{pendingQueue.length}）</p>
                     {pendingQueue.length > 0 ? (
                         <DndContext sensors={queueSensors} collisionDetection={closestCenter} onDragEnd={handleQueueDragEnd}>
                             <SortableContext items={pendingQueue.map((item) => item.id)} strategy={verticalListSortingStrategy}>
@@ -136,6 +165,9 @@ export const QueueView = ({
                                             id={item.id}
                                             index={item.index}
                                             order={item.order}
+                                            now={now}
+                                            rules={rules}
+                                            feeIsSplit={Boolean(item.order.feeSplit)}
                                             onEditOrder={onEditOrder}
                                             onDeleteOrder={onDeleteOrder}
                                             onDeliverOrder={onDeliverOrder}
@@ -161,18 +193,31 @@ export const QueueView = ({
                         <AccordionContent className="space-y-2 pb-3">
                             {orders.map((order, index) => {
                                 if (order.status !== 'completed') return null;
-                                const cpm = order.actualDuration > 0 ? order.fee / (order.actualDuration / 60) : 0;
+                                const view = describeOrderCard({
+                                    order,
+                                    now,
+                                    isActive: false,
+                                    rules,
+                                    feeIsSplit: Boolean(order.feeSplit),
+                                });
                                 return (
                                     <Card key={order.id} className="border-border/70 bg-muted/35">
                                         <CardContent className="grid grid-cols-3 items-center gap-2 p-3">
-                                            <div className="text-sm font-semibold text-muted-foreground">第 {index + 1} 單</div>
+                                            <div className="text-sm font-semibold text-muted-foreground">
+                                                第 {index + 1} 單
+                                                <div className="text-[10px] font-normal">{view.status}</div>
+                                            </div>
                                             <div className="text-center">
-                                                <div className="text-xs text-muted-foreground">收入</div>
-                                                <div className="text-base font-black text-foreground">${order.fee.toFixed(2)}</div>
+                                                <div className="text-xs text-muted-foreground">本單報價</div>
+                                                <div className="text-base font-black tabular-nums text-foreground">{view.feeLabel}</div>
+                                                {view.feeIsSplit && <div className="text-[10px] text-primary/80">分攤估計</div>}
                                             </div>
                                             <div className="text-right">
-                                                <div className="text-xs text-muted-foreground">元 / 分</div>
-                                                <div className="text-base font-black text-foreground">{cpm.toFixed(1)}</div>
+                                                <div className="text-xs text-muted-foreground">實際用時</div>
+                                                <div className="text-base font-black tabular-nums text-foreground">
+                                                    {view.timeLabel.replace(/^\S+\s/, '')}
+                                                </div>
+                                                {view.trialLabel && <div className="text-[10px] text-primary/90">{view.trialLabel}</div>}
                                             </div>
                                         </CardContent>
                                     </Card>
