@@ -57,6 +57,7 @@ import {
 import {
   calcVehicleVariableCostPerKm,
   clampUIScalePercent,
+  getVehicleDisplayName,
   resolveVehicleSelection,
   toDateKeyFromDate,
   UI_SCALE_OPTIONS,
@@ -108,13 +109,6 @@ type TabKey = 'calculator' | 'queue' | 'history' | 'settings';
 type ActiveModal = 'addOn' | 'change' | 'editOrder' | null;
 
 type HudMode = 'full' | 'simple';
-type GpsStatus = 'waiting' | 'recording' | 'denied' | 'unavailable';
-const GPS_STATUS_TEXT: Record<GpsStatus, string> = {
-  waiting: 'GPS 等待定位',
-  recording: 'GPS 記錄中',
-  denied: 'GPS 未授權',
-  unavailable: 'GPS 暫無定位',
-};
 const taipeiDate = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
 });
@@ -245,7 +239,6 @@ export default function DeliveryDashboard() {
   const [runStartTime, setRunStartTime] = useState(0);
   const [runDistanceKm, setRunDistanceKm] = useState(0);
   const [hasGpsFix, setHasGpsFix] = useState(false);
-  const [gpsStatus, setGpsStatus] = useState<GpsStatus>('waiting');
   const [distanceResetUsed, setDistanceResetUsed] = useState(false);
   const [pendingUndo, setPendingUndo] = useState<PendingUndoAction | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -430,32 +423,8 @@ export default function DeliveryDashboard() {
   }, [now, pendingUndo]);
 
   // ---------------------------------------------------------------- GPS track
-  useEffect(() => {
-    if (!settings.gpsRecordEnabled || appState !== 'running') return;
-    setGpsStatus('waiting');
-    if (!navigator.geolocation) {
-      setGpsStatus('unavailable');
-      return;
-    }
-    let last: GeolocationPosition | null = null;
-    const watchId = navigator.geolocation.watchPosition(
-      (position) => {
-        setHasGpsFix(true);
-        setGpsStatus('recording');
-        if (last) {
-          const meters = haversineMeters(last.coords, position.coords);
-          if (meters > 3 && meters < 300) setRunDistanceKm((prev) => prev + meters / 1000);
-        }
-        last = position;
-      },
-      (error) => {
-        last = null;
-        setGpsStatus(error.code === error.PERMISSION_DENIED ? 'denied' : 'unavailable');
-      },
-      { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
-    );
-    return () => navigator.geolocation.clearWatch(watchId);
-  }, [settings.gpsRecordEnabled, appState]);
+  // 2026-11-16 使用者決定：取消 GPS 記錄（專法報酬不看里程，且每次跑單都會彈定位權限）。
+  // 這裡不再啟動 watchPosition；距離固定 0，舊紀錄的 distanceKm 欄位仍保留相容。
 
   // ------------------------------------------------------------------ derived
   const feeValue = Number(feeInput || 0);
@@ -910,13 +879,6 @@ export default function DeliveryDashboard() {
     });
   }, []);
 
-  const resetDistanceOnce = useCallback(() => {
-    if (distanceResetUsed) return;
-    setRunDistanceKm(0);
-    setHasGpsFix(false);
-    setDistanceResetUsed(true);
-  }, [distanceResetUsed]);
-
   const handleNewShift = useCallback(() => {
     patchData({
       dayDate: toDateKeyFromDate(new Date()),
@@ -1065,6 +1027,17 @@ export default function DeliveryDashboard() {
 
   // 待機草稿的效率：報價 ÷ 預估分鐘（沒填時間就 0，畫面顯示 $0，不亂補 20 分）。
   const draftCpm = estMinutes > 0 ? feeValue / estMinutes : 0;
+
+  // 一頁式算單頁的一行結論：法定下限 + 達標/差額（其餘明細收進「報酬明細」）。
+  const legalSummary = useMemo(() => {
+    if (idleEval.legalMinimumReward === null || idleEval.legalMinimumReward === undefined) {
+      return '法定下限：待填時間';
+    }
+    const minimum = `$${idleEval.legalMinimumReward.toFixed(0)}`;
+    if (idleEval.legalCheck === 'fixed-only') return `固定保障 ${minimum} · 待填時間`;
+    if (idleEval.legalShortfall > 0) return `法定下限 ${minimum} · 少 $${idleEval.legalShortfall.toFixed(0)}`;
+    return `法定下限 ${minimum} · 已達標`;
+  }, [idleEval]);
 
   const hudDisplay = useMemo(
     () => ({
@@ -1305,31 +1278,22 @@ export default function DeliveryDashboard() {
         {tab === 'calculator' && appState !== 'running' && (
           <>
           <IdlePanel
-            activeVehicle={activeVehicle}
-            activePowerMode={activeVehicle?.powerMode ?? 'gas'}
-            multiplierBaseFeeInput={multiplierBaseFeeInput}
-            setMultiplierBaseFeeInput={setMultiplierBaseFeeInput}
-            multiplier={multiplier}
+            vehicleName={getVehicleDisplayName(activeVehicle)}
             dayOrders={dayOrders}
             dayTotal={dayTotal}
-            blacklistCheckInput={blacklistCheckInput}
-            setBlacklistCheckInput={setBlacklistCheckInput}
-            isBlacklisted={isBlacklisted}
-            evalConfig={evalConfig}
             batchCount={batchCount}
             handleBatchCountChange={handleBatchCountChange}
             feeInput={feeInput}
             setFeeInput={setFeeInput}
-            lowFeeWarning={idleEval.lowFeeWarning}
-            estimatedKm={idleEval.estimatedKm}
-            tripCost={idleEval.tripCost}
-            netProfit={idleEval.netProfit}
-            idleEval={{ hiddenDistanceFee: idleEval.hiddenDistanceFee }}
-            activeVehicleVariableCostPerKm={variableCostPerKm}
             estTimeInput={estTimeInput}
-            handleClearInputs={handleClearInputs}
-            handleStartDelivery={handleStartDelivery}
-            showDistanceModel={idleEval.model !== 'platform'}
+            setEstTimeInput={setEstTimeInput}
+            lowFeeWarning={idleEval.lowFeeWarning}
+            evalConfig={evalConfig}
+            perMinute={draftCpm}
+            perHour={draftCpm * 60}
+            legalSummary={legalSummary}
+            onStart={handleStartDelivery}
+            onClear={handleClearInputs}
           >
            <OfferSummary
              evaluation={idleEval}
@@ -1346,8 +1310,9 @@ export default function DeliveryDashboard() {
                next[index] = value;
                return next;
              })}
-             estTimeInput={estTimeInput}
-             onEstTimeChange={setEstTimeInput}
+             blacklistCheckInput={blacklistCheckInput}
+             onBlacklistCheckChange={setBlacklistCheckInput}
+             isBlacklisted={isBlacklisted}
            />
           </IdlePanel>
           </>
@@ -1366,14 +1331,9 @@ export default function DeliveryDashboard() {
             totalPlannedFee={totalPlannedFee}
             activeFee={activeOrder?.fee ?? 0}
             activeEstTime={activeOrder?.estTime ?? 0}
-            gpsDistanceKm={runDistanceKm}
-            distanceCorrectionEnabled={settings.distanceCorrectionEnabled}
-            distanceResetUsed={distanceResetUsed}
-            resetDistanceOnce={resetDistanceOnce}
             completedOrders={completedOrders}
             sharedRunElapsedSeconds={runElapsedSeconds}
             projectedRemainingSeconds={projectedRemainingSeconds}
-            gpsStatusText={settings.gpsRecordEnabled ? GPS_STATUS_TEXT[gpsStatus] : 'GPS 已關閉'}
             runLowFeeWarning={idleEval.lowFeeWarning}
             runMinExpectedFee={calcMinExpectedFee(batchCount, multiplier, orderType, rules)}
             pendingQueueCount={pendingQueueCount}
@@ -1679,15 +1639,4 @@ function ChangeCalculator() {
 
 function bool(value: unknown): boolean {
   return value === true;
-}
-
-function haversineMeters(a: GeolocationCoordinates, b: GeolocationCoordinates): number {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const earthRadius = 6371000;
-  const dLat = toRad(b.latitude - a.latitude);
-  const dLon = toRad(b.longitude - a.longitude);
-  const lat1 = toRad(a.latitude);
-  const lat2 = toRad(b.latitude);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
-  return 2 * earthRadius * Math.asin(Math.min(1, Math.sqrt(h)));
 }

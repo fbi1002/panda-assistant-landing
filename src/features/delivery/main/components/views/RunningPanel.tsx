@@ -21,14 +21,9 @@ export interface RunningPanelProps {
     totalPlannedFee: number;
     activeFee: number;
     activeEstTime: number;
-    gpsDistanceKm: number;
-    distanceCorrectionEnabled: boolean;
-    distanceResetUsed: boolean;
-    resetDistanceOnce: () => void;
     completedOrders: Order[];
     sharedRunElapsedSeconds: number;
     projectedRemainingSeconds: number;
-    gpsStatusText: string;
     runLowFeeWarning: boolean;
     runMinExpectedFee: number;
     pendingQueueCount: number;
@@ -60,14 +55,9 @@ export const RunningPanel = ({
     totalPlannedFee,
     activeFee,
     activeEstTime,
-    gpsDistanceKm,
-    distanceCorrectionEnabled,
-    distanceResetUsed,
-    resetDistanceOnce,
     completedOrders,
     sharedRunElapsedSeconds,
     projectedRemainingSeconds,
-    gpsStatusText,
     runLowFeeWarning,
     runMinExpectedFee,
     pendingQueueCount,
@@ -156,20 +146,8 @@ export const RunningPanel = ({
                                     已跑 {formatMmSs(sharedRunElapsedSeconds)}，剩餘約 {Math.ceil(projectedRemainingSeconds / 60)} 分
                                 </p>
                                 <p className="mt-1 text-[11px] text-muted-foreground">
-                                    GPS 距離 {gpsDistanceKm.toFixed(2)} km（僅記錄，專法報酬不看里程）
+                                    專法報酬只看服務時間（GPS 已停用）
                                 </p>
-                                {distanceCorrectionEnabled && (
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="secondary"
-                                        className="mt-2 h-8 rounded-xl px-3 text-[11px]"
-                                        disabled={distanceResetUsed}
-                                        onClick={resetDistanceOnce}
-                                    >
-                                        {distanceResetUsed ? '已重設一次' : '重設距離'}
-                                    </Button>
-                                )}
                             </div>
                             <div className="shrink-0 text-right">
                                 <p className="text-3xl font-black text-primary">
@@ -182,7 +160,7 @@ export const RunningPanel = ({
                 </CardContent>
 
                 <CardFooter className="border-t border-primary/10 px-4 py-3 text-[11px] text-foreground/75">
-                    已完成 {completedOrders.length}/{orders.length} 單，累計 {Math.floor(sharedRunElapsedSeconds / 60)} 分，剩餘約 {Math.ceil(projectedRemainingSeconds / 60)} 分，{gpsDistanceKm.toFixed(2)} km / {gpsStatusText}
+                    已完成 {completedOrders.length}/{orders.length} 單，累計 {Math.floor(sharedRunElapsedSeconds / 60)} 分，剩餘約 {Math.ceil(projectedRemainingSeconds / 60)} 分
                 </CardFooter>
             </Card>
 

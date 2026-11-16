@@ -292,16 +292,6 @@ export const SettingsView = ({
             onCheckedChange={(checked) => onUpdateSettings({ longPressConfirmEnabled: checked })}
           />
           <ToggleRow
-            label="記錄 GPS 距離"
-            checked={settings.gpsRecordEnabled}
-            onCheckedChange={(checked) => onUpdateSettings({ gpsRecordEnabled: checked })}
-          />
-          <ToggleRow
-            label="距離可手動校正一次"
-            checked={settings.distanceCorrectionEnabled}
-            onCheckedChange={(checked) => onUpdateSettings({ distanceCorrectionEnabled: checked })}
-          />
-          <ToggleRow
             label="顯示接單率"
             checked={settings.takeRateEnabled}
             onCheckedChange={(checked) => onUpdateSettings({ takeRateEnabled: checked })}
