@@ -13,6 +13,7 @@ import { QueueView } from '@/features/delivery/main/components/QueueView';
 import { HistoryView } from '@/features/delivery/main/components/views/HistoryView';
 import { SettingsView } from '@/features/delivery/main/components/views/SettingsView';
 import { OfferSummary } from '@/features/delivery/main/components/views/OfferSummary';
+import { UndoBar } from '@/features/delivery/main/components/views/UndoBar';
 
 import {
   DATA_KEY,
@@ -21,6 +22,7 @@ import {
   RUN_SNAPSHOT_MAX_AGE_MS,
 } from '@/features/delivery/main/lib/storage-keys';
 import { resolveRestoredRunTiming } from '@/features/delivery/main/lib/run-snapshot';
+import { buildUndoRestore } from '@/features/delivery/main/lib/undo-restore';
 import {
   calcBaseCost,
   calcMinExpectedFee,
@@ -75,6 +77,7 @@ import {
 } from '@/features/delivery/main/lib/run-utils';
 import {
   addAppStateListener,
+  addHudListener,
   checkOverlayPermission,
   requestOverlayPermission,
   buildHudUpdatePayload,
@@ -267,6 +270,8 @@ export default function DeliveryDashboard() {
     lastIntent: '',
   });
   const [isBackground, setIsBackground] = useState(false);
+  // 精簡泡泡點一下 → 暫時展開完整版（不改使用者原本的「精簡」設定）。
+  const [hudForcedFull, setHudForcedFull] = useState(false);
   const [hudPermission, setHudPermission] = useState<boolean | null>(null);
   const [hudError, setHudError] = useState(false);
   const handleHudActionRef = useRef<(event: QueuedHudAction) => void>(() => {});
@@ -584,6 +589,9 @@ export default function DeliveryDashboard() {
     setDistanceResetUsed(false);
     setPendingUndo(null);
     setAppState('idle');
+    // 取消後不要讓上一趟的金額/時間留在 HUD 待機畫面上（新趟不帶舊值）。
+    setFeeInput('');
+    setEstTimeInput('');
   }, []);
 
   const handleBatchCountChange = useCallback((value: string) => {
@@ -743,6 +751,9 @@ export default function DeliveryDashboard() {
       setDistanceResetUsed(false);
       setPendingUndo(null);
       setAppState('idle');
+      // 這趟結束後清掉輸入，避免下一趟的 HUD 待機畫面帶著上一趟的金額。
+      setFeeInput('');
+      setEstTimeInput('');
     }, 900);
   }
 
@@ -779,28 +790,43 @@ export default function DeliveryDashboard() {
       currentLegIndexBefore: currentLegIndex,
       appStateBefore: appState,
       distanceKmBefore: runDistanceKm,
+      runStartTimeBefore: runStartTime,
+      hasGpsFixBefore: hasGpsFix,
+      distanceResetUsedBefore: distanceResetUsed,
     });
     completeCurrentLeg();
-  }, [activeOrder, appState, completeCurrentLeg, currentLegIndex, orders, runDistanceKm]);
+  }, [activeOrder, appState, completeCurrentLeg, currentLegIndex, distanceResetUsed, hasGpsFix, orders, runDistanceKm, runStartTime]);
 
   const handleLegCompleteWithUndo = useCallback(() => {
     handleLegComplete();
   }, [handleLegComplete]);
 
   const handleUndo = useCallback(() => {
-    if (!pendingUndo) return;
-    setOrders(pendingUndo.ordersSnapshot.map((order) => ({ ...order })));
-    setCurrentLegIndex(pendingUndo.currentLegIndexBefore);
-    setAppState(pendingUndo.appStateBefore);
-    if (typeof pendingUndo.distanceKmBefore === 'number') setRunDistanceKm(pendingUndo.distanceKmBefore);
+    const restore = buildUndoRestore(pendingUndo);
+    if (!restore) {
+      setPendingUndo(null);
+      return;
+    }
+    setOrders(restore.orders);
+    setCurrentLegIndex(restore.currentLegIndex);
+    setAppState(restore.appState);
+    // 工時基準一定要一起還原，否則「取消 → 復原」後計時從 0 開始（舊版就是這樣假修好）。
+    if (typeof restore.runStartTime === 'number') setRunStartTime(restore.runStartTime);
+    if (typeof restore.distanceKm === 'number') setRunDistanceKm(restore.distanceKm);
+    if (typeof restore.hasGpsFix === 'boolean') setHasGpsFix(restore.hasGpsFix);
+    if (typeof restore.distanceResetUsed === 'boolean') setDistanceResetUsed(restore.distanceResetUsed);
     setPendingUndo(null);
   }, [pendingUndo]);
 
   const handleCancelRun = useCallback(() => {
     /**
-     * 注意順序：`resetRunState()` 內部會 `setPendingUndo(null)`，
-     * 所以必須先重置、再寫入 undo 快照，否則「取消」後 8 秒復原列永遠不會出現
-     * （實測：取消成功但無法復原）。
+     * 取消＝單擊即生效（2026-11-15 使用者選定：單擊取消＋8 秒復原）。
+     *
+     * 兩層歷史 bug：
+     * 1. `resetRunState()` 內部會 `setPendingUndo(null)`，所以必須先重置、再寫入快照。
+     * 2. 只寫快照還不夠：快照沒記 `runStartTime`，復原後工時會從 0 重算；
+     *    而且復原列原本掛在 RunningPanel（僅 appState === 'running' 時渲染），
+     *    取消後 appState 變 'idle' → 復原列根本不會出現。現在改由頁面層的 UndoBar 渲染。
      */
     const snapshot = {
       type: 'cancel' as const,
@@ -812,22 +838,28 @@ export default function DeliveryDashboard() {
       currentLegIndexBefore: currentLegIndex,
       appStateBefore: appState,
       distanceKmBefore: runDistanceKm,
+      runStartTimeBefore: runStartTime,
+      hasGpsFixBefore: hasGpsFix,
+      distanceResetUsedBefore: distanceResetUsed,
     };
     resetRunState();
     setPendingUndo(snapshot);
-  }, [appState, currentLegIndex, orders, resetRunState, runDistanceKm]);
+  }, [appState, currentLegIndex, distanceResetUsed, hasGpsFix, orders, resetRunState, runDistanceKm, runStartTime]);
 
   const handleAddOnConfirm = useCallback(
-    (feeText: string, count: number) => {
+    (feeText: string, count: number, providedFees?: number[] | null) => {
       const fee = Number(feeText || 0);
       if (!Number.isFinite(fee) || fee <= 0) {
         setActiveModal(null);
         return;
       }
       const safeCount = clampBatchCount(count);
-      const provided = addOnFees && addOnFees.length === safeCount
-        ? addOnFees.map((value) => Math.round(value * 100) / 100)
+      const fromHud = providedFees && providedFees.length === safeCount
+        ? providedFees.map((value) => Math.round(value * 100) / 100)
         : null;
+      const provided = fromHud ?? (addOnFees && addOnFees.length === safeCount
+        ? addOnFees.map((value) => Math.round(value * 100) / 100)
+        : null);
       const fees = provided ?? splitFeeAcrossOrders(fee, safeCount);
       setAddOnFees(null);
       const acceptedAt = Date.now();
@@ -966,7 +998,10 @@ export default function DeliveryDashboard() {
   }, [data.dailySnapshots]);
 
   // ------------------------------------------------------------------- HUD IO
-  const hudMode: HudMode = resolveEffectiveHudMode({ mode: settings.hudMode, autoSimplified: hudAutoSimplified });
+  const hudMode: HudMode = resolveEffectiveHudMode({
+    mode: hudForcedFull ? 'full' : settings.hudMode,
+    autoSimplified: hudAutoSimplified,
+  });
 
   const hudLayout = useMemo(
     () =>
@@ -1028,26 +1063,63 @@ export default function DeliveryDashboard() {
     ]
   );
 
+  // 待機草稿的效率：報價 ÷ 預估分鐘（沒填時間就 0，畫面顯示 $0，不亂補 20 分）。
+  const draftCpm = estMinutes > 0 ? feeValue / estMinutes : 0;
+
   const hudDisplay = useMemo(
     () => ({
       runTime: formatStopwatch(runElapsedSeconds),
-      timeEfficiency: String(Math.round(globalCpm)),
-      distanceEfficiency: String(Math.round(globalCpm * 60)),
+      // 待機時用「草稿」算效率（報價 ÷ 預估分鐘）；跑單中才用實際累計。
+      timeEfficiency: String(Math.round(appState === 'running' ? globalCpm : draftCpm)),
+      distanceEfficiency: String(Math.round((appState === 'running' ? globalCpm : draftCpm) * 60)),
       distanceKm: runDistanceKm.toFixed(1),
-      feeText: `$${(appState === 'running' ? totalPlannedFee : feeValue).toFixed(0)}`,
-      orderText: appState === 'running' ? `${Math.min(currentLegIndex + 1, orders.length)}/${orders.length}` : `${batchCount} 單`,
+      // 待機（尚未開始）時不顯示上一趟的金額：沒有草稿就顯示「--」。
+      feeText: appState === 'running'
+        ? `$${totalPlannedFee.toFixed(0)}`
+        : feeValue > 0
+          ? `$${feeValue.toFixed(0)}`
+          : '--',
+      orderText: appState === 'running'
+        ? `${Math.min(currentLegIndex + 1, orders.length)}/${orders.length}`
+        : feeValue > 0
+          ? `${batchCount} 單`
+          : '待命',
       estimatedKmText: idleEval.estimatedKm > 0 ? idleEval.estimatedKm.toFixed(1) : '--',
       isLastLeg,
       // HUD 端的操作安全與便利性：
       // - confirmLongPress：設定頁的「長按確認」要對 HUD 生效（避免騎車誤觸完成）
       confirmLongPress: settings.longPressConfirmEnabled,
+      // 雙向草稿：主頁填到一半切到 HUD，編輯器直接接續同一組金額／分鐘／單數。
+      editorAmount: feeInput,
+      editorMinutes: estTimeInput,
+      editorCount: batchCount,
     }),
-    [appState, batchCount, currentLegIndex, feeValue, globalCpm, idleEval.estimatedKm, isLastLeg, orders.length, runDistanceKm, runElapsedSeconds, settings.longPressConfirmEnabled, totalPlannedFee]
+    [
+      appState,
+      batchCount,
+      currentLegIndex,
+      draftCpm,
+      estTimeInput,
+      feeInput,
+      feeValue,
+      globalCpm,
+      idleEval.estimatedKm,
+      isLastLeg,
+      orders.length,
+      runDistanceKm,
+      runElapsedSeconds,
+      settings.longPressConfirmEnabled,
+      totalPlannedFee,
+    ]
   );
 
   useEffect(() => {
     if (!hydrated || !isAndroidNative()) return;
-    if (!settings.hudEnabled || !hudPermission) {
+    // A1（2026-11-16 使用者選定）：HUD 只在「離開主頁」時出現。
+    // 主頁在前景 → 收掉浮窗；切到 foodpanda／桌面 → 顯示；回到主頁 → 立刻隱藏。
+    // 仍由 WebView 端的 visibilitychange（isBackground）驅動；若實測發現背景時
+    // WebView 被凍結導致浮窗沒出現，再改走 A2（由原生保存狀態並自行顯示）。
+    if (!settings.hudEnabled || !hudPermission || !isBackground) {
       if (hudShownRef.current) {
         hudShownRef.current = false;
         void hideHud().catch(() => {});
@@ -1060,7 +1132,7 @@ export default function DeliveryDashboard() {
       { ...hudSeedBase, hudPayloadSeq: hudSeqRef.current },
       hudDisplay
     )).then(() => setHudError(false)).catch(() => setHudError(true));
-  }, [hydrated, hudDisplay, hudPermission, settings.hudEnabled, hudSeedBase]);
+  }, [hydrated, hudDisplay, hudPermission, settings.hudEnabled, hudSeedBase, isBackground]);
 
   // Read one action per interval so the next action sees the committed React state.
   handleHudActionRef.current = handleHudAction;
@@ -1079,10 +1151,20 @@ export default function DeliveryDashboard() {
       }
     };
     const timer = window.setInterval(() => void pump(), 350);
+    // A1 之後 HUD 只在背景顯示，此時 WebView 的計時器會被系統節流，
+    // 只靠 350ms 輪詢會讓「按了 HUD 卻要等好幾秒」甚至誤觸 4 秒無回應提示。
+    // 原生每次 pushAction 都會廣播 hudEvent，收到就立刻抽一次（輪詢僅作備援）。
+    let subscription: { remove: () => Promise<void> | void } | null = null;
+    void addHudListener('hudEvent', () => void pump())
+      .then((handle) => {
+        subscription = handle as { remove: () => Promise<void> | void };
+      })
+      .catch(() => {});
     void pump();
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      void subscription?.remove();
     };
   }, [hydrated]);
 
@@ -1166,8 +1248,14 @@ export default function DeliveryDashboard() {
       case 'start_delivery': {
         setFeeInput(intent.feeText);
         setBatchCount(intent.count);
+        // HUD 有填「預估分鐘」就以 HUD 為準（主頁殘留的金額/時間不再被拿來補值）；
+        // HUD 沒填（舊版兩段式字串）才退回主頁輸入或 20 分鐘。
         const quotedMinutes = Number(estTimeInput);
-        const minutes = Number.isFinite(quotedMinutes) && quotedMinutes > 0 ? quotedMinutes : 20;
+        const minutes = intent.minutes > 0
+          ? intent.minutes
+          : Number.isFinite(quotedMinutes) && quotedMinutes > 0
+            ? quotedMinutes
+            : 20;
         setEstTimeInput(String(minutes));
         startDeliveryWith({
           fee: intent.feeText,
@@ -1182,14 +1270,14 @@ export default function DeliveryDashboard() {
         completeCurrentLeg();
         break;
       case 'open_add_on':
-        setAddOnDraft({ feeInput: intent.feeText, count: intent.count });
-        setAddOnFees(intent.fees);
-        setTab('calculator');
-        setActiveModal('addOn');
+        // 夾單在 HUD 內直接成立（2026-11-16 使用者要求「HUD 自行確認」），
+        // 不再回主頁按第二次「確認夾單」；主頁的 modal 只給手動加單用。
+        handleAddOnConfirm(intent.feeText, intent.count, intent.fees);
         break;
       case 'expand_full':
-        // 自動精簡 → 點 HUD 展開回完整版，而不是跳回主程式。
+        // 精簡泡泡點一下一律展開完整版（含手動精簡），不再跳回主程式。
         setHudAutoSimplified(false);
+        setHudForcedFull(true);
         break;
       default:
         break;
@@ -1300,9 +1388,6 @@ export default function DeliveryDashboard() {
             isLastLeg={isLastLeg}
             handleLegCompleteWithUndo={handleLegCompleteWithUndo}
             handleLegComplete={handleLegComplete}
-            pendingUndo={pendingUndo}
-            undoNow={pendingUndo ? Math.max(0, pendingUndo.expiresAt - now) : 0}
-            handleUndo={handleUndo}
           />
         )}
 
@@ -1414,6 +1499,13 @@ export default function DeliveryDashboard() {
           />
         )}
       </main>
+
+      {/* 全域復原列：取消後 appState 已是 idle，所以不能掛在 RunningPanel 裡；位置置頂避免被鍵盤蓋住。 */}
+      <UndoBar
+        pendingUndo={pendingUndo}
+        now={now}
+        onUndo={handleUndo}
+      />
 
       {appState !== 'running' && (
         <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 gap-1 border-t border-border/70 bg-background/95 px-2 pb-[calc(0.4rem+env(safe-area-inset-bottom))] pt-1 backdrop-blur">

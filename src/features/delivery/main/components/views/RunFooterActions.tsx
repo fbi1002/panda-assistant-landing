@@ -24,21 +24,12 @@ export const RunFooterActions = ({
 }: RunFooterActionsProps) => {
     return (
         <div className="sticky bottom-0 z-20 mt-auto grid grid-cols-4 items-center gap-1.5 rounded-[1.25rem] border border-border/70 bg-background/95 px-1.5 py-1.5 pb-[calc(0.5rem+env(safe-area-inset-bottom))] backdrop-blur">
-            {longPressConfirmEnabled ? (
-                <LongPressActionButton variant="destructive" className="h-12 rounded-2xl text-xs font-bold outdoor-boost" onAction={handleCancelRun}>
-                    <span className="flex items-center justify-center gap-1">
-                        <Ban className="h-4 w-4" />
-                        取消
-                        長按
-                    </span>
-                </LongPressActionButton>
-            ) : (
-                <Button variant="destructive" className="h-12 rounded-2xl text-xs font-bold outdoor-boost" onClick={handleCancelRun}>
-                    <Ban className="h-4 w-4" />
-                    取消
-                    長按
-                </Button>
-            )}
+            {/* 取消＝單擊即生效＋8 秒復原（2026-11-15 使用者選定）。
+                長按只保留給「完成」；取消若也要長按，騎車時單擊沒反應＝使用者回報的「沒有辦法取消」。 */}
+            <Button variant="destructive" className="h-12 rounded-2xl text-xs font-bold outdoor-boost" onClick={handleCancelRun}>
+                <Ban className="h-4 w-4" />
+                取消
+            </Button>
             <Button variant="secondary" className="h-12 rounded-2xl text-xs font-bold outdoor-boost" onClick={() => setActiveModal('addOn')}>
                 <Plus className="h-4 w-4" />
                 加單

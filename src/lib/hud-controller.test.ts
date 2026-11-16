@@ -45,6 +45,28 @@ test('parseHudAction 支援接單偏移（第三段分鐘）', () => {
   assert.equal(parseHudAction('add_on:105|2|5').acceptOffsetMinutes, 0);
 });
 
+test('parseHudAction 支援預估分鐘（第四段）：start_delivery:105|2|0|25', () => {
+  // HUD 編輯器現在會送 4 段：金額｜單數｜接單偏移(固定 0)｜預估分鐘
+  const action = parseHudAction('start_delivery:105|2|0|25');
+  assert.equal(action.kind, 'start_delivery');
+  assert.equal(action.estimatedMinutes, 25);
+
+  const intent = decideHudIntent(action, { appState: 'idle', hasOrders: false, isLastLeg: false, autoSimplified: false });
+  assert.equal(intent.type === 'start_delivery' ? intent.minutes : -1, 25);
+
+  // 舊版 2/3 段字串沒有預估分鐘 → 0（由呼叫端決定預設值，不會亂猜）
+  assert.equal(parseHudAction('start_delivery:105|1').estimatedMinutes, 0);
+  assert.equal(parseHudAction('start_delivery:105|1|2').estimatedMinutes, 0);
+
+  // 邊界：上限 180 分、負數與非數字視為未填
+  assert.equal(parseHudAction('start_delivery:105|1|0|999').estimatedMinutes, 180);
+  assert.equal(parseHudAction('start_delivery:105|1|0|-5').estimatedMinutes, 0);
+  assert.equal(parseHudAction('start_delivery:105|1|0|abc').estimatedMinutes, 0);
+
+  // 加單不需要預估分鐘
+  assert.equal(parseHudAction('add_on:78|2|0|25').estimatedMinutes, 0);
+});
+
 test('parseHudAction normalises fee and clamps count', () => {
   const start = parseHudAction('start_delivery:105|2');
   assert.equal(start.kind, 'start_delivery');
@@ -72,7 +94,7 @@ test('parseHudAction recognises control actions', () => {
 test('decideHudIntent guards start_delivery against double start', () => {
   const action = parseHudAction('start_delivery:60|1');
   const idle = decideHudIntent(action, { appState: 'idle', hasOrders: false, isLastLeg: false, autoSimplified: false });
-  assert.deepEqual(idle, { type: 'start_delivery', fee: 60, feeText: '60.00', count: 1, acceptOffsetMinutes: 0, fees: [60] });
+  assert.deepEqual(idle, { type: 'start_delivery', fee: 60, feeText: '60.00', count: 1, acceptOffsetMinutes: 0, minutes: 0, fees: [60] });
 
   const running = decideHudIntent(action, { appState: 'running', hasOrders: true, isLastLeg: false, autoSimplified: false });
   assert.equal(running.type, 'ignore');
@@ -103,10 +125,13 @@ test('decideHudIntent maps next_leg and complete_delivery to one complete', () =
   assert.equal(guarded.type === 'ignore' ? guarded.reason : '', 'last_leg_use_complete');
 });
 
-test('decideHudIntent only expands when auto simplified', () => {
+test('decideHudIntent 讓精簡泡泡一律可展開（手動與自動精簡一致）', () => {
   const action = parseHudAction('expand_full_hud');
-  assert.equal(decideHudIntent(action, { appState: 'running', hasOrders: true, isLastLeg: false, autoSimplified: false }).type, 'ignore');
+  // 手動精簡：以前會 ignore（點一下跳回主程式），現在一律展開
+  assert.equal(decideHudIntent(action, { appState: 'running', hasOrders: true, isLastLeg: false, autoSimplified: false }).type, 'expand_full');
   assert.equal(decideHudIntent(action, { appState: 'running', hasOrders: true, isLastLeg: false, autoSimplified: true }).type, 'expand_full');
+  // 待機時也一樣
+  assert.equal(decideHudIntent(action, { appState: 'idle', hasOrders: false, isLastLeg: false, autoSimplified: false }).type, 'expand_full');
 });
 
 test('deduper drops retries inside the window and accepts after it', () => {

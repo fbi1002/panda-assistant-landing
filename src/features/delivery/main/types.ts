@@ -184,6 +184,16 @@ export interface PendingUndoAction {
   appStateBefore: DeliveryAppState;
   /** 復原前的 GPS 里程（km）。 */
   distanceKmBefore?: number;
+  /**
+   * 復原前的趟次起算時間（ms）。
+   * 只有「取消跑單」需要：取消會走 resetRunState() 把 runStartTime 歸零，
+   * 若不記下來，復原後工時會從 0 重算（復原列出現但工時歸零）。
+   */
+  runStartTimeBefore?: number;
+  /** 復原前是否已有 GPS 定位。 */
+  hasGpsFixBefore?: boolean;
+  /** 復原前是否已用掉「重設距離」的一次額度。 */
+  distanceResetUsedBefore?: boolean;
 }
 
 /** 接單率事件（只記時間戳即可算今日與近一小時接單率）。 */

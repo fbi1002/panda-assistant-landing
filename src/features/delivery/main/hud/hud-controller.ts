@@ -41,10 +41,24 @@ export interface HudAction {
    * 專法的服務期間從「接單」起算，HUD 上讓使用者補填已經過的時間。
    */
   acceptOffsetMinutes?: number;
+  /**
+   * 整趟預估分鐘（start_delivery 才有，0 = 未填）。
+   * 動作格式第 4 段：`start_delivery:105|2|0|25`（第 3 段仍是接單偏移，保留相容）。
+   */
+  estimatedMinutes?: number;
 }
 
 export type HudIntent =
-  | { type: 'start_delivery'; fee: number; feeText: string; count: number; acceptOffsetMinutes: number; fees: number[] }
+  | {
+      type: 'start_delivery';
+      fee: number;
+      feeText: string;
+      count: number;
+      acceptOffsetMinutes: number;
+      /** 整趟預估分鐘；0 = HUD 沒填（由呼叫端決定預設值）。 */
+      minutes: number;
+      fees: number[];
+    }
   | { type: 'complete_leg' }
   | { type: 'open_add_on'; feeText: string; count: number; fees: number[] }
   | { type: 'expand_full' }
@@ -67,6 +81,15 @@ export const HUD_ACTION_DEDUPE_WINDOW_MS = 3000;
 export const DEFAULT_ACCEPT_OFFSET_SECONDS = 30;
 /** 接單時間最多回填 30 分鐘（再久就不是同一段服務期間了）。 */
 export const ACCEPT_OFFSET_MAX_MINUTES = 30;
+/** 整趟預估分鐘上限（超過就不是一趟合理的外送）。 */
+export const ESTIMATED_MINUTES_MAX = 180;
+
+/** 整趟預估分鐘：0–180 的整數，非法值視為 0（= 未填）。 */
+export const clampEstimatedMinutes = (value: unknown): number => {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric) || numeric <= 0) return 0;
+  return Math.min(ESTIMATED_MINUTES_MAX, Math.round(numeric));
+};
 
 /** 接單偏移（分鐘）：0–30，非法值視為 0。 */
 export const clampAcceptOffset = (value: unknown): number => {
@@ -106,7 +129,7 @@ export const parseHudAction = (raw: string | null | undefined): HudAction => {
   switch (head) {
     case 'start_delivery':
     case 'add_on': {
-      const [feePart, countPart, offsetPart] = payload.split('|');
+      const [feePart, countPart, offsetPart, minutesPart] = payload.split('|');
       // 逐單金額以 `+` 分隔（例：53.09+61.26），單筆時就是一個值。
       const normalized = feePart.split('+').map((part) => normalizeFeeText(part));
       if (normalized.some((value) => value === null)) return { kind: 'unknown', raw: text };
@@ -118,6 +141,7 @@ export const parseHudAction = (raw: string | null | undefined): HudAction => {
         feeTexts,
         count: clampCount(Number(countPart ?? 1)),
         acceptOffsetMinutes: head === 'start_delivery' ? clampAcceptOffset(offsetPart) : 0,
+        estimatedMinutes: head === 'start_delivery' ? clampEstimatedMinutes(minutesPart) : 0,
       };
     }
     case 'next_leg':
@@ -146,6 +170,7 @@ export const decideHudIntent = (action: HudAction, context: HudDecisionContext):
         feeText: action.feeText,
         count: action.count ?? 1,
         acceptOffsetMinutes: clampAcceptOffset(action.acceptOffsetMinutes),
+        minutes: clampEstimatedMinutes(action.estimatedMinutes),
         fees: (action.feeTexts ?? [action.feeText]).map((value) => Number(value)),
       };
     }
@@ -171,7 +196,7 @@ export const decideHudIntent = (action: HudAction, context: HudDecisionContext):
       return { type: 'complete_leg' };
     }
     case 'expand_full_hud': {
-      if (!context.autoSimplified) return { type: 'ignore', reason: 'not_auto_simplified' };
+      // 手動精簡也要能「點一下展開」（規格：兩種精簡入口行為一致，不再跳回主程式）。
       return { type: 'expand_full' };
     }
     default:

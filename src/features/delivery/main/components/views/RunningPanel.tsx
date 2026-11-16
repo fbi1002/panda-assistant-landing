@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Clock, ClipboardList, Pencil, Trash2 } from 'lucide-react';
-import type { Order, PendingUndoAction } from "@/features/delivery/main/types";
+import type { Order } from "@/features/delivery/main/types";
 import { HUALIEN_FIXED_FEE } from "@/features/delivery/main/lib/offer-evaluation";
 import { RunFooterActions } from "@/features/delivery/main/components/views/RunFooterActions";
 
@@ -39,9 +39,6 @@ export interface RunningPanelProps {
     isLastLeg: boolean;
     handleLegCompleteWithUndo: () => void;
     handleLegComplete: () => void;
-    pendingUndo: PendingUndoAction | null;
-    undoNow: number;
-    handleUndo: () => void;
 }
 
 const formatMmSs = (seconds: number) => {
@@ -81,9 +78,6 @@ export const RunningPanel = ({
     isLastLeg,
     handleLegCompleteWithUndo,
     handleLegComplete,
-    pendingUndo,
-    undoNow,
-    handleUndo,
 }: RunningPanelProps) => {
     const evalToneClass =
         globalEvalLevel === 'good'
@@ -93,8 +87,6 @@ export const RunningPanel = ({
               : globalEvalLevel === 'reject'
                 ? 'text-destructive'
                 : 'text-primary';
-
-    const undoSeconds = pendingUndo ? Math.max(0, Math.ceil((pendingUndo.expiresAt - undoNow) / 1000)) : 0;
 
     return (
         <div className="page-content">
@@ -223,17 +215,6 @@ export const RunningPanel = ({
                 handleLegCompleteWithUndo={handleLegCompleteWithUndo}
                 handleLegComplete={handleLegComplete}
             />
-
-            {pendingUndo && (
-                <div className="flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-background/95 px-4 py-3 text-xs">
-                    <div className="font-semibold">
-                        {pendingUndo.type === 'cancel' ? '已取消跑單' : '已完成本單'}，可在 {undoSeconds} 秒內復原。
-                    </div>
-                    <Button size="sm" variant="secondary" className="h-8 rounded-xl px-3" onClick={handleUndo}>
-                        復原
-                    </Button>
-                </div>
-            )}
         </div>
     );
 };

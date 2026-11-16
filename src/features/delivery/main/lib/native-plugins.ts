@@ -139,6 +139,12 @@ export interface HudUpdatePayload extends HudBasePayload {
   orderText: string;
   estimatedKmText: string;
   isLastLeg: boolean;
+  /** 長按確認（完成／取消）是否生效。 */
+  confirmLongPress?: boolean;
+  /** 雙向草稿：主頁目前的金額／預估分鐘／單數，HUD 編輯器開啟時接續。 */
+  editorAmount?: string;
+  editorMinutes?: string;
+  editorCount?: number;
 }
 
 /** 權限查詢結果。 */

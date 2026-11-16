@@ -44,19 +44,19 @@ export const normalizeDigitChars = (text: string): string =>
   );
 
 /**
- * 金額輸入的顯示正規化：只留數字，並把整串視為「分」再轉成兩位小數。
- * 例：'1' → '0.01'、'10500' → '105.00'、'１２３' → '1.23'；空字串回 ''。
- * 這是原始程式的鍵盤輸入模型（邊打邊移位），因此不可改成一般浮點解析。
+ * 金額輸入的顯示正規化：以「元」為單位，只留數字與一個小數點、小數最多 2 位。
+ * 例：'45' → '45'、'45.5' → '45.5'、'45.50' → '45.50'、'.5' → '0.5'、'10500' → '10500'。
+ * （2026-11-16 使用者決定：直接輸入元，不再把整串當「分」移位；與 HUD 編輯器一致。）
  */
 export const normalizeMoneyInputDisplay = (text: string): string => {
-  const digits = normalizeDigitChars(String(text ?? ''))
-    .replace(/\D/g, '')
-    .slice(0, 9);
-  if (!digits) return '';
-  const padded = digits.padStart(3, '0');
-  const integerPart = padded.slice(0, -2).replace(/^0+(?=\d)/, '') || '0';
-  const decimalPart = padded.slice(-2);
-  return `${integerPart}.${decimalPart}`;
+  const cleaned = normalizeDigitChars(String(text ?? '')).replace(/[^\d.]/g, '');
+  if (!cleaned) return '';
+  const firstDot = cleaned.indexOf('.');
+  let integerPart = firstDot === -1 ? cleaned : cleaned.slice(0, firstDot);
+  const decimalPart = firstDot === -1 ? '' : cleaned.slice(firstDot + 1).replace(/\./g, '').slice(0, 2);
+  integerPart = integerPart.slice(0, 6).replace(/^0+(?=\d)/, '');
+  if (firstDot === -1) return integerPart;
+  return `${integerPart === '' ? '0' : integerPart}.${decimalPart}`;
 };
 
 /** 把輸入限制在單數合法範圍（1～3）。 */

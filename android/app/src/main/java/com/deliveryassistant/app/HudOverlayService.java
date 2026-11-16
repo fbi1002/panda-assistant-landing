@@ -96,6 +96,9 @@ public class HudOverlayService extends Service {
     private void pushAction(String action) {
         JSONObject item = enqueueAction(action, null, activeOrderId);
         if (item == null) return;
+        // A2-lite：先在原生端把「按下去之後應該長什麼樣」畫出來（不等 WebView），
+        // 並在畫面上標「待同步」；等主程式真的套用後再以它的 payload 覆蓋。
+        applyOptimisticState(action);
         Intent event = new Intent(BROADCAST_EVENT).setPackage(getPackageName());
         event.putExtra("type", "actionQueued");
         event.putExtra("payload", item.toString());
@@ -109,6 +112,78 @@ public class HudOverlayService extends Service {
                 android.widget.Toast.makeText(this, "主程式尚未回應，請確認 App 在前景", android.widget.Toast.LENGTH_LONG).show();
             }
         }, 4000);
+    }
+
+    /**
+     * A2-lite：HUD 按鈕按下後，先在原生端把畫面改成「按下去之後應該長的樣子」，
+     * 不等 WebView（背景時 WebView 會被系統節流，動作可能延後才套用）。
+     * 只改顯示狀態；真正的資料仍以主程式套用後的 payload 為準。
+     */
+    private void applyOptimisticState(String action) {
+        if (action == null || action.isEmpty()) return;
+        String head = action.split(":", 2)[0];
+        String payload = action.contains(":") ? action.substring(action.indexOf(':') + 1) : "";
+        String[] parts = payload.isEmpty() ? new String[0] : payload.split("\\|");
+        switch (head) {
+            case "start_delivery": {
+                double fee = 0;
+                if (parts.length > 0) {
+                    try {
+                        fee = Double.parseDouble(parts[0].split("\\+")[0]);
+                    } catch (Exception ignored) {
+                    }
+                }
+                int count = 1;
+                if (parts.length > 1) {
+                    try {
+                        count = Math.max(1, Math.min(3, Integer.parseInt(parts[1].trim())));
+                    } catch (Exception ignored) {
+                    }
+                }
+                optimisticRunning = true;
+                optimisticLeg = 1;
+                optimisticTotal = count;
+                pendingSync = true;
+                try {
+                    displayPayload.put("feeText", "$" + Math.round(fee));
+                } catch (org.json.JSONException ignored) {
+                }
+                break;
+            }
+            case "add_on": {
+                int count = 1;
+                if (parts.length > 1) {
+                    try {
+                        count = Math.max(1, Math.min(3, Integer.parseInt(parts[1].trim())));
+                    } catch (Exception ignored) {
+                    }
+                }
+                optimisticTotal = Math.min(9, optimisticTotal + count);
+                pendingSync = true;
+                break;
+            }
+            case "next_leg": {
+                optimisticLeg = Math.min(optimisticTotal, optimisticLeg + 1);
+                pendingSync = true;
+                break;
+            }
+            case "complete_delivery": {
+                optimisticLeg = optimisticTotal;
+                pendingSync = true;
+                break;
+            }
+            default:
+                return;
+        }
+        hudState = optimisticRunning ? "running" : "idle";
+        lastLeg = optimisticRunning && optimisticLeg >= optimisticTotal;
+        try {
+            displayPayload.put("hudState", hudState);
+            displayPayload.put("orderText", optimisticRunning ? optimisticLeg + "/" + optimisticTotal : "待命");
+            displayPayload.put("isLastLeg", lastLeg);
+        } catch (org.json.JSONException ignored) {
+        }
+        showOverlay();
     }
 
     public static synchronized String diagnosticsJson(int limit) {
@@ -159,10 +234,16 @@ public class HudOverlayService extends Service {
     /** 最近一次送出的動作時間與當時的套用序號，用來偵測「送了卻沒被套用」。 */
     private long pendingActionAt = 0;
     private int pendingActionSeq = 0;
+    /** A2-lite：原生先行顯示的狀態與「待同步」旗標（等主程式 payload 追上才清除）。 */
+    private boolean pendingSync = false;
+    private boolean optimisticRunning = false;
+    private int optimisticLeg = 1;
+    private int optimisticTotal = 1;
     /** 螢幕開啟/解鎖時把 HUD 重新掛回最上層，避免被其他懸浮窗壓住。 */
     private android.content.BroadcastReceiver screenReceiver;
-    /** HUD 編輯器預填值（沿用上一次輸入的金額與單數）。 */
+    /** HUD 編輯器預填值（沿用主頁目前的金額／分鐘／單數）。 */
     private String editorPrefillAmount = "";
+    private String editorPrefillMinutes = "";
     private int editorPrefillCount = 1;
 
     private View editorView;
@@ -280,10 +361,20 @@ public class HudOverlayService extends Service {
             heightDp = json.optInt("hudHeightDp", heightDp);
             lastLeg = json.optBoolean("isLastLeg", lastLeg);
             confirmLongPress = json.optBoolean("confirmLongPress", confirmLongPress);
-            editorPrefillAmount = json.optString("editorAmount", editorPrefillAmount);
-            editorPrefillCount = json.optInt("editorCount", editorPrefillCount);
+            // 雙向草稿：主頁目前的金額／預估分鐘／單數；缺少時視為空（不帶舊值）。
+            editorPrefillAmount = json.optString("editorAmount", "");
+            editorPrefillMinutes = json.optString("editorMinutes", "");
+            editorPrefillCount = json.optInt("editorCount", 1);
             uiAppliedSeq = json.optInt("hudPayloadSeq", uiAppliedSeq);
             lastPayloadAt = System.currentTimeMillis();
+            // 主程式的序號追上「按下動作時的序號」→ 這批動作真的被套用了，清掉待同步。
+            if (pendingActionAt > 0 && uiAppliedSeq > pendingActionSeq) {
+                pendingSync = false;
+                pendingActionAt = 0;
+            }
+            optimisticRunning = "running".equals(hudState);
+            optimisticLeg = Math.max(1, json.optInt("currentLeg", optimisticLeg));
+            optimisticTotal = Math.max(1, json.optInt("totalLegs", optimisticTotal));
 
             displayPayload = json;
         } catch (org.json.JSONException error) {
@@ -293,6 +384,15 @@ public class HudOverlayService extends Service {
 
     private void updateDisplayText() {
         JSONObject json = displayPayload;
+        // 精簡泡泡只顯示「已跑時間＋第幾單」（規格 B1：精簡負責看，完整負責操作）。
+        if ("simple".equals(currentMode)) {
+            if (feeView != null) {
+                String time = json.optString("runTime", "00:00");
+                String legs = json.optString("orderText", "--");
+                feeView.setText(time + "\n" + legs);
+            }
+            return;
+        }
         if (feeView != null) {
             feeView.setText(json.optString("feeText", "--"));
         }
@@ -305,7 +405,7 @@ public class HudOverlayService extends Service {
         if (efficiencyView != null) {
             String time = json.optString("timeEfficiency", "--");
             String distance = json.optString("distanceEfficiency", "--");
-            efficiencyView.setText("每分 $" + time + " ｜ 每時 $" + distance);
+            efficiencyView.setText("每分 $" + time + " ｜ 每時 $" + distance + (pendingSync ? " ｜ 待同步" : ""));
         }
         if (distanceView != null) {
             String km = json.optString("distanceKm", "0.0");
@@ -433,21 +533,16 @@ public class HudOverlayService extends Service {
         TextView circle = new TextView(this);
         circle.setText("--");
         circle.setTextColor(Color.WHITE);
-        circle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        circle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         circle.setGravity(Gravity.CENTER);
+        circle.setLines(2);
         GradientDrawable oval = new GradientDrawable();
         oval.setShape(GradientDrawable.OVAL);
         oval.setColor(getColor(R.color.hud_action));
         circle.setBackground(oval);
         circle.setTag("simple-hud");
-        circle.setOnClickListener(view -> {
-            if (autoSimplified) {
-                // 自動精簡 → 展開回完整版，而不是跳回主程式。
-                pushAction("expand_full_hud");
-            } else {
-                bringAppToFront();
-            }
-        });
+        // 精簡泡泡＝計時＋單序（規格 B1）。手動/自動精簡點一下都展開，不再跳回主程式。
+        circle.setOnClickListener(view -> pushAction("expand_full_hud"));
         feeView = circle;
         orderView = null;
         runTimeView = null;
@@ -488,7 +583,8 @@ public class HudOverlayService extends Service {
         distanceView.setText("里程 --");
         distanceView.setTextColor(getColor(R.color.hud_text_muted));
         distanceView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        container.addView(distanceView);
+        // 專法報酬不看里程：這行已從 HUD 移除（規格：GPS 移到詳情），
+        // 物件保留是為了 updateDisplayText 的相容判斷。
 
         efficiencyView = new TextView(this);
         efficiencyView.setText("--");
@@ -719,13 +815,14 @@ public class HudOverlayService extends Service {
         panel.setBackground(rounded(getColor(R.color.hud_surface), 18f, getColor(R.color.hud_outline)));
 
         TextView label = new TextView(this);
-        label.setText("start_delivery".equals(kind) ? "輸入總金額與單數" : "輸入夾單金額與單數");
+        label.setText("start_delivery".equals(kind) ? "輸入總金額、單數與預估時間" : "輸入夾單金額與單數");
         label.setTextColor(Color.WHITE);
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         panel.addView(label);
 
         EditText fee = new EditText(this);
         fee.setHint("金額");
+        fee.setText(editorPrefillAmount);
         fee.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         fee.setTextColor(Color.WHITE);
         fee.setHintTextColor(getColor(R.color.hud_text_muted));
@@ -739,9 +836,45 @@ public class HudOverlayService extends Service {
             fee.setTextCursorDrawable(cursor);
         }
 
-        panel.addView(fee);
+        EditText minutes = new EditText(this);
+        minutes.setHint("預估分鐘");
+        minutes.setText(editorPrefillMinutes);
+        minutes.setInputType(InputType.TYPE_CLASS_NUMBER);
+        minutes.setTextColor(Color.WHITE);
+        minutes.setHintTextColor(getColor(R.color.hud_text_muted));
+        minutes.setBackgroundTintList(new android.content.res.ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_focused}, new int[]{}},
+                new int[]{highlight, getColor(R.color.hud_outline)}));
+        // 懸浮窗叫不出系統輸入法（mInputShown=false），兩個欄位都只能吃下面的自帶數字鍵。
+        fee.setShowSoftInputOnFocus(false);
+        minutes.setShowSoftInputOnFocus(false);
 
-        final int[] count = {1};
+        final EditText[] target = {fee};
+        fee.setOnClickListener(view -> target[0] = fee);
+        minutes.setOnClickListener(view -> target[0] = minutes);
+        fee.setOnFocusChangeListener((view, hasFocus) -> {
+            if (hasFocus) target[0] = fee;
+        });
+        minutes.setOnFocusChangeListener((view, hasFocus) -> {
+            if (hasFocus) target[0] = minutes;
+        });
+
+        LinearLayout fieldRow = new LinearLayout(this);
+        fieldRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams feeParams = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 3f);
+        LinearLayout.LayoutParams minuteParams = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f);
+        minuteParams.setMargins(dp(8), 0, 0, 0);
+        fieldRow.addView(fee, feeParams);
+        fieldRow.addView(minutes, minuteParams);
+        panel.addView(fieldRow);
+
+        TextView fieldHint = new TextView(this);
+        fieldHint.setText("點欄位切換金額／分鐘，用下方數字鍵輸入");
+        fieldHint.setTextColor(getColor(R.color.hud_text_muted));
+        fieldHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        panel.addView(fieldHint);
+
+        final int[] count = {Math.max(1, Math.min(3, editorPrefillCount))};
         Button[] countButtons = new Button[3];
         LinearLayout countRow = new LinearLayout(this);
         countRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -772,19 +905,25 @@ public class HudOverlayService extends Service {
                 keyParams.height = dp(44);
                 keyButton.setLayoutParams(keyParams);
                 keyButton.setOnClickListener(v -> {
-                    String current = fee.getText().toString();
+                    EditText field = target[0];
+                    boolean editingMinutes = field == minutes;
+                    String current = field.getText().toString();
                     if ("⌫".equals(keyText)) {
                         if (!current.isEmpty()) {
-                            fee.setText(current.substring(0, current.length() - 1));
+                            field.setText(current.substring(0, current.length() - 1));
                         }
                     } else if (".".equals(keyText)) {
-                        if (!current.contains(".")) {
-                            fee.setText(current + ".");
+                        // 分鐘只收整數
+                        if (!editingMinutes && !current.contains(".")) {
+                            field.setText(current + ".");
                         }
                     } else {
-                        fee.setText(current + keyText);
+                        if (editingMinutes && current.length() >= 3) {
+                            return;
+                        }
+                        field.setText(current + keyText);
                     }
-                    fee.setSelection(fee.getText().length());
+                    field.setSelection(field.getText().length());
                 });
                 keyRow.addView(keyButton);
             }
@@ -810,8 +949,17 @@ public class HudOverlayService extends Service {
                 fee.requestFocus();
                 return;
             }
-            Log.i(TAG, "editor confirm kind=" + kind + " amount=" + amount + " count=" + count[0]);
-            pushAction(kind + ":" + amount + "|" + count[0]);
+            String minutesText = minutes.getText().toString().trim();
+            int minutesValue = 0;
+            try {
+                minutesValue = Integer.parseInt(minutesText);
+            } catch (Exception ignored) {
+            }
+            if (minutesValue < 0) minutesValue = 0;
+            Log.i(TAG, "editor confirm kind=" + kind + " amount=" + amount + " count=" + count[0] + " minutes=" + minutesValue);
+            // 第 3 段固定 0（接單偏移，HUD 不再提供，主程式仍預設往前 30 秒）；
+            // 第 4 段是整趟預估分鐘，主程式會優先採用（不再沿用主頁殘留的時間）。
+            pushAction(kind + ":" + amount + "|" + count[0] + "|0|" + minutesValue);
             removeEditor();
             hideIme();
         });

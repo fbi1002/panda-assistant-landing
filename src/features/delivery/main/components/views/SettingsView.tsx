@@ -286,8 +286,8 @@ export const SettingsView = ({
             onCheckedChange={(checked) => onUpdateSettings({ vibrationEnabled: checked })}
           />
           <ToggleRow
-            label="長按確認（取消 / 完成）"
-            hint="避免騎乘中誤觸"
+            label="長按確認（完成）"
+            hint="取消已改為單擊，並提供 8 秒復原"
             checked={settings.longPressConfirmEnabled}
             onCheckedChange={(checked) => onUpdateSettings({ longPressConfirmEnabled: checked })}
           />

@@ -220,12 +220,19 @@ test('run-utils：全形數字正規化', () => {
   assert.equal(normalizeDigitChars('a１b'), 'a1b');
 });
 
-test('run-utils：金額輸入視為「分」再轉兩位小數', () => {
-  assert.equal(normalizeMoneyInputDisplay('1'), '0.01');
-  assert.equal(normalizeMoneyInputDisplay('10500'), '105.00');
-  assert.equal(normalizeMoneyInputDisplay('１２３'), '1.23');
+test('run-utils：金額輸入直接以「元」計（45→45.00、45.50→45.50）', () => {
+  assert.equal(normalizeMoneyInputDisplay('45'), '45');
+  assert.equal(normalizeMoneyInputDisplay('45.5'), '45.5');
+  assert.equal(normalizeMoneyInputDisplay('45.50'), '45.50');
+  assert.equal(normalizeMoneyInputDisplay('10500'), '10500');
+  assert.equal(normalizeMoneyInputDisplay('１２３'), '123');
+  assert.equal(normalizeMoneyInputDisplay('.5'), '0.5');
+  assert.equal(normalizeMoneyInputDisplay('0'), '0');
   assert.equal(normalizeMoneyInputDisplay(''), '');
   assert.equal(normalizeMoneyInputDisplay('abc'), '');
+  // 小數最多兩位、整數最多六位
+  assert.equal(normalizeMoneyInputDisplay('45.678'), '45.67');
+  assert.equal(normalizeMoneyInputDisplay('1234567'), '123456');
 });
 
 test('run-utils：HUD 夾單 payload 解析與 modal 預設值', () => {
