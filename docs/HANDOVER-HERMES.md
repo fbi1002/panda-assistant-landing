@@ -158,3 +158,39 @@ HudOverlayService (TYPE_APPLICATION_OVERLAY)  ── 顯示 HUD、HUD 編輯器�
 | 日期 | 項目 | 結果 | 備註 |
 |---|---|---|---|
 | | | | |
+
+## §9 交接紀錄
+
+### 2026-11-16（HM 接手）
+
+**D1 恢復舊版訊息頁**
+- 新增 `src/features/delivery/main/lib/message-templates.ts`（舊 APK 五則預設範本原文、單號占位符規則、遷移）。
+- 新增 `src/features/delivery/main/components/views/MessagesView.tsx`（單號選填、新增／編輯／刪除、點卡片複製、toast 已複製／失敗提示）。
+- `page.tsx`：底部導覽五格（算單／佇列／訊息／戰績／設定）、`PersistedData.messageTemplates`、
+  `storage-keys.ts` 新增 `LEGACY_AGE_KEYS`（v27～v22 回找）。
+- 遷移：v28 有陣列就沿用（含空陣列）；沒有才回找舊 key；都沒有才補五則預設。原本程式沒有這個欄位，
+  每次寫檔會把舊範本吃掉，這次一併修掉。
+- 測試：`src/lib/message-templates.test.ts`（11 條）。
+
+**跑單中保留底部分頁**
+- `page.tsx` 移除「跑單中隱藏 nav」的條件；`RunFooterActions` 操作列上移到 nav 之上（`bottom: 5.8rem`），
+  `main` 底部留白 `pb-32`。切到訊息／佇列再回算單，訂單、站點、計時都接續（實測 00:38 → 00:47）。
+
+**佇列逐筆時間與金額**
+- 新增 `src/features/delivery/main/lib/order-display.ts`（配送中／待送／已完成、已服務／已接單／實際用時、預估或未提供、本單報價或待補、本單試算）。
+- `SortablePendingOrderCard` 改吃整筆 Order；`QueueView` 新增「配送中」卡片與 `now`／`rules` props；已完成區塊改顯示實際用時＋本單報價＋試算。
+- `Order.feeSplit`：只輸入總額、逐單分攤時標「分攤估計」。
+- 測試：`src/lib/order-display.test.ts`（7 條）。
+
+**完整版 HUD 以本單為主**
+- `page.tsx` hudDisplay 新增 `legText／legElapsedText／legFeeText／legTrialText／runTotalText`。
+- `HudOverlayService`：大字＝本單報價；第二行＝第幾單／共幾單＋已服務＋本單試算；第三行＝整趟金額／時間＋每分每時。
+
+**驗證**
+- `tsc --noEmit` 0 錯誤；`npm run test:hud` 106/106；`next build` 成功；`gradle assembleDebug` BUILD SUCCESSFUL。
+- APK：`android/app/build/outputs/apk/debug/app-debug.apk`
+  SHA256 `5a6d2e94f86e3fdb299866a223cf12a01fb9ad3298f9ba2f833ba690f507a5f7`。
+- 模擬器 Pixel 6 API 35：跑單中五格分頁可見、切頁後計時接續、佇列顯示「配送中 本單報價 $52.50 分攤估計 已服務 00:38 本單試算 $45.00／待送 已接單 00:38」、
+  HUD 背景顯示「$52.50／第 2 / 2 單 已服務／本單試算 $45.00／整趟 $105.00」。
+- 待驗收：18 分／24 分的長時間情境（未在實機等 18 分鐘）、逐單不同金額（介面目前只能輸入總額或經 HUD 逐單）、
+  背景 HUD 計時（WebView 節流，原生端目前吃推播字串，未自行每秒跳秒）、小螢幕／放大字體版面。

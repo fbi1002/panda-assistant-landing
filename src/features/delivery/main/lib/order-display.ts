@@ -1,5 +1,5 @@
 import type { Order } from '../types';
-import { minimumBasicRewardForOrder, type RateRules } from './rate-rules';
+import { minimumBasicRewardForOrder, roundServiceMinutes, type RateRules } from './rate-rules';
 
 /** 秒 → mm:ss（超過 1 小時顯示 h:mm:ss）。 */
 export function formatDuration(seconds: number): string {
@@ -20,13 +20,29 @@ export interface OrderCardView {
   timeLabel: string;
   /** 逐單預估（沒有就標未提供）。 */
   estimateLabel: string;
-  /** 金額主標：$53.09 或 待補。 */
-  feeLabel: string;
-  /** 逐單試算（依實際服務時間算法定／平台金額）；缺時間時為 null。 */
-  trialLabel: string | null;
+  /**
+   * 預估金額：有逐單報價用報價（source='quote'）；
+   * 只有預估時間時，用平台公式由預估分鐘回推（source='estimate'）。
+   */
+  estimatedAmount: number | null;
+  estimatedSource: 'quote' | 'estimate' | 'none';
+  estimatedLabel: string;
+  /** 服務分鐘（專法第 3 條：未滿 30 秒不計、滿 30 秒進 1 分）。 */
+  actualMinutes: number | null;
+  /** 實際算式金額：max(45, 4.0833 × 服務分鐘)，進位到 0.1。 */
+  actualAmount: number | null;
+  /** 算式原文，例如「4.0833 × 18 分 = 73.50 → $73.50」或「45 元地板」。 */
+  actualFormula: string;
+  /** 平台結算：max(預估, 實際)；兩邊都沒有就 null。 */
+  payoutAmount: number | null;
+  payoutLabel: string;
   /** 這筆的金額是不是平均分攤出來的（只輸入整批總額時）。 */
   feeIsSplit: boolean;
   elapsedSeconds: number;
+  /** 對外顯示的主金額（＝平台結算金額，沒有就待補）。 */
+  feeLabel: string;
+  /** 舊欄位：本單試算（＝實際算式金額），保留給既有畫面。 */
+  trialLabel: string | null;
 }
 
 export interface DescribeOrderCardInput {
@@ -40,15 +56,15 @@ export interface DescribeOrderCardInput {
   feeIsSplit?: boolean;
 }
 
+const money = (value: number) => `$${value.toFixed(2)}`;
+
 /**
- * 佇列／主畫面／HUB 共用的逐單顯示邏輯。
+ * 佇列／主畫面／HUB 共用的逐單計算（2026-11-16 使用者要求：
+ * 預估金額與實際算式分開，而且每一筆都用完整算法各算一次）。
  *
- * 規則（使用者 2026-11-16 指定的驗收條件）：
- * - 配送中：顯示「已服務 mm:ss」，從這一筆自己的 startTime（沒有就用 acceptedAt）起算。
- * - 待送：顯示「已接單 mm:ss」，從這一筆自己的 acceptedAt 起算；沒有時間戳記就標「待補」。
- * - 已完成：固定在該筆的 actualDuration，顯示「實際 mm:ss」。
- * - 沒有逐單預估（estTime <= 0）一律顯示「未提供」。
- * - 有逐單報價就顯示到分；沒有就「待補」；分攤出來的金額另外標記。
+ * - 預估金額：有逐單報價就用報價；只有預估時間時，用平台公式 max(45, 4.0833×預估分) 回推。
+ * - 實際算式：用這一筆自己的服務秒數 → 30 秒規則換分鐘 → max(45, 4.0833×分鐘) 進位 0.1。
+ * - 平台結算：max(預估, 實際)；跑得短不扣、跑得久補差（對照 foodpanda 明細 666 筆）。
  */
 export function describeOrderCard({ order, now, isActive, rules, feeIsSplit = false }: DescribeOrderCardInput): OrderCardView {
   const completed = order.status === 'completed';
@@ -64,28 +80,67 @@ export function describeOrderCard({ order, now, isActive, rules, feeIsSplit = fa
     if (startedAt > 0) {
       elapsedSeconds = Math.max(0, (now - startedAt) / 1000);
       timeLabel = `已服務 ${formatDuration(elapsedSeconds)}`;
-    } else {
-      timeLabel = '待補';
     }
   } else if (order.acceptedAt && order.acceptedAt > 0) {
     timeLabel = `已接單 ${formatDuration(Math.max(0, (now - order.acceptedAt) / 1000))}`;
   }
 
   const estimateLabel = order.estTime > 0 ? `預估 ${order.estTime.toFixed(0)} 分` : '未提供';
-  const feeLabel = order.fee > 0 ? `$${order.fee.toFixed(2)}` : '待補';
 
-  const trial =
-    elapsedSeconds > 0 && rules.legalPerMinuteRate > 0
-      ? minimumBasicRewardForOrder(elapsedSeconds, rules)
-      : null;
+  // 1) 預估金額
+  let estimatedAmount: number | null = null;
+  let estimatedSource: 'quote' | 'estimate' | 'none' = 'none';
+  if (order.fee > 0) {
+    estimatedAmount = order.fee;
+    estimatedSource = 'quote';
+  } else if (order.estTime > 0 && rules.legalPerMinuteRate > 0) {
+    estimatedAmount = minimumBasicRewardForOrder(order.estTime * 60, rules);
+    estimatedSource = 'estimate';
+  }
+
+  // 2) 實際算式（逐筆用自己的服務秒數）
+  let actualMinutes: number | null = null;
+  let actualAmount: number | null = null;
+  let actualFormula = '待補（還沒有服務時間）';
+  if (elapsedSeconds > 0 && rules.legalPerMinuteRate > 0) {
+    actualMinutes = roundServiceMinutes(elapsedSeconds, rules);
+    actualAmount = minimumBasicRewardForOrder(elapsedSeconds, rules);
+    const raw = rules.legalPerMinuteRate * actualMinutes;
+    const floor = rules.legalMinBasicRewardPerOrder;
+    actualFormula =
+      floor > 0 && raw <= floor
+        ? `${floor} 元地板（${actualMinutes} 分 × ${rules.legalPerMinuteRate} = ${raw.toFixed(2)}）`
+        : `${rules.legalPerMinuteRate} × ${actualMinutes} 分 = ${raw.toFixed(2)} → ${money(actualAmount)}`;
+  }
+
+  // 3) 平台結算 = max(預估, 實際)
+  const payoutAmount =
+    estimatedAmount === null && actualAmount === null
+      ? null
+      : Math.max(estimatedAmount ?? 0, actualAmount ?? 0);
+
+  const estimatedLabel =
+    estimatedSource === 'quote'
+      ? `${money(estimatedAmount as number)}${feeIsSplit ? '（分攤估計）' : '（報價）'}`
+      : estimatedSource === 'estimate'
+        ? `${money(estimatedAmount as number)}（依預估 ${order.estTime.toFixed(0)} 分回推）`
+        : '待補';
 
   return {
     status,
     timeLabel,
     estimateLabel,
-    feeLabel,
-    trialLabel: trial !== null && trial > 0 ? `本單試算 $${trial.toFixed(2)}` : null,
+    estimatedAmount,
+    estimatedSource,
+    estimatedLabel,
+    actualMinutes,
+    actualAmount,
+    actualFormula,
+    payoutAmount,
+    payoutLabel: payoutAmount === null ? '待補' : money(payoutAmount),
     feeIsSplit: feeIsSplit && order.fee > 0,
     elapsedSeconds,
+    feeLabel: payoutAmount === null ? '待補' : money(payoutAmount),
+    trialLabel: actualAmount !== null && actualAmount > 0 ? `本單試算 ${money(actualAmount)}` : null,
   };
 }

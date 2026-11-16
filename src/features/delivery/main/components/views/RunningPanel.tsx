@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Clock, ClipboardList, Pencil, Trash2 } from 'lucide-react';
 import type { Order } from "@/features/delivery/main/types";
 import { HUALIEN_FIXED_FEE } from "@/features/delivery/main/lib/offer-evaluation";
-import { ACTIVE_RATE_RULES, minimumBasicRewardForOrder } from "@/features/delivery/main/lib/rate-rules";
+import { ACTIVE_RATE_RULES, minimumBasicRewardForOrder, roundServiceMinutes } from "@/features/delivery/main/lib/rate-rules";
 import { RunFooterActions } from "@/features/delivery/main/components/views/RunFooterActions";
 
 export interface RunningPanelProps {
@@ -82,6 +82,12 @@ export const RunningPanel = ({
     const legalNow = minimumBasicRewardForOrder(Math.max(0, activeElapsedTime), ACTIVE_RATE_RULES);
     const payoutNowValue = Math.max(activeFee, legalNow);
     const payoutNow = { payout: payoutNowValue, gap: Math.max(0, payoutNowValue - activeFee) };
+    const serviceMinutes = roundServiceMinutes(Math.max(0, activeElapsedTime), ACTIVE_RATE_RULES);
+    const rawNow = ACTIVE_RATE_RULES.legalPerMinuteRate * serviceMinutes;
+    const formulaNow =
+      ACTIVE_RATE_RULES.legalMinBasicRewardPerOrder > 0 && rawNow <= ACTIVE_RATE_RULES.legalMinBasicRewardPerOrder
+        ? `${ACTIVE_RATE_RULES.legalMinBasicRewardPerOrder} 元地板`
+        : `${ACTIVE_RATE_RULES.legalPerMinuteRate} × ${serviceMinutes} 分`;
 
     return (
         <div className="page-content">
@@ -136,6 +142,9 @@ export const RunningPanel = ({
                             <p className="mt-2 text-2xl font-black text-primary">{formatMmSs(activeElapsedTime)}</p>
                             <p className="mt-1 text-[11px] text-muted-foreground">
                                 預估 ${activeFee.toFixed(2)} / 平台抓 {activeEstTime.toFixed(0)} 分
+                            </p>
+                            <p className="mt-1 text-[11px] tabular-nums text-foreground/70">
+                                實際 {formulaNow} = ${legalNow.toFixed(2)}
                             </p>
                             <p className="mt-1 text-[11px] font-semibold text-foreground/80">
                                 {payoutNow.gap > 0

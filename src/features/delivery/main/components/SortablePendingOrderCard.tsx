@@ -17,6 +17,12 @@ const STATUS_STYLE: Record<string, string> = {
     已完成: 'bg-muted text-muted-foreground border-border',
 };
 
+/**
+ * 佇列卡片：一筆訂單一張卡，金額拆成三塊（2026-11-16 使用者要求）。
+ *   1. 預估金額：平台報價（或只有預估時間時用公式回推）
+ *   2. 平台結算：max(預估, 實際)
+ *   3. 實際算式：這一筆自己的服務分鐘 × 4.0833（地板 45、進位 0.1），並把算式寫出來
+ */
 export const SortablePendingOrderCard = ({
     id,
     index,
@@ -86,22 +92,33 @@ export const SortablePendingOrderCard = ({
 
                 <div className="grid grid-cols-2 gap-2">
                     <div className="rounded-lg bg-muted/40 border px-2 py-2 text-center">
-                        <div className="text-[11px] text-muted-foreground">本單報價</div>
-                        <div className="text-xl font-bold leading-tight tabular-nums">{view.feeLabel}</div>
-                        {view.feeIsSplit && <div className="text-[10px] text-primary/80">分攤估計</div>}
-                    </div>
-                    <div className="rounded-lg bg-muted/40 border px-2 py-2 text-center">
-                        <div className="text-[11px] text-muted-foreground">
-                            {view.status === '已完成' ? '實際用時' : view.status === '配送中' ? '已服務' : '等待中'}
+                        <div className="text-[11px] text-muted-foreground">預估金額</div>
+                        <div className="text-xl font-bold leading-tight tabular-nums">
+                            {view.estimatedAmount === null ? '待補' : `$${view.estimatedAmount.toFixed(2)}`}
                         </div>
-                        <div className="text-xl font-bold leading-tight tabular-nums">{view.timeLabel.replace(/^\S+\s/, '')}</div>
-                        <div className="text-[10px] text-muted-foreground">{view.estimateLabel}</div>
+                        <div className="text-[10px] leading-tight text-muted-foreground">
+                            {view.estimatedSource === 'quote'
+                                ? view.feeIsSplit ? '分攤估計' : '平台報價'
+                                : view.estimatedSource === 'estimate'
+                                    ? `依預估 ${order.estTime.toFixed(0)} 分回推`
+                                    : '無報價'}
+                        </div>
                     </div>
+                    <div className="rounded-lg bg-primary/10 border border-primary/30 px-2 py-2 text-center">
+                        <div className="text-[11px] text-primary/80">平台結算</div>
+                        <div className="text-xl font-black leading-tight tabular-nums text-primary">{view.payoutLabel}</div>
+                        <div className="text-[10px] leading-tight text-muted-foreground">max(預估, 實際)</div>
+                    </div>
+                </div>
+
+                <div className="rounded-lg border border-dashed border-border/80 bg-background/60 px-2 py-1.5">
+                    <div className="text-[10px] font-semibold text-muted-foreground">實際算法</div>
+                    <div className="text-[11px] leading-snug tabular-nums text-foreground/90">{view.actualFormula}</div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-muted-foreground">
                     <span className="tabular-nums">{view.timeLabel}</span>
-                    {view.trialLabel && <span className="font-semibold text-primary/90">{view.trialLabel}</span>}
+                    <span>{view.estimateLabel}</span>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2">
