@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-22T13:40:24.283Z",
+  "generatedAt": "2026-11-22T15:07:57.495Z",
   "source": {
     "dir": "G:\\我的雲端硬碟\\接單輔助程式\\資料庫\\明細",
     "pdftext": "C:/Program Files/Git/mingw64/bin/pdftotext.exe"
@@ -68,45 +68,69 @@
   "feeBands": [
     {
       "label": "45 元（地板）",
+      "minFee": 45,
+      "maxFee": 45.01,
       "orders": 252,
       "avgEstMinutes": 9.3,
       "avgActualMinutes": 10.8,
-      "medianEstMinutes": 9
+      "medianEstMinutes": 9,
+      "p80ActualMinutes": 14,
+      "p90ActualMinutes": 18
     },
     {
       "label": "46–60",
+      "minFee": 45.01,
+      "maxFee": 60,
       "orders": 201,
       "avgEstMinutes": 13.5,
       "avgActualMinutes": 13.3,
-      "medianEstMinutes": 13
+      "medianEstMinutes": 13,
+      "p80ActualMinutes": 16,
+      "p90ActualMinutes": 18
     },
     {
       "label": "60–80",
+      "minFee": 60,
+      "maxFee": 80,
       "orders": 238,
       "avgEstMinutes": 16.4,
       "avgActualMinutes": 16.7,
-      "medianEstMinutes": 17
+      "medianEstMinutes": 16,
+      "p80ActualMinutes": 19,
+      "p90ActualMinutes": 22
     },
     {
       "label": "80–100",
+      "minFee": 80,
+      "maxFee": 100,
       "orders": 98,
       "avgEstMinutes": 20.3,
       "avgActualMinutes": 20.9,
-      "medianEstMinutes": 21
+      "medianEstMinutes": 21,
+      "p80ActualMinutes": 24,
+      "p90ActualMinutes": 27
     },
     {
       "label": "100–130",
+      "minFee": 100,
+      "maxFee": 130,
       "orders": 20,
       "avgEstMinutes": 26.4,
       "avgActualMinutes": 24.3,
-      "medianEstMinutes": 26
+      "medianEstMinutes": 26,
+      "p80ActualMinutes": 28,
+      "p90ActualMinutes": 28
     },
     {
       "label": "130+",
+      "minFee": 130,
+      "maxFee": 9999,
       "orders": 2,
       "avgEstMinutes": 25.5,
       "avgActualMinutes": 19.5,
-      "medianEstMinutes": 32
+      "medianEstMinutes": 19,
+      "p80ActualMinutes": 20,
+      "p90ActualMinutes": 20
     }
   ],
   "stores": [

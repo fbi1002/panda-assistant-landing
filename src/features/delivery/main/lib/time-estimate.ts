@@ -1,5 +1,5 @@
 import { ACTIVE_RATE_RULES, type RateRules } from '@/features/delivery/main/lib/rate-rules';
-import { STORE_TIME_RATIO } from '@/features/delivery/main/lib/estimate-model';
+import { FEE_BAND_TABLE, STORE_TIME_RATIO } from '@/features/delivery/main/lib/estimate-model';
 
 /**
  * 由「金額」回推「預估服務分鐘」。
@@ -39,6 +39,19 @@ export const storeTimeRatio = (storePrefix?: string | null): number => {
   if (!key) return 1;
   const entry = STORE_TIME_RATIO[key];
   return entry ? entry.ratio : 1;
+};
+
+/**
+ * 保守估時（P80）：從你自己的明細算出「八成訂單會在 X 分內完成」。
+ * 用途：HUD／加單面板除了平均估時，再給一個保守值，避免接下會超時的單。
+ */
+export const estimateP80Minutes = (fee: number, storePrefix?: string | null): number => {
+  if (!Number.isFinite(fee) || fee <= 0) return 0;
+  // 依金額帶的上下界找（最後一段沒有上界）。
+  const band = FEE_BAND_TABLE.find((item) => fee >= item.minFee && fee < item.maxFee)
+    ?? FEE_BAND_TABLE[FEE_BAND_TABLE.length - 1];
+  const base = band ? band.p80 : Math.max(11, Math.round(fee / 4.0833));
+  return Math.max(1, Math.round(base * storeTimeRatio(storePrefix)));
 };
 
 /** 一句話說明目前的自動估時基準，顯示在 UI 上讓使用者知道數字怎麼來的。 */

@@ -54,6 +54,8 @@ public class HudOverlayService extends Service {
     public static final String ACTION_SHOW = "com.deliveryassistant.app.HUD_SHOW";
     public static final String ACTION_UPDATE = "com.deliveryassistant.app.HUD_UPDATE";
     public static final String ACTION_HIDE = "com.deliveryassistant.app.HUD_HIDE";
+    /** 除錯／自動化用：把 HUD 與按鈕的螢幕座標寫進 logcat（tag=HUD_BOUNDS）。 */
+    public static final String ACTION_DUMP_BOUNDS = "com.deliveryassistant.app.HUD_DUMP_BOUNDS";
     public static final String EXTRA_PAYLOAD = "payload";
     public static final String BROADCAST_EVENT = "com.deliveryassistant.app.HUD_EVENT";
 
@@ -141,6 +143,52 @@ public class HudOverlayService extends Service {
             heartbeatHandler.postDelayed(this, 10_000L);
         }
     };
+    /**
+     * 把 HUD 與各顆按鈕的螢幕座標輸出成 JSON（tag=HUD_BOUNDS）。
+     * 為什麼需要：TYPE_APPLICATION_OVERLAY 的視窗不會出現在 uiautomator dump 裡，
+     * 自動化測試只能「由原生告訴測試程式按鈕在哪」，再用 adb input tap 去打。
+     */
+    private void dumpBounds() {
+        try {
+            org.json.JSONObject result = new org.json.JSONObject();
+            if (overlayView != null) {
+                int[] root = new int[2];
+                overlayView.getLocationOnScreen(root);
+                result.put("rootX", root[0]);
+                result.put("rootY", root[1]);
+                result.put("rootW", overlayView.getWidth());
+                result.put("rootH", overlayView.getHeight());
+                result.put("mode", currentMode);
+                result.put("state", hudState);
+                result.put("nextButton", rectOf(completeButton));
+                result.put("addOnButton", rectOf(addOnButton));
+                result.put("startButton", rectOf(startButton));
+            }
+            Log.i("HUD_BOUNDS", result.toString());
+        } catch (Exception error) {
+            Log.w(TAG, "dumpBounds failed", error);
+        }
+    }
+
+    /** 取得某顆按鈕在螢幕上的矩形（x,y,w,h）；不存在回 null。 */
+    private org.json.JSONObject rectOf(View view) {
+        if (view == null || view.getVisibility() != View.VISIBLE) return null;
+        try {
+            int[] location = new int[2];
+            view.getLocationOnScreen(location);
+            org.json.JSONObject rect = new org.json.JSONObject();
+            rect.put("x", location[0]);
+            rect.put("y", location[1]);
+            rect.put("w", view.getWidth());
+            rect.put("h", view.getHeight());
+            rect.put("cx", location[0] + view.getWidth() / 2);
+            rect.put("cy", location[1] + view.getHeight() / 2);
+            return rect;
+        } catch (Exception error) {
+            return null;
+        }
+    }
+
     /** 把引擎快照寫回顯示層（引擎是唯一真相，前端 payload 只補裝飾欄位）。 */
     private void applyEngineSnapshotToDisplay(DeliveryEngine.Snapshot snapshot) {
         if (snapshot == null) return;
@@ -389,6 +437,10 @@ public class HudOverlayService extends Service {
     private long legAcceptedAtMs = 0;
     private double legalPerMinuteRate = 4.0833d;
     private double legalFloorReward = 45d;
+    /** HUD 加單面板的常用店與係數（由前端 payload 帶進來，跟主頁同一套）。 */
+    private String[] commonStores = new String[0];
+    private org.json.JSONObject storeRatios = new org.json.JSONObject();
+    private double addOnStoreRatio = 1d;
     private String nativeLegText = "";
     private String nativeLegEstimateText = "";
     private final android.os.Handler tickHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -460,6 +512,8 @@ public class HudOverlayService extends Service {
             } else if (ACTION_UPDATE.equals(action)) {
                 applyPayload(payload);
                 showOverlay();
+            } else if (ACTION_DUMP_BOUNDS.equals(action)) {
+                dumpBounds();
             } else if (ACTION_HIDE.equals(action)) {
                 removeEditor();
                 removeOverlay();
@@ -564,6 +618,14 @@ public class HudOverlayService extends Service {
             legAcceptedAtMs = json.optLong("legAcceptedAt", legAcceptedAtMs);
             legalPerMinuteRate = json.optDouble("legalPerMinute", legalPerMinuteRate);
             legalFloorReward = json.optDouble("legalFloor", legalFloorReward);
+            org.json.JSONArray stores = json.optJSONArray("commonStores");
+            if (stores != null) {
+                String[] parsedStores = new String[stores.length()];
+                for (int i = 0; i < stores.length(); i += 1) parsedStores[i] = stores.optString(i, "");
+                commonStores = parsedStores;
+            }
+            org.json.JSONObject ratios = json.optJSONObject("storeRatios");
+            if (ratios != null) storeRatios = ratios;
             nativeLegText = json.optString("legText", nativeLegText);
             nativeLegEstimateText = json.optString("legEstimateText", nativeLegEstimateText);
             currentMode = nextMode;
@@ -824,6 +886,10 @@ public class HudOverlayService extends Service {
             // 原生自己每秒更新時間與金額：JS 被凍結時，HUD 仍會走動與計價。
             tickHandler.removeCallbacks(ticker);
             tickHandler.postDelayed(ticker, 1000L);
+            // debug build：顯示後延遲輸出座標（addView 當下還沒有 layout，寬高會是 0）。
+            if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                mainHandler.postDelayed(() -> dumpBounds(), 700L);
+            }
         } catch (Exception error) {
             Log.e(TAG, "addView failed", error);
             removeOverlay();
@@ -1228,6 +1294,24 @@ public class HudOverlayService extends Service {
      * 依「目前整趟」+「新單金額/時間」+「順路或繞路」算出加單後的每分鐘產值與建議。
      * 順路＝時間重疊（整趟 = 已跑 + max(剩餘, 新單時間)）；繞路＝整趟 = 已跑 + 剩餘 + 新單時間。
      */
+    /** 依金額推估分鐘（與前端 estimateMinutesFromFee 同一條公式）。 */
+    private int estimateMinutesNative(double fee) {
+        if (fee <= 0) return 0;
+        double rate = legalPerMinuteRate > 0 ? legalPerMinuteRate : 4.0833d;
+        double floor = legalFloorReward > 0 ? legalFloorReward : 45d;
+        int floorMinutes = Math.max(1, (int) Math.floor(floor / rate));
+        if (fee <= floor) return floorMinutes;
+        return Math.max(floorMinutes + 1, (int) Math.round(fee / rate));
+    }
+
+    /** 常用店的時間係數（沒有資料回 1）。 */
+    private double storeRatioOf(String prefix) {
+        if (prefix == null || prefix.isEmpty()) return 1d;
+        double value = storeRatios.optDouble(prefix, 1d);
+        if (!Double.isFinite(value) || value <= 0) return 1d;
+        return Math.max(0.6d, Math.min(2.0d, value));
+    }
+
     /** 安全解析數字（HUD 自帶鍵盤只會產生數字與小數點）。 */
     private static double parseDoubleSafe(String text) {
         try {
@@ -1363,6 +1447,52 @@ public class HudOverlayService extends Service {
         panel.addView(fieldHint);
         TextView adviceView = null;
         if (isAddOn) {
+            // 稍後指派成真正的建議重算（店家切換時要一起更新）。
+            final Runnable[] refreshAdviceForStore = {() -> {}};
+            /* 店家（選填）：套用該店的時間係數，估時與建議會一起重算。 */
+            if (commonStores.length > 0) {
+                LinearLayout storeRow = new LinearLayout(this);
+                storeRow.setOrientation(LinearLayout.HORIZONTAL);
+                storeRow.setPadding(0, dp(6), 0, 0);
+                Button noneButton = hudButton("不限", getColor(R.color.hud_secondary));
+                storeRow.addView(noneButton);
+                final Button[] storeButtons = new Button[Math.min(4, commonStores.length)];
+                for (int i = 0; i < storeButtons.length; i += 1) {
+                    final String prefix = commonStores[i];
+                    Button storeButton = hudButton(prefix, getColor(R.color.hud_secondary));
+                    storeButtons[i] = storeButton;
+                    storeRow.addView(storeButton);
+                }
+                panel.addView(storeRow);
+
+                final java.util.concurrent.atomic.AtomicInteger selectedIndex = new java.util.concurrent.atomic.AtomicInteger(-1);
+                noneButton.setSelected(true);
+                noneButton.setOnClickListener(v -> {
+                    addOnStoreRatio = 1d;
+                    selectedIndex.set(-1);
+                    noneButton.setSelected(true);
+                    for (Button b : storeButtons) b.setSelected(false);
+                    double feeValue = parseDoubleSafe(fee.getText().toString());
+                    int base = estimateMinutesNative(feeValue);
+                    if (base > 0) minutes.setText(String.valueOf(base));
+                    refreshAdviceForStore[0].run();
+                });
+                for (int i = 0; i < storeButtons.length; i += 1) {
+                    final int index = i;
+                    storeButtons[i].setOnClickListener(v -> {
+                        double ratio = storeRatioOf(commonStores[index]);
+                        addOnStoreRatio = ratio;
+                        selectedIndex.set(index);
+                        noneButton.setSelected(false);
+                        for (int k = 0; k < storeButtons.length; k += 1) storeButtons[k].setSelected(k == index);
+                        double feeValue = parseDoubleSafe(fee.getText().toString());
+                        int base = estimateMinutesNative(feeValue);
+                        if (base > 0) minutes.setText(String.valueOf(Math.max(1, (int) Math.round(base * ratio))));
+                        refreshAdviceForStore[0].run();
+                    });
+                }
+            }
+
             /* 使用者指定：預設順路，另一個選項是繞路（時間會整段加上去）。 */
             final boolean[] detour = {false};
             LinearLayout routeRow = new LinearLayout(this);
@@ -1396,6 +1526,7 @@ public class HudOverlayService extends Service {
                     adviceRef.setText("建議暫時無法計算");
                 }
             };
+            refreshAdviceForStore[0] = refreshAdvice;
             straightButton.setOnClickListener(v -> {
                 detour[0] = false;
                 straightButton.setSelected(true);

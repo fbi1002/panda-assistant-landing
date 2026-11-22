@@ -79,46 +79,8 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        /*
-         * 裝置端自我測試：DeliveryEngine 的冪等/版本/交易行為只有真 SQLite 才成立，
-         * 這裡提供 adb 觸發入口，結果寫 logcat（tag=DeliveryEngineTest）。
-         * 例：adb shell am start -n com.deliveryassistant.app/.MainActivity --ez engineSelfTest true
-         */
-        if (getIntent() != null && getIntent().getBooleanExtra("engineSelfTest", false)) {
-            DeliveryEngineSelfTest.run(this);
-        }
-        /*
-         * 除錯入口（給驗收用）：
-         *   --ez engineDump true        → 把 DeliveryEngine 快照寫到 logcat（tag=DeliveryEngineDump）
-         *   --es engineCmd next_leg     → 直接對引擎下命令（證明「不需要 WebView 也能推進狀態」）
-         */
-        if (getIntent() != null && getIntent().getBooleanExtra("engineDump", false)) {
-            android.util.Log.i("DeliveryEngineDump", DeliveryEngine.get(this).snapshot().toJson().toString());
-        }
-        String debugCommand = getIntent() == null ? null : getIntent().getStringExtra("engineCmd");
-        if (debugCommand != null && !debugCommand.isEmpty()) {
-            org.json.JSONObject debugPayload = null;
-            try {
-                if (DeliveryEngine.ACTION_START.equals(debugCommand)) {
-                    debugPayload = new org.json.JSONObject();
-                    debugPayload.put("fee", getIntent().getDoubleExtra("fee", 110));
-                    debugPayload.put("count", getIntent().getIntExtra("count", 1));
-                    debugPayload.put("minutes", getIntent().getIntExtra("minutes", 20));
-                    debugPayload.put("acceptOffsetSeconds", 30);
-                } else if (DeliveryEngine.ACTION_ADD.equals(debugCommand)) {
-                    debugPayload = new org.json.JSONObject();
-                    debugPayload.put("fee", getIntent().getDoubleExtra("fee", 45));
-                    debugPayload.put("minutes", getIntent().getIntExtra("minutes", 11));
-                    debugPayload.put("count", getIntent().getIntExtra("count", 1));
-                }
-            } catch (org.json.JSONException error) {
-                android.util.Log.w("DeliveryEngineDump", "payload failed", error);
-            }
-            DeliveryEngine.Result result = DeliveryEngine.get(this).execute(
-                    java.util.UUID.randomUUID().toString(), debugCommand, debugPayload);
-            android.util.Log.i("DeliveryEngineDump", "cmd=" + debugCommand + " ok=" + result.ok
-                    + " reason=" + result.reason + " snapshot=" + result.snapshot.toJson());
-        }
+        handleDebugIntent(getIntent());
+
 
         webView = new WebView(this);
         setContentView(webView);
@@ -197,6 +159,57 @@ public class MainActivity extends AppCompatActivity {
             registerReceiver(hudReceiver, filter);
         }
     }
+    /**
+     * 所有除錯／自動化入口集中在這裡：onCreate 與 onNewIntent 都會呼叫，
+     * 否則 adb 對「已經在跑的 Activity」送 extra 時（只會走 onNewIntent）會完全沒反應。
+     */
+    private void handleDebugIntent(Intent intent) {
+        if (intent == null) return;
+        if (intent.getBooleanExtra("engineSelfTest", false)) {
+            DeliveryEngineSelfTest.run(this);
+        }
+        if (intent.getBooleanExtra("engineDump", false)) {
+            android.util.Log.i("DeliveryEngineDump", DeliveryEngine.get(this).snapshot().toJson().toString());
+        }
+        if (intent.getBooleanExtra("engineReset", false)) {
+            DeliveryEngine.get(this).reset(null);
+            android.util.Log.i("DeliveryEngineDump", "reset snapshot=" + DeliveryEngine.get(this).snapshot().toJson());
+        }
+        if (intent.getBooleanExtra("hudDumpBounds", false)) {
+            Intent boundsIntent = new Intent(this, HudOverlayService.class);
+            boundsIntent.setAction(HudOverlayService.ACTION_DUMP_BOUNDS);
+            try {
+                startService(boundsIntent);
+            } catch (Exception error) {
+                android.util.Log.w("HUD_BOUNDS", "startService failed", error);
+            }
+        }
+        String debugCommand = intent.getStringExtra("engineCmd");
+        if (debugCommand != null && !debugCommand.isEmpty()) {
+            org.json.JSONObject debugPayload = null;
+            try {
+                if (DeliveryEngine.ACTION_START.equals(debugCommand)) {
+                    debugPayload = new org.json.JSONObject();
+                    debugPayload.put("fee", intent.getDoubleExtra("fee", 110));
+                    debugPayload.put("count", intent.getIntExtra("count", 1));
+                    debugPayload.put("minutes", intent.getIntExtra("minutes", 20));
+                    debugPayload.put("acceptOffsetSeconds", 30);
+                } else if (DeliveryEngine.ACTION_ADD.equals(debugCommand)) {
+                    debugPayload = new org.json.JSONObject();
+                    debugPayload.put("fee", intent.getDoubleExtra("fee", 45));
+                    debugPayload.put("minutes", intent.getIntExtra("minutes", 11));
+                    debugPayload.put("count", intent.getIntExtra("count", 1));
+                }
+            } catch (org.json.JSONException error) {
+                android.util.Log.w("DeliveryEngineDump", "payload failed", error);
+            }
+            DeliveryEngine.Result result = DeliveryEngine.get(this).execute(
+                    java.util.UUID.randomUUID().toString(), debugCommand, debugPayload);
+            android.util.Log.i("DeliveryEngineDump", "cmd=" + debugCommand + " ok=" + result.ok
+                    + " reason=" + result.reason + " snapshot=" + result.snapshot.toJson());
+        }
+    }
+
 
     /**
      * 測試/除錯入口：`adb shell am start ... --ez hudOn true --ez hudDebug true`
@@ -218,6 +231,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        handleDebugIntent(intent);
         if (webView != null && isDebuggable() && (intent.hasExtra("hudOn") || intent.hasExtra("hudDebug"))) {
             String script = "(()=>{const url=new URL(location.href);"
                     + (intent.hasExtra("hudOn") ? "url.searchParams.set('hudOn','" + (intent.getBooleanExtra("hudOn", false) ? "1" : "0") + "');" : "")

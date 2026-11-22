@@ -167,17 +167,31 @@ const main = () => {
   })).sort((a, b) => b.orders - a.orders);
 
   // 金額帶統計（分段估時表的來源）
+  const percentile = (values, p) => {
+    if (!values.length) return 0;
+    const sorted = [...values].sort((a, b) => a - b);
+    const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+    return sorted[index];
+  };
+
   const bands = FEE_BANDS.map(([lo, hi, label]) => {
     const group = allRows.filter((row) => row.estFee >= lo && row.estFee < hi);
     if (group.length === 0) return { label, orders: 0 };
     const est = group.reduce((sum, row) => sum + row.estMinutes, 0) / group.length;
     const actual = group.reduce((sum, row) => sum + row.actualMinutes, 0) / group.length;
+    const actualList = group.map((row) => row.actualMinutes);
+    const estList = group.map((row) => row.estMinutes);
     return {
       label,
+      minFee: lo,
+      maxFee: hi,
       orders: group.length,
       avgEstMinutes: round(est, 1),
       avgActualMinutes: round(actual, 1),
-      medianEstMinutes: group.map((row) => row.estMinutes).sort((a, b) => a - b)[Math.floor(group.length / 2)],
+      medianEstMinutes: percentile(estList, 50),
+      // P80 / P90：保守估時（「八成訂單會在 X 分內完成」），比平均值更適合擋超時。
+      p80ActualMinutes: round(percentile(actualList, 80), 1),
+      p90ActualMinutes: round(percentile(actualList, 90), 1),
     };
   }).filter((band) => band.orders > 0);
 
