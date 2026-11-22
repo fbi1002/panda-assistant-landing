@@ -171,6 +171,16 @@ public class MainActivity extends AppCompatActivity {
         if (intent.getBooleanExtra("engineDump", false)) {
             android.util.Log.i("DeliveryEngineDump", DeliveryEngine.get(this).snapshot().toJson().toString());
         }
+        String storeStatsPrefix = intent.getStringExtra("storeStats");
+        if (storeStatsPrefix != null && !storeStatsPrefix.isEmpty()) {
+            DeliveryEngine engine = DeliveryEngine.get(this);
+            org.json.JSONObject stats = engine.storeStats(storeStatsPrefix);
+            int seedSamples = intent.getIntExtra("seedSamples", 0);
+            double seedRatio = intent.getDoubleExtra("seedRatio", 1d);
+            android.util.Log.i("DeliveryEngineDump", "storeStats prefix=" + storeStatsPrefix
+                    + " local=" + stats
+                    + " merged=" + engine.mergedStoreRatio(storeStatsPrefix, seedSamples, seedRatio));
+        }
         if (intent.getBooleanExtra("engineReset", false)) {
             DeliveryEngine.get(this).reset(null);
             android.util.Log.i("DeliveryEngineDump", "reset snapshot=" + DeliveryEngine.get(this).snapshot().toJson());
@@ -194,11 +204,13 @@ public class MainActivity extends AppCompatActivity {
                     debugPayload.put("count", intent.getIntExtra("count", 1));
                     debugPayload.put("minutes", intent.getIntExtra("minutes", 20));
                     debugPayload.put("acceptOffsetSeconds", 30);
+                    debugPayload.put("storePrefix", intent.getStringExtra("storePrefix") == null ? "" : intent.getStringExtra("storePrefix"));
                 } else if (DeliveryEngine.ACTION_ADD.equals(debugCommand)) {
                     debugPayload = new org.json.JSONObject();
                     debugPayload.put("fee", intent.getDoubleExtra("fee", 45));
                     debugPayload.put("minutes", intent.getIntExtra("minutes", 11));
                     debugPayload.put("count", intent.getIntExtra("count", 1));
+                    debugPayload.put("storePrefix", intent.getStringExtra("storePrefix") == null ? "" : intent.getStringExtra("storePrefix"));
                 }
             } catch (org.json.JSONException error) {
                 android.util.Log.w("DeliveryEngineDump", "payload failed", error);

@@ -94,6 +94,23 @@ public final class DeliveryEngineSelfTest {
                     reread.revision == completed.snapshot.revision
                             && "summary".equals(reread.appState));
 
+            // 12. 戰績回灌：帶店家前綴開單 → 完成 → 店家統計應該 +1
+            engine.reset("selftest-reset-3");
+            JSONObject storeStart = new JSONObject();
+            storeStart.put("fee", 60);
+            storeStart.put("count", 1);
+            storeStart.put("minutes", 15);
+            storeStart.put("storePrefix", "tst1");
+            engine.execute("selftest-store-start", DeliveryEngine.ACTION_START, storeStart);
+            engine.execute("selftest-store-next", DeliveryEngine.ACTION_NEXT, null);
+            JSONObject stats = engine.storeStats("tst1");
+            check(failures, report, "12. 完成後寫入店家統計", stats.optInt("samples", 0) >= 1,
+                    "samples=" + stats.optInt("samples", 0));
+            double merged = engine.mergedStoreRatio("tst1", 0, 1d);
+            check(failures, report, "12b. 合併係數有反應（樣本 1 筆 + 收縮）", Math.abs(merged - 1d) > 0.001,
+                    String.format(java.util.Locale.US, "%.2f", merged));
+            check(failures, report, "12c. 沒有前綴的店回傳 1", Math.abs(engine.mergedStoreRatio("", 0, 1d) - 1d) < 0.001);
+
             engine.reset("selftest-reset-2");
             check(failures, report, "11. 收尾 reset 回 idle",
                     "idle".equals(engine.snapshot().appState));
@@ -109,6 +126,15 @@ public final class DeliveryEngineSelfTest {
         }
         Log.i(TAG, summary);
         return summary;
+    }
+
+    /** 帶補充資訊的多載（失敗時把 detail 一起寫進報告，方便定位）。 */
+    private static void check(StringBuilder failures, StringBuilder report, String name, boolean condition,
+                              String detail) {
+        check(failures, report, name, condition);
+        if (!condition && detail != null && !detail.isEmpty()) {
+            failures.append("       detail: ").append(detail).append('\n');
+        }
     }
 
     private static void check(StringBuilder failures, StringBuilder report, String name, boolean condition) {

@@ -36,7 +36,7 @@ public final class DeliveryEngine {
 
     private static final String TAG = "DeliveryEngine";
     private static final String DB_NAME = "delivery.db";
-    private static final int DB_VERSION = 1;
+    private static final int DB_VERSION = 2;
 
     public static final String ACTION_START = "start_delivery";
     public static final String ACTION_ADD = "add_order";
@@ -76,6 +76,8 @@ public final class DeliveryEngine {
         public String status;       // pending | active | completed
         public long completedAt;
         public long actualSeconds;
+        /** 店家前綴（訂單編號前 4 碼；沒有就空字串）。 */
+        public String storePrefix = "";
         /** 依專法算出的法定最低報酬（元）。 */
         public double legalMinimum;
     }
@@ -178,7 +180,7 @@ public final class DeliveryEngine {
             }
         }
         try (Cursor cursor = db.rawQuery(
-                "SELECT id, position, fee, est_minutes, accepted_at, status, completed_at, actual_seconds "
+                "SELECT id, position, fee, est_minutes, accepted_at, status, completed_at, actual_seconds, store_prefix "
                         + "FROM orders ORDER BY position ASC", null)) {
             while (cursor.moveToNext()) {
                 OrderSnapshot order = new OrderSnapshot();
@@ -190,6 +192,7 @@ public final class DeliveryEngine {
                 order.status = cursor.getString(5);
                 order.completedAt = cursor.getLong(6);
                 order.actualSeconds = cursor.getLong(7);
+                order.storePrefix = cursor.isNull(8) ? "" : cursor.getString(8);
                 order.legalMinimum = legalMinimum(order.actualSeconds > 0 ? order.actualSeconds
                         : Math.max(0L, (System.currentTimeMillis() - order.acceptedAt) / 1000L));
                 snapshot.orders.add(order);
@@ -300,7 +303,7 @@ public final class DeliveryEngine {
             } else if (count > 1) {
                 orderFee = Math.round((fee / count) * 100d) / 100d;
             }
-            insertOrder(db, index, orderFee, minutes, acceptedAt);
+            insertOrder(db, index, orderFee, minutes, acceptedAt, payload.optString("storePrefix", ""));
         }
         ContentValues values = new ContentValues();
         values.put("app_state", "running");
@@ -316,7 +319,8 @@ public final class DeliveryEngine {
         int count = Math.max(1, Math.min(3, payload.optInt("count", 1)));
         int position = current.orders.size();
         for (int i = 0; i < count; i += 1) {
-            insertOrder(db, position + i, count > 1 ? Math.round((fee / count) * 100d) / 100d : fee, minutes, now);
+            insertOrder(db, position + i, count > 1 ? Math.round((fee / count) * 100d) / 100d : fee, minutes, now,
+                    payload.optString("storePrefix", ""));
         }
     }
 
@@ -330,6 +334,7 @@ public final class DeliveryEngine {
         completed.put("completed_at", now);
         completed.put("actual_seconds", seconds);
         db.update("orders", completed, "id = ?", new String[]{order.id});
+        recordStoreStat(db, order, seconds);
 
         int next = leg + 1;
         if (next >= current.orders.size()) {
@@ -354,6 +359,7 @@ public final class DeliveryEngine {
             values.put("completed_at", now);
             values.put("actual_seconds", seconds);
             db.update("orders", values, "id = ?", new String[]{order.id});
+            recordStoreStat(db, order, seconds);
         }
         ContentValues state = new ContentValues();
         state.put("app_state", "summary");
@@ -404,9 +410,92 @@ public final class DeliveryEngine {
         return Math.max(LEGAL_FLOOR, value);
     }
 
+    /**
+     * 把「這一單實際花多久」寫進店家統計（戰績回灌）。
+     *
+     * 分母用「平台估時」而不是使用者填的分鐘：平台估時可由金額反推
+     * （max(11, round(金額 / 4.0833))），因此不需要使用者額外輸入。
+     */
+    private void recordStoreStat(SQLiteDatabase db, OrderSnapshot order, long actualSeconds) {
+        String prefix = order.storePrefix == null ? "" : order.storePrefix.trim().toLowerCase();
+        if (prefix.isEmpty() || actualSeconds <= 0) return;
+        double platformMinutes = platformEstimateMinutes(order.fee);
+        if (platformMinutes <= 0) return;
+        double ratio = (actualSeconds / 60d) / platformMinutes;
+        if (!Double.isFinite(ratio) || ratio <= 0) return;
+        ratio = Math.max(0.2d, Math.min(5d, ratio));
+        try (Cursor cursor = db.rawQuery(
+                "SELECT samples, sum_ratio FROM store_stats WHERE prefix = ?", new String[]{prefix})) {
+            int samples = 0;
+            double sum = 0d;
+            if (cursor.moveToFirst()) {
+                samples = cursor.getInt(0);
+                sum = cursor.getDouble(1);
+            }
+            ContentValues values = new ContentValues();
+            values.put("prefix", prefix);
+            values.put("samples", samples + 1);
+            values.put("sum_ratio", sum + ratio);
+            values.put("updated_at", System.currentTimeMillis());
+            db.insertWithOnConflict("store_stats", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+            Log.i(TAG, "store stat " + prefix + " ratio=" + String.format(java.util.Locale.US, "%.2f", ratio)
+                    + " samples=" + (samples + 1));
+        }
+    }
+
+    /** 平台估時（由金額反推）；與前端 estimateMinutesFromFee 同源。 */
+    public static double platformEstimateMinutes(double fee) {
+        if (fee <= 0) return 0d;
+        double rate = LEGAL_PER_MINUTE > 0 ? LEGAL_PER_MINUTE : 4.0833d;
+        int floorMinutes = Math.max(1, (int) Math.floor(LEGAL_FLOOR / rate));
+        if (fee <= LEGAL_FLOOR) return floorMinutes;
+        return Math.max(floorMinutes + 1, Math.round(fee / rate));
+    }
+
+    /** 店家統計（本地累積）：樣本數與平均係數。 */
+    public synchronized JSONObject storeStats(String prefix) {
+        String key = prefix == null ? "" : prefix.trim().toLowerCase();
+        JSONObject result = new JSONObject();
+        if (key.isEmpty()) return result;
+        SQLiteDatabase db = helper.getReadableDatabase();
+        try (Cursor cursor = db.rawQuery(
+                "SELECT samples, sum_ratio FROM store_stats WHERE prefix = ?", new String[]{key})) {
+            if (cursor.moveToFirst()) {
+                int samples = cursor.getInt(0);
+                double sum = cursor.getDouble(1);
+                try {
+                    result.put("samples", samples);
+                    result.put("ratio", samples > 0 ? sum / samples : 0d);
+                } catch (org.json.JSONException ignored) {
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 合併後係數：明細種子（seed）＋ 本地累積，再套貝氏收縮 K=5。
+     * seedSamples/seedRatio 由前端帶進來（來自 estimate-model.ts 的 STORE_TIME_RATIO）。
+     */
+    public synchronized double mergedStoreRatio(String prefix, int seedSamples, double seedRatio) {
+        double localSamples = 0d;
+        double localSum = 0d;
+        JSONObject stats = storeStats(prefix);
+        if (stats.has("samples")) {
+            localSamples = stats.optInt("samples", 0);
+            localSum = stats.optDouble("ratio", 0d) * localSamples;
+        }
+        double totalSamples = Math.max(0, seedSamples) + localSamples;
+        double totalSum = Math.max(0, seedSamples) * (seedRatio > 0 ? seedRatio : 1d) + localSum;
+        if (totalSamples <= 0) return 1d;
+        double merged = totalSum / totalSamples;
+        double shrunk = (totalSamples * merged + 5d * 1d) / (totalSamples + 5d);
+        return Math.max(0.6d, Math.min(2.0d, shrunk));
+    }
+
     // ---------------------------------------------------------------- 內部
 
-    private void insertOrder(SQLiteDatabase db, int position, double fee, int estMinutes, long acceptedAt) {
+    private void insertOrder(SQLiteDatabase db, int position, double fee, int estMinutes, long acceptedAt, String storePrefix) {
         ContentValues values = new ContentValues();
         values.put("id", UUID.randomUUID().toString());
         values.put("position", position);
@@ -416,6 +505,7 @@ public final class DeliveryEngine {
         values.put("status", "pending");
         values.put("completed_at", 0L);
         values.put("actual_seconds", 0L);
+        values.put("store_prefix", storePrefix == null ? "" : storePrefix.trim().toLowerCase());
         db.insert("orders", null, values);
     }
 
@@ -488,7 +578,13 @@ public final class DeliveryEngine {
                     + "accepted_at INTEGER NOT NULL DEFAULT 0,"
                     + "status TEXT NOT NULL DEFAULT 'pending',"
                     + "completed_at INTEGER NOT NULL DEFAULT 0,"
-                    + "actual_seconds INTEGER NOT NULL DEFAULT 0)");
+                    + "actual_seconds INTEGER NOT NULL DEFAULT 0,"
+                    + "store_prefix TEXT NOT NULL DEFAULT '')");
+            db.execSQL("CREATE TABLE store_stats ("
+                    + "prefix TEXT PRIMARY KEY,"
+                    + "samples INTEGER NOT NULL DEFAULT 0,"
+                    + "sum_ratio REAL NOT NULL DEFAULT 0,"
+                    + "updated_at INTEGER NOT NULL DEFAULT 0)");
             db.execSQL("CREATE TABLE commands ("
                     + "command_id TEXT PRIMARY KEY,"
                     + "action TEXT NOT NULL,"
@@ -502,7 +598,18 @@ public final class DeliveryEngine {
 
         @Override
         public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-            // V1 沒有升級路徑；未來欄位變更時在這裡補 ALTER。
+            if (oldVersion < 2) {
+                // V2：訂單加店家前綴 + 店家統計表（戰績回灌用）。
+                try {
+                    db.execSQL("ALTER TABLE orders ADD COLUMN store_prefix TEXT NOT NULL DEFAULT '' ");
+                } catch (Exception ignored) {
+                }
+                db.execSQL("CREATE TABLE IF NOT EXISTS store_stats ("
+                        + "prefix TEXT PRIMARY KEY,"
+                        + "samples INTEGER NOT NULL DEFAULT 0,"
+                        + "sum_ratio REAL NOT NULL DEFAULT 0,"
+                        + "updated_at INTEGER NOT NULL DEFAULT 0)");
+            }
         }
     }
 }

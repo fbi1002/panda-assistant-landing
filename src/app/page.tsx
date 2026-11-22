@@ -1356,6 +1356,9 @@ export default function DeliveryDashboard() {
       storeRatios: Object.fromEntries(
         COMMON_STORES.map((prefix) => [prefix, STORE_TIME_RATIO[prefix]?.ratio ?? 1]),
       ),
+      storeSamples: Object.fromEntries(
+        COMMON_STORES.map((prefix) => [prefix, STORE_TIME_RATIO[prefix]?.orders ?? 0]),
+      ),
       // HUD 加單建議的門檻（使用者指定 4.1 元/分）。
       targetPerMinute,
       addOnTargetPerMinute: settings.addOnTargetPerMinute,

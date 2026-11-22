@@ -440,7 +440,10 @@ public class HudOverlayService extends Service {
     /** HUD 加單面板的常用店與係數（由前端 payload 帶進來，跟主頁同一套）。 */
     private String[] commonStores = new String[0];
     private org.json.JSONObject storeRatios = new org.json.JSONObject();
+    private org.json.JSONObject storeSamples = new org.json.JSONObject();
     private double addOnStoreRatio = 1d;
+    /** 目前加單面板選的店家前綴（沒有就空字串）。 */
+    private String addOnStorePrefix = "";
     private String nativeLegText = "";
     private String nativeLegEstimateText = "";
     /** 本單預估分鐘與 P80 保守分鐘（HUD 顯示「還剩幾分鐘／八成幾分鐘」用）。 */
@@ -630,6 +633,8 @@ public class HudOverlayService extends Service {
             }
             org.json.JSONObject ratios = json.optJSONObject("storeRatios");
             if (ratios != null) storeRatios = ratios;
+            org.json.JSONObject samples = json.optJSONObject("storeSamples");
+            if (samples != null) storeSamples = samples;
             nativeLegText = json.optString("legText", nativeLegText);
             nativeLegEstimateText = json.optString("legEstimateText", nativeLegEstimateText);
             legEstMinutes = json.optInt("legEstMinutes", legEstMinutes);
@@ -1349,6 +1354,23 @@ public class HudOverlayService extends Service {
         return line;
     }
 
+    /**
+     * 合併係數：明細種子（payload 帶來的 ratio/樣本數）＋ 本地戰績回灌，再收縮。
+     * 這是「戰績回灌」真正生效的地方：跑越多次，越接近你自己的實際速度。
+     */
+    private double mergedRatioOf(String prefix) {
+        if (prefix == null || prefix.isEmpty()) return 1d;
+        double seedRatio = storeRatioOf(prefix);
+        int seedSamples = storeSamples.optInt(prefix, 0);
+        try {
+            if (engine == null) engine = DeliveryEngine.get(this);
+            return engine.mergedStoreRatio(prefix, seedSamples, seedRatio);
+        } catch (Exception error) {
+            Log.w(TAG, "mergedRatioOf failed", error);
+            return seedRatio;
+        }
+    }
+
     /** 依金額推估分鐘（與前端 estimateMinutesFromFee 同一條公式）。 */
     private int estimateMinutesNative(double fee) {
         if (fee <= 0) return 0;
@@ -1524,6 +1546,7 @@ public class HudOverlayService extends Service {
                 noneButton.setSelected(true);
                 noneButton.setOnClickListener(v -> {
                     addOnStoreRatio = 1d;
+                    addOnStorePrefix = "";
                     selectedIndex.set(-1);
                     noneButton.setSelected(true);
                     for (Button b : storeButtons) b.setSelected(false);
@@ -1535,8 +1558,10 @@ public class HudOverlayService extends Service {
                 for (int i = 0; i < storeButtons.length; i += 1) {
                     final int index = i;
                     storeButtons[i].setOnClickListener(v -> {
-                        double ratio = storeRatioOf(commonStores[index]);
+                        String pickedPrefix = commonStores[index];
+                        double ratio = mergedRatioOf(pickedPrefix);
                         addOnStoreRatio = ratio;
+                        addOnStorePrefix = pickedPrefix;
                         selectedIndex.set(index);
                         noneButton.setSelected(false);
                         for (int k = 0; k < storeButtons.length; k += 1) storeButtons[k].setSelected(k == index);
@@ -1573,7 +1598,17 @@ public class HudOverlayService extends Service {
                             parseDoubleSafe(fee.getText().toString()),
                             parseDoubleSafe(minutes.getText().toString()),
                             detour[0]);
-                    adviceRef.setText(advice.text);
+                    String sampleInfo = "";
+                if (!addOnStorePrefix.isEmpty()) {
+                    if (engine == null) engine = DeliveryEngine.get(this);
+                    org.json.JSONObject localStats = engine.storeStats(addOnStorePrefix);
+                    int localSamples = localStats.optInt("samples", 0);
+                    int seedSamples = storeSamples.optInt(addOnStorePrefix, 0);
+                    if (localSamples > 0 || seedSamples > 0) {
+                        sampleInfo = "\n樣本：明細 " + seedSamples + " 筆 ＋ 你 " + localSamples + " 筆";
+                    }
+                }
+                adviceRef.setText(advice.text + sampleInfo);
                     adviceRef.setTextColor(advice.color);
                 } catch (Exception error) {
                     // 建議只是輔助，算錯也絕不能讓 HUD 服務崩潰。
