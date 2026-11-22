@@ -90,94 +90,96 @@ export const RunningPanel = ({
         : `${ACTIVE_RATE_RULES.legalPerMinuteRate} × ${serviceMinutes} 分`;
 
     return (
-        <div className="page-content flex h-full min-h-0 flex-col gap-1.5">
-            <Card className="overflow-hidden border-primary/20 bg-[linear-gradient(145deg,hsl(var(--primary)/0.12),hsl(var(--background))_55%)] shadow-[0_18px_42px_rgba(222,0,99,0.12)]">
-                <CardHeader className="space-y-2 p-3 pb-0">
-                    <div className="flex items-center justify-between gap-3">
-                        <div>
-                            <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-primary/70">Running</p>
-                            <CardTitle className="mt-1 text-lg font-black text-foreground">
+        <div className="page-content flex flex-col gap-2">
+            {/*
+              版面重排（2026-11-22）：舊版用 h-full + overflow-hidden，內容一多就被卡片切掉
+              （實機：本單資訊的「實領 $48.00」貼著邊界被裁切）。改成自然高度、不再裁切，
+              並把四塊資訊整併成「2 大 + 3 小」的節奏，視覺更整齊。
+            */}
+            <Card className="border-border/60 bg-card/80 shadow-[0_10px_28px_rgba(0,0,0,0.45)]">
+                <CardHeader className="p-3 pb-2">
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                            <p className="text-[10px] font-bold uppercase tracking-[0.28em] text-primary/70">Running</p>
+                            <p className="mt-0.5 truncate text-xl font-black leading-tight text-foreground">
                                 第 {currentLegIndex + 1} / {orders.length} 單
-                            </CardTitle>
-                        </div>
-                        <div className="rounded-full border border-primary/20 bg-background/85 px-3 py-1.5 text-right shadow-sm">
-                            <p className="text-[10px] font-semibold text-muted-foreground">本單計時</p>
-                            <p className="flex items-center gap-1 text-base font-black text-primary">
-                                <Clock className="h-4 w-4" />
-                                {formatMmSs(activeElapsedTime)}
                             </p>
                         </div>
+                        <div className="flex items-center gap-1.5 rounded-2xl border border-primary/25 bg-primary/10 px-3 py-1.5">
+                            <Clock className="h-4 w-4 text-primary" />
+                            <span className="text-lg font-black tabular-nums text-primary">{formatMmSs(activeElapsedTime)}</span>
+                        </div>
                     </div>
-                    <CardDescription className="text-xs text-foreground/75">
-                        可直接編輯或刪除目前訂單，送達與換站用下方的「下一單」；報酬只看服務時間（GPS 已停用）。
-                    </CardDescription>
                 </CardHeader>
 
-                <CardContent className="space-y-2 p-3">
+                <CardContent className="space-y-2 p-3 pt-0">
                     <div className="grid grid-cols-2 gap-2">
-                        <Button type="button" size="sm" variant="outline" className="h-10 rounded-2xl text-xs font-semibold" onClick={() => onEditOrder(currentLegIndex)}>
-                            <Pencil className="mr-1 h-3.5 w-3.5" />
-                            編輯
-                        </Button>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-10 rounded-2xl border-destructive/40 text-xs font-semibold text-destructive hover:text-destructive"
-                            onClick={() => onDeleteOrder(currentLegIndex)}
-                        >
-                            <Trash2 className="mr-1 h-3.5 w-3.5" />
-                            刪除
-                        </Button>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                        <div className="rounded-2xl border border-border/70 bg-background/90 p-3">
-                            <Label className="text-xs font-semibold text-muted-foreground">整體效率（元 / 分）</Label>
-                            <p className={`mt-2 text-2xl font-black ${evalToneClass}`}>{globalCpm > 0 ? globalCpm.toFixed(1) : '--'}</p>
-                            <p className="mt-1 text-[11px] text-muted-foreground">總預估收入 ${totalPlannedFee.toFixed(2)}</p>
+                        <div className="rounded-2xl border border-border/60 bg-background/70 p-2.5">
+                            <p className="text-[10px] font-semibold text-muted-foreground">整體效率</p>
+                            <p className={`mt-0.5 text-2xl font-black leading-none tabular-nums ${evalToneClass}`}>
+                                {globalCpm > 0 ? globalCpm.toFixed(1) : '--'}
+                                <span className="ml-1 text-[10px] font-bold text-muted-foreground">元/分</span>
+                            </p>
+                            <p className="mt-1 text-[10px] text-muted-foreground">總預估 ${totalPlannedFee.toFixed(2)}</p>
                         </div>
-                        <div className="rounded-2xl border border-border/70 bg-background/90 p-3">
-                            <Label className="text-xs font-semibold text-muted-foreground">本單資訊</Label>
-                            <p className="mt-2 text-2xl font-black text-primary">{formatMmSs(activeElapsedTime)}</p>
-                            <p className="mt-1 text-[11px] text-muted-foreground">
-                                預估 ${activeFee.toFixed(2)} / 平台抓 {activeEstTime.toFixed(0)} 分
+                        <div className="rounded-2xl border border-border/60 bg-background/70 p-2.5">
+                            <p className="text-[10px] font-semibold text-muted-foreground">本單實領</p>
+                            <p className="mt-0.5 text-2xl font-black leading-none tabular-nums text-primary">
+                                ${payoutNow.payout.toFixed(0)}
+                                {payoutNow.gap > 0 && (
+                                    <span className="ml-1 text-[10px] font-bold text-emerald-400">+{payoutNow.gap.toFixed(0)}</span>
+                                )}
                             </p>
-                            <p className="mt-1 text-[11px] tabular-nums text-foreground/70">
-                                實際 {formulaNow} = ${legalNow.toFixed(2)}
-                            </p>
-                            <p className="mt-1 text-[11px] font-semibold text-foreground/80">
-                                {payoutNow.gap > 0
-                                    ? `實際 $${legalNow.toFixed(2)} → 實領 $${payoutNow.payout.toFixed(2)}（+$${payoutNow.gap.toFixed(2)}）`
-                                    : `實際 $${legalNow.toFixed(2)} ｜ 實領 $${payoutNow.payout.toFixed(2)}`}
+                            <p className="mt-1 text-[10px] text-muted-foreground">
+                                預估 ${activeFee.toFixed(0)} · 抓 {activeEstTime.toFixed(0)} 分
                             </p>
                         </div>
                     </div>
 
-                    <div className="rounded-2xl border border-primary/15 bg-background/90 p-3">
-                        <div className="flex items-start justify-between gap-4">
-                            <div>
-                                <Label className="text-xs font-semibold text-muted-foreground">時間效益 / 工時</Label>
-                                <p className="mt-1 text-[11px] text-muted-foreground">
-                                    已跑 {formatMmSs(sharedRunElapsedSeconds)}，剩餘約 {Math.ceil(projectedRemainingSeconds / 60)} 分
-                                </p>
-                                <p className="mt-1 text-[11px] text-muted-foreground">
-                                    專法報酬只看服務時間（GPS 已停用）
-                                </p>
-                            </div>
-                            <div className="shrink-0 text-right">
-                                <p className="text-3xl font-black text-primary">
-                                    {globalCpm > 0 ? Math.round(globalCpm * 60) : '--'}
-                                </p>
-                                <p className="mt-1 text-[10px] text-muted-foreground">元 / 小時</p>
-                            </div>
+                    <div className="grid grid-cols-3 gap-1.5 text-center">
+                        <div className="rounded-xl border border-border/50 bg-background/50 px-1 py-1.5">
+                            <p className="text-[9px] font-semibold text-muted-foreground">元 / 時</p>
+                            <p className="text-sm font-black tabular-nums">{globalCpm > 0 ? Math.round(globalCpm * 60) : '--'}</p>
+                        </div>
+                        <div className="rounded-xl border border-border/50 bg-background/50 px-1 py-1.5">
+                            <p className="text-[9px] font-semibold text-muted-foreground">已跑</p>
+                            <p className="text-sm font-black tabular-nums">{formatMmSs(sharedRunElapsedSeconds)}</p>
+                        </div>
+                        <div className="rounded-xl border border-border/50 bg-background/50 px-1 py-1.5">
+                            <p className="text-[9px] font-semibold text-muted-foreground">剩餘</p>
+                            <p className="text-sm font-black tabular-nums">{Math.ceil(projectedRemainingSeconds / 60)} 分</p>
+                        </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-border/50 bg-background/50 px-2.5 py-1.5">
+                        <p className="min-w-0 truncate text-[11px] text-muted-foreground">
+                            實際 {formulaNow} = <b className="tabular-nums text-foreground/90">${legalNow.toFixed(2)}</b>
+                            <span className="ml-2">已完成 {completedOrders.length}/{orders.length}</span>
+                        </p>
+                        <div className="flex shrink-0 gap-1.5">
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-8 rounded-xl px-2.5 text-[11px] font-semibold"
+                                onClick={() => onEditOrder(currentLegIndex)}
+                            >
+                                <Pencil className="mr-1 h-3 w-3" />
+                                編輯
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-8 rounded-xl border-destructive/40 px-2.5 text-[11px] font-semibold text-destructive hover:text-destructive"
+                                onClick={() => onDeleteOrder(currentLegIndex)}
+                            >
+                                <Trash2 className="mr-1 h-3 w-3" />
+                                刪除
+                            </Button>
                         </div>
                     </div>
                 </CardContent>
-
-                <CardFooter className="border-t border-primary/10 px-4 py-3 text-[11px] text-foreground/75">
-                    已完成 {completedOrders.length}/{orders.length} 單，累計 {Math.floor(sharedRunElapsedSeconds / 60)} 分，剩餘約 {Math.ceil(projectedRemainingSeconds / 60)} 分
-                </CardFooter>
             </Card>
 
             {runLowFeeWarning && (
