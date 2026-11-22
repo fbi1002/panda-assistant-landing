@@ -129,10 +129,15 @@ public class HudOverlayService extends Service {
     private final Runnable heartbeat = new Runnable() {
         @Override
         public void run() {
-            // 背景時 WebView 的計時器會被節流；定期廣播讓 JS 有機會被喚起補送 payload。
-            Intent nudge = new Intent(BROADCAST_EVENT).setPackage(getPackageName());
-            nudge.putExtra("type", "heartbeat");
-            sendBroadcast(nudge);
+            /*
+             * 只有在退回舊雙軌（engineFirst=false）時才需要叫醒 JS。
+             * engineFirst 時配送狀態由 DeliveryEngine 決定，WebView 睡著不影響 HUD。
+             */
+            if (!engineFirst) {
+                Intent nudge = new Intent(BROADCAST_EVENT).setPackage(getPackageName());
+                nudge.putExtra("type", "heartbeat");
+                sendBroadcast(nudge);
+            }
             heartbeatHandler.postDelayed(this, 10_000L);
         }
     };
@@ -815,7 +820,7 @@ public class HudOverlayService extends Service {
             // 浮窗顯示期間定期叫醒 JS：背景 WebView 的計時器會被節流，
             // 沒有這個心跳，payload 與動作就可能整個停住（使用者感受＝HUD 當機）。
             heartbeatHandler.removeCallbacks(heartbeat);
-            heartbeatHandler.postDelayed(heartbeat, 10_000L);
+            if (!engineFirst) { heartbeatHandler.postDelayed(heartbeat, 10_000L); }
             // 原生自己每秒更新時間與金額：JS 被凍結時，HUD 仍會走動與計價。
             tickHandler.removeCallbacks(ticker);
             tickHandler.postDelayed(ticker, 1000L);

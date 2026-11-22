@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { describeTimeEstimateBasis, estimateMinutesFromFee } from '@/features/delivery/main/lib/time-estimate';
+import { describeTimeEstimateBasis, estimateMinutesFromFee, storeTimeRatio } from '@/features/delivery/main/lib/time-estimate';
+import { STORE_TIME_RATIO } from '@/features/delivery/main/lib/estimate-model';
 import { ACTIVE_RATE_RULES } from '@/features/delivery/main/lib/rate-rules';
 
 test('estimateMinutesFromFee 以 45 元＝11 分為基準回推', () => {
@@ -41,4 +42,26 @@ test('describeTimeEstimateBasis 會說出基準', () => {
   const text = describeTimeEstimateBasis();
   assert.match(text, /45 元＝11 分起/);
   assert.match(text, /4\.0833/);
+});
+
+test('店家係數：指定慢店時估時會變長、快店會變短', () => {
+  // 係數已貝氏收縮（K=5）並限制在 0.6–2.0，取資料中確定存在的店。
+  const slow = Object.entries(STORE_TIME_RATIO).find(([, v]) => v.ratio >= 1.2);
+  const fast = Object.entries(STORE_TIME_RATIO).find(([, v]) => v.ratio <= 0.85);
+  assert.ok(slow, '應該要有慢店係數');
+  assert.ok(fast, '應該要有快店係數');
+  const base110 = estimateMinutesFromFee(110);
+  const slow110 = estimateMinutesFromFee(110, undefined, slow![0]);
+  const fast110 = estimateMinutesFromFee(110, undefined, fast![0]);
+  assert.ok(slow110 > base110, '慢店的估時應該大於基準');
+  assert.ok(fast110 < base110, '快店的估時應該小於基準');
+  assert.equal(storeTimeRatio('不存在的店'), 1);
+  assert.equal(storeTimeRatio(''), 1);
+  assert.equal(storeTimeRatio(null), 1);
+});
+
+test('店家係數：地板金額也會被係數修正，但不會低於 1 分', () => {
+  const low = estimateMinutesFromFee(45, undefined, 'h3w6');
+  assert.ok(low >= 1);
+  assert.ok(low >= estimateMinutesFromFee(45));
 });

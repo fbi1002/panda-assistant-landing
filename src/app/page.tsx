@@ -83,7 +83,8 @@ import {
   resolveAddOnModalDefaults,
   splitFeeAcrossOrders,
 } from '@/features/delivery/main/lib/run-utils';
-import { describeTimeEstimateBasis, estimateMinutesFromFee } from '@/features/delivery/main/lib/time-estimate';
+import { describeTimeEstimateBasis, estimateMinutesFromFee, storeTimeRatio } from '@/features/delivery/main/lib/time-estimate';
+import { COMMON_STORES } from '@/features/delivery/main/lib/estimate-model';
 import { computeAddOnAdvice, type AddOnRoute } from '@/features/delivery/main/lib/add-on-advice';
 import {
   addAppStateListener,
@@ -284,6 +285,8 @@ export default function DeliveryDashboard() {
     feeInput: '45',
     count: 1,
     minutes: '11',  });    /** 加單是順路（時間重疊）還是繞路（整段加上去）；預設順路。 */   const [addOnRoute, setAddOnRoute] = useState<AddOnRoute>('straight');
+  /** 加單的店家前綴（訂單編號前 4 碼）；有填才會套用該店的時間係數。 */
+  const [addOnStorePrefix, setAddOnStorePrefix] = useState('');
   /** HUD 夾單帶入的逐單金額（多筆時使用，沒有就依總額平均拆分）。 */
   const [addOnFees, setAddOnFees] = useState<number[] | null>(null);
   const [hudAutoSimplified, setHudAutoSimplified] = useState(false);
@@ -2050,7 +2053,7 @@ export default function DeliveryDashboard() {
                 onChange={(event) => {
                   const feeText = normalizeMoneyInputDisplay(event.target.value);
                   // 夾單金額一改，預估時間就用專法費率自動重算（45 元＝11 分起）。
-                  const estimated = estimateMinutesFromFee(Number(feeText), rules);
+                  const estimated = estimateMinutesFromFee(Number(feeText), rules, addOnStorePrefix);
                   setAddOnDraft((prev) => ({
                     ...prev,
                     feeInput: feeText,
@@ -2073,6 +2076,43 @@ export default function DeliveryDashboard() {
               />
               <p className="text-[11px] text-muted-foreground">
                 自動依金額估算（{describeTimeEstimateBasis(rules)}），可手動改。
+              </p>
+            </div>
+
+            {/* 店家前綴：只影響估時（同一家店長期慢就多給時間），不是必要欄位 */}
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold">店家（選填）</Label>
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  variant={addOnStorePrefix === '' ? 'default' : 'outline'}
+                  className="h-8 rounded-lg px-2.5 text-[11px] font-bold"
+                  onClick={() => {
+                    setAddOnStorePrefix('');
+                    const estimated = estimateMinutesFromFee(Number(addOnDraft.feeInput), rules);
+                    setAddOnDraft((prev) => ({ ...prev, minutes: String(estimated || 11) }));
+                  }}
+                >
+                  不指定
+                </Button>
+                {COMMON_STORES.map((prefix) => (
+                  <Button
+                    key={prefix}
+                    variant={addOnStorePrefix === prefix ? 'default' : 'outline'}
+                    className="h-8 rounded-lg px-2.5 font-mono text-[11px] font-bold"
+                    onClick={() => {
+                      setAddOnStorePrefix(prefix);
+                      const estimated = estimateMinutesFromFee(Number(addOnDraft.feeInput), rules, prefix);
+                      setAddOnDraft((prev) => ({ ...prev, minutes: String(estimated || 11) }));
+                    }}
+                  >
+                    {prefix}
+                  </Button>
+                ))}
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                {addOnStorePrefix
+                  ? `這家店的歷史係數 ×${storeTimeRatio(addOnStorePrefix).toFixed(2)}（實際時間 ÷ 平台估時，已收縮）`
+                  : '不指定就用平台基準估時；指定後會依這家店的真實速度修正'}
               </p>
             </div>
 
