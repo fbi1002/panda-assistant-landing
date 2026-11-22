@@ -39,6 +39,10 @@ export interface IdlePanelProps {
     setTargetPerMinute: React.Dispatch<React.SetStateAction<number>>;
     /** 專法法定每分鐘地板（4.0833）；目標低於它要標紅。 */
     legalPerMinute: number;
+    /** 本趟法定下限（元）；null 表示還沒填預估時間。 */
+    legalMinimum: number | null;
+    /** 低於法定下限的差額（0 表示已達標）。 */
+    legalShortfall: number;
     onStart: () => void;
     onClear: () => void;
 }
@@ -70,6 +74,8 @@ export const IdlePanel = ({
     targetPerMinute,
     setTargetPerMinute,
     legalPerMinute,
+    legalMinimum,
+    legalShortfall,
     onStart,
     onClear,
 }: IdlePanelProps) => {
@@ -90,7 +96,7 @@ export const IdlePanel = ({
     const allowedMinutes = targetPerMinute > 0 ? Number(feeInput || 0) / targetPerMinute : 0;
 
     return (
-        <div className="space-y-2.5">
+        <div className="space-y-2">
             <div className="flex items-center justify-between gap-2 px-1 text-[11px] font-semibold text-muted-foreground">
                 <span>
                     今日 <b className="text-foreground">{dayOrders}</b> 單 · <b className="text-foreground">${dayTotal.toFixed(0)}</b>
@@ -129,7 +135,7 @@ export const IdlePanel = ({
             </div>
 
             <Card className="border-primary/20 bg-card/95 shadow-[0_16px_36px_rgba(15,23,42,0.10)]">
-                <CardContent className="space-y-2.5 p-3">
+                <CardContent className="space-y-2 p-2.5">
                     <div className="relative">
                         <span className="absolute left-4 top-1/2 -translate-y-1/2 text-xl font-black text-foreground/60">$</span>
                         <Input
@@ -157,6 +163,27 @@ export const IdlePanel = ({
                         </div>
                     </div>
 
+                    <div className="grid grid-cols-2 gap-1.5">
+                        <div className="rounded-xl bg-emerald-500/15 px-2.5 py-1.5">
+                            <p className="text-[9px] font-bold text-emerald-300/80">法定下限</p>
+                            <p className="text-sm font-black leading-tight text-emerald-300">
+                                {legalMinimum === null ? '待填時間' : `$${legalMinimum.toFixed(0)}`}
+                                {legalMinimum !== null && legalShortfall > 0.5 && (
+                                    <span className="ml-1 text-[10px] text-amber-300">少 ${legalShortfall.toFixed(0)}</span>
+                                )}
+                                {legalMinimum !== null && legalShortfall <= 0.5 && (
+                                    <span className="ml-1 text-[10px] opacity-80">已達標</span>
+                                )}
+                            </p>
+                        </div>
+                        <div className="rounded-xl bg-slate-400/15 px-2.5 py-1.5">
+                            <p className="text-[9px] font-bold text-slate-300/80">目標容許時間</p>
+                            <p className="text-sm font-black leading-tight text-slate-200">
+                                {hasQuote && hasMinutes ? `${allowedMinutes.toFixed(1)} 分` : '—'}
+                            </p>
+                        </div>
+                    </div>
+
                     <p className="text-[10px] leading-snug text-muted-foreground">
                         填接單畫面顯示的預估金額；實際發放會依跑單分鐘補差，跑得比預估久才加，跑得短不扣。
                     </p>
@@ -170,7 +197,7 @@ export const IdlePanel = ({
                                 variant={batchCount === preset ? 'default' : 'outline'}
                                 onClick={() => handleBatchCountChange(String(preset))}
                             >
-                                {preset} 單
+                                {preset === 1 ? '1 單' : `${preset} 疊單`}
                             </Button>
                         ))}
                     </div>
@@ -185,9 +212,11 @@ export const IdlePanel = ({
                             </p>
                             <p className={`shrink-0 text-xs font-black ${evalConfig.textColor}`}>{hasQuote ? evalConfig.title : ''}</p>
                         </div>
-                        <p className={`mt-0.5 text-[11px] font-medium leading-snug opacity-90 ${evalConfig.textColor}`}>
-                            {hasQuote ? legalSummary : evalConfig.subtitle}
-                        </p>
+                        {!hasQuote && (
+                            <p className={`mt-0.5 text-[11px] font-medium leading-snug opacity-90 ${evalConfig.textColor}`}>
+                                {evalConfig.subtitle}
+                            </p>
+                        )}
                     </div>
 
                     {lowFeeWarning && (
@@ -212,7 +241,7 @@ export const IdlePanel = ({
                 </Button>
                 <Button className="h-11 rounded-2xl text-base font-black tracking-wide outdoor-boost" onClick={onStart} disabled={!hasQuote}>
                     <Rocket className="mr-2 h-5 w-5" />
-                    開始跑單
+                    開始配送
                 </Button>
             </div>
         </div>

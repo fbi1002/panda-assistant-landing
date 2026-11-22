@@ -1407,9 +1407,9 @@ export default function DeliveryDashboard() {
   return (
     <div className="app-shell bg-background">
       <header className="flex items-center justify-between px-4 pb-2 pt-[calc(0.75rem+env(safe-area-inset-top))]">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">接單輔助程式</p>
-          <h1 className="text-lg font-black leading-tight">{APP_VERSION}</h1>
+        <div className="min-w-0">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">目前車輛</p>
+          <h1 className="truncate text-lg font-black leading-tight">{getVehicleDisplayName(activeVehicle)}</h1>
         </div>
         <div className="flex items-center gap-2 rounded-full border border-border/70 bg-card px-3 py-1">
           <Gauge className="h-4 w-4 text-muted-foreground" />
@@ -1438,6 +1438,8 @@ export default function DeliveryDashboard() {
             targetPerMinute={targetPerMinute}
             setTargetPerMinute={setTargetPerMinute}
             legalPerMinute={rules.legalPerMinuteRate}
+            legalMinimum={idleEval.legalMinimumReward ?? null}
+            legalShortfall={idleEval.legalShortfall ?? 0}
             onStart={handleStartDelivery}
             onClear={handleClearInputs}
           >
