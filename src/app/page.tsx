@@ -1307,9 +1307,11 @@ export default function DeliveryDashboard() {
       setHudAutoSimplified(false);
       return;
     }
+    // 已經是精簡版就不再排計時；等到使用者點開完整版（autoSimplified 變 false）才重新起算。
+    if (hudAutoSimplified) return;
     const timer = window.setTimeout(() => setHudAutoSimplified(true), settings.hudAutoSimplifySeconds * 1000);
     return () => window.clearTimeout(timer);
-  }, [isBackground, settings.hudAutoSimplifySeconds, settings.hudEnabled, settings.hudMode]);
+  }, [isBackground, settings.hudAutoSimplifySeconds, settings.hudEnabled, settings.hudMode, hudAutoSimplified]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -1787,6 +1789,20 @@ function ChangeCalculator() {
       <div className="space-y-1.5">
         <Label className="text-xs font-semibold">實收金額</Label>
         <Input type="tel" inputMode="numeric" value={paid} onChange={(event) => setPaid(normalizeMoneyInputDisplay(event.target.value))} />
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {[100, 500, 1000, 1500, 2000].map((preset) => (
+            <Button
+              key={preset}
+              type="button"
+              size="sm"
+              variant={Number(paid) === preset ? 'default' : 'outline'}
+              className="h-8 rounded-lg px-2.5 text-xs font-bold"
+              onClick={() => setPaid(String(preset))}
+            >
+              ${preset}
+            </Button>
+          ))}
+        </div>
       </div>
       <div className="rounded-xl border border-border/70 bg-muted/40 p-3 text-center">
         <p className="text-[11px] font-semibold text-muted-foreground">應找金額</p>
