@@ -45,6 +45,13 @@ test('parseHudAction 支援接單偏移（第三段分鐘）', () => {
   assert.equal(parseHudAction('add_on:105|2|5').acceptOffsetMinutes, 0);
 });
 
+test('parseHudAction 標記欄位數，讓呼叫端能忽略舊版三段偏移', () => {
+  // 三段舊格式的第三段常是估值、只有四段才是接單偏移；page 端據此決定要不要採用。
+  assert.equal(parseHudAction('start_delivery:105|2|3').segments, 3);
+  assert.equal(parseHudAction('start_delivery:105|2|0|25').segments, 4);
+  assert.equal(parseHudAction('add_on:78|1').segments, 2);
+});
+
 test('parseHudAction 支援預估分鐘（第四段）：start_delivery:105|2|0|25', () => {
   // HUD 編輯器現在會送 4 段：金額｜單數｜接單偏移(固定 0)｜預估分鐘
   const action = parseHudAction('start_delivery:105|2|0|25');

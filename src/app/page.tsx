@@ -1555,7 +1555,14 @@ export default function DeliveryDashboard() {
           fee: intent.feeText,
           count: intent.count,
           minutes,
-          acceptOffsetSeconds: intent.acceptOffsetMinutes > 0 ? intent.acceptOffsetMinutes * 60 : settings.acceptOffsetSeconds,
+          /*
+           * 只有「四段」格式才相信第三段的接單偏移。
+           * 三段舊格式（start_delivery:105|2|25）的 25 常被誤讀成「已接單 25 分鐘」，
+           * 造成 HUD 一開就 25:00、金額直接跳上去。三段時一律用設定值（預設 30 秒）。
+           */
+          acceptOffsetSeconds: intent.acceptOffsetMinutes > 0 && (action.segments ?? 4) >= 4
+            ? intent.acceptOffsetMinutes * 60
+            : settings.acceptOffsetSeconds,
           fees: intent.fees,
         });
         break;

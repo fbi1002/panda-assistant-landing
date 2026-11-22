@@ -120,7 +120,13 @@ public class MainActivity extends AppCompatActivity {
             }
 
             @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                pageReady = false;
+            }
+
             public void onPageFinished(WebView view, String url) {
+                flushPendingEvents();
                 super.onPageFinished(view, url);
                 emitNativeEvent("App", "appStateChange", "{\"isActive\":true}");
             }
@@ -331,6 +337,13 @@ public class MainActivity extends AppCompatActivity {
                     resolveBridge(id, false, "{\"reason\":\"overlay_permission_denied\"}");
                     return;
                 }
+                // Android 13+ 沒給 POST_NOTIFICATIONS 時，前景服務通知不會顯示，
+                // 使用者看不到也無法從通知列停掉 HUD；第一次叫用時順便請求。
+                if (Build.VERSION.SDK_INT >= 33
+                        && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 9201);
+                }
                 intent.setAction("showHud".equals(method) ? HudOverlayService.ACTION_SHOW : HudOverlayService.ACTION_UPDATE);
                 intent.putExtra(HudOverlayService.EXTRA_PAYLOAD, argsJson);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent);
@@ -455,12 +468,49 @@ public class MainActivity extends AppCompatActivity {
         webView.evaluateJavascript(script, null);
     }
 
+    /** 頁面就緒前的事件暫存（WebView 冷啟動／重載時的第一批廣播很容易被吃掉）。 */
+    private final java.util.ArrayDeque<String> pendingEvents = new java.util.ArrayDeque<>();
+    private static final int PENDING_EVENT_LIMIT = 32;
+    private boolean pageReady = false;
+
     private void emitNativeEvent(String plugin, String event, String payload) {
         if (webView == null) {
             return;
         }
-        String script = "if (typeof window.__DSHEvent === 'function') { window.__DSHEvent(" + JSONObject.quote(plugin) + "," + JSONObject.quote(event) + "," + JSONObject.quote(payload == null ? "{}" : payload) + "); }";
+        String script = "if (typeof window.__DSHEvent === 'function') { window.__DSHEvent("
+                + JSONObject.quote(plugin) + ","
+                + JSONObject.quote(event) + ","
+                + JSONObject.quote(payload == null ? "{}" : payload) + "); }";
+        if (!pageReady) {
+            /*
+             * 還沒 onPageFinished：先排隊，載入完成後一次補送。
+             * 動作有 350ms 輪詢補位，但 hudTouch / heartbeat 沒有 → 會整批遺失。
+             */
+            synchronized (pendingEvents) {
+                pendingEvents.addLast(script);
+                while (pendingEvents.size() > PENDING_EVENT_LIMIT) {
+                    pendingEvents.pollFirst();
+                }
+            }
+            return;
+        }
         webView.evaluateJavascript(script, null);
+    }
+
+    /** 頁面載入完成：標記就緒並補送暫存事件。 */
+    private void flushPendingEvents() {
+        pageReady = true;
+        java.util.List<String> queued;
+        synchronized (pendingEvents) {
+            queued = new java.util.ArrayList<>(pendingEvents);
+            pendingEvents.clear();
+        }
+        if (webView == null) {
+            return;
+        }
+        for (String script : queued) {
+            webView.evaluateJavascript(script, null);
+        }
     }
 
     /**

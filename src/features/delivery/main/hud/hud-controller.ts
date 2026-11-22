@@ -32,6 +32,11 @@ export interface HudAction {
   /** 單數（start_delivery / add_on 才有），1–3。 */
   count?: number;
   /**
+   * 原生送來的欄位數（3 = 舊版 `fee|count|offset`，4 = 現行 `fee|count|offset|minutes`）。
+   * 舊版第三段常被誤讀成「已接單幾分鐘」，呼叫端可據此決定要不要採用。
+   */
+  segments?: number;
+  /**
    * 逐單金額（夾單／疊單每單金額不同時使用）。
    * 動作格式：`start_delivery:53.09+61.26|2`；只有一筆時等同 `feeText`。
    */
@@ -129,7 +134,8 @@ export const parseHudAction = (raw: string | null | undefined): HudAction => {
   switch (head) {
     case 'start_delivery':
     case 'add_on': {
-      const [feePart, countPart, offsetPart, minutesPart] = payload.split('|');
+      const segmentsRaw = payload.split('|');
+      const [feePart, countPart, offsetPart, minutesPart] = segmentsRaw;
       // 逐單金額以 `+` 分隔（例：53.09+61.26），單筆時就是一個值。
       const normalized = feePart.split('+').map((part) => normalizeFeeText(part));
       if (normalized.some((value) => value === null)) return { kind: 'unknown', raw: text };
@@ -140,6 +146,7 @@ export const parseHudAction = (raw: string | null | undefined): HudAction => {
         feeText: feeTexts[0],
         feeTexts,
         count: clampCount(Number(countPart ?? 1)),
+        segments: segmentsRaw.length,
         acceptOffsetMinutes: head === 'start_delivery' ? clampAcceptOffset(offsetPart) : 0,
         // 第 4 段是「整趟預估分鐘」。add_on 也要解析：
         // 原本只給 start_delivery，HUD 夾單填的時間會被丟掉，主頁只能退回殘留值或 20 分。
