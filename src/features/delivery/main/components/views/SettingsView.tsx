@@ -299,28 +299,38 @@ export const SettingsView = ({
         </CardContent>
       </Card>
 
-      {ruleOptions && ruleOptions.length > 0 && onChangeRules ? (
-        <Card className="border-primary/15 bg-card/90">
-          <CardHeader className="space-y-1 p-4 pb-2">
-            <CardTitle className="text-base font-black">計算規則</CardTitle>
-            <CardDescription className="text-xs">
-              專法下限依每筆服務時間試算（每單 45 元起、每分鐘 4.0833 元），里程不列入報酬。切到舊制時會停用法定檢查。
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="grid grid-cols-2 gap-2 p-4 pt-0">
-            {ruleOptions.map((option) => (
-              <Button
-                key={option.version}
-                variant={rulesVersion === option.version ? 'default' : 'outline'}
-                className="h-10 rounded-xl text-[11px] font-bold"
-                onClick={() => onChangeRules(option.version)}
-              >
-                {option.label}
-              </Button>
-            ))}
-          </CardContent>
-        </Card>
-      ) : null}
+      {/*
+        專法已於 2026-07-21 上路，不再提供 legacy 切換（切換器會讓人以為還能用舊制）。
+        改成唯讀的費率依據卡，隨時可查目前套用的是哪套規則。
+      */}
+      <Card className="border-border/60 bg-card/80">
+        <CardHeader className="space-y-1 p-4 pb-2">
+          <CardTitle className="text-base font-black">專法費率（現行）</CardTitle>
+          <CardDescription className="text-xs">
+            2026-07-21 起適用；里程與固定費不列入報酬，小費不計入法定下限。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2 p-4 pt-0">
+          <div className="grid grid-cols-3 gap-1.5">
+            <div className="rounded-xl bg-emerald-500/12 px-2 py-1.5 text-center">
+              <p className="text-[10px] font-bold text-emerald-400/80">每單地板</p>
+              <p className="text-sm font-black text-emerald-400">$45</p>
+            </div>
+            <div className="rounded-xl bg-white/5 px-2 py-1.5 text-center">
+              <p className="text-[10px] font-bold text-muted-foreground">每分鐘</p>
+              <p className="text-sm font-black">$4.0833</p>
+            </div>
+            <div className="rounded-xl bg-white/5 px-2 py-1.5 text-center">
+              <p className="text-[10px] font-bold text-muted-foreground">金額進位</p>
+              <p className="text-sm font-black">0.1 元</p>
+            </div>
+          </div>
+          <p className="text-[11px] leading-snug text-muted-foreground">
+            服務時間從「接單」起算（前往店家＋候餐＋配送）：未滿 30 秒不計、滿 30 秒進位 1 分鐘。
+            疊單的每一單都以整趟時間計（時間重疊，不是接力）。
+          </p>
+        </CardContent>
+      </Card>
 
       <Card className="border-border/70 bg-card/80">
         <CardContent className="flex items-center justify-between gap-3 p-4">

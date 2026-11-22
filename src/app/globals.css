@@ -5,28 +5,33 @@
 @layer base {
   :root {
     color-scheme: dark;
-    /* 2026-11-22 使用者要求：背景改純黑 */
-  --background: 0 0% 0%;
-    --foreground: 334.29 100% 98.63%;
-    --card: 0 0% 6%;
+    /*
+     * 2026-11-22 使用者要求：背景純黑。
+     * 微調原則：原本偏紫的中性色（popover 309 / secondary 312 / accent 311 / input 326）
+     * 全部中性化成 0 飽和度，只讓品牌粉紅留在 primary / action / ring；
+     * 層次改用明度差（0 / 5 / 10 / 13 / 17%），在純黑底上才不會出現「髒紫灰」。
+     */
+    --background: 0 0% 0%;
+    --foreground: 0 0% 98%;
+    --card: 0 0% 5%;
     --card-foreground: var(--foreground);
-    --popover: 309.23 18.31% 13.92%;
+    --popover: 0 0% 7%;
     --popover-foreground: var(--foreground);
     --primary: 337.84 100% 78.24%;
     --primary-foreground: 324.83 61.70% 9.22%;
     --action: 334.50 86.96% 45.10%;
     --action-foreground: 0 0% 100%;
     --action-hover: 334.83 89.69% 38.04%;
-    --secondary: 312.86 15.56% 17.65%;
+    --secondary: 0 0% 13%;
     --secondary-foreground: var(--foreground);
-    --muted: 0 0% 12%;
-    --muted-foreground: 322.86 20.79% 80.20%;
-    --accent: 310.91 17.74% 24.31%;
+    --muted: 0 0% 10%;
+    --muted-foreground: 0 0% 66%;
+    --accent: 0 0% 17%;
     --accent-foreground: var(--foreground);
-    --destructive: 0 100% 80.98%;
-    --destructive-foreground: 349.57 63.89% 14.12%;
-    --border: 0 0% 24%;
-    --input: 326.84 16.38% 54.51%;
+    --destructive: 0 84% 68%;
+    --destructive-foreground: 0 0% 10%;
+    --border: 0 0% 20%;
+    --input: 0 0% 22%;
     --ring: 336.33 100% 78.63%;
     --radius: 0.75rem;
 
