@@ -287,6 +287,26 @@ export default function DeliveryDashboard() {
   const [isBackground, setIsBackground] = useState(false);
   // 精簡泡泡點一下 → 暫時展開完整版（不改使用者原本的「精簡」設定）。
   const [hudForcedFull, setHudForcedFull] = useState(false);
+  /**
+   * 展開後的「閒置自動回精簡」計時器。
+   * 使用者回報：按夾單（HUD 編輯器）之後也會被縮回精簡版 —— 因為原本是一次性固定計時。
+   * 改成每次有任何 HUD 動作就重置；開啟編輯器時直接暫停，等動作結束再重新計時。
+   */
+  const hudCollapseTimerRef = useRef<number | null>(null);
+  const cancelHudCollapse = useCallback(() => {
+    if (hudCollapseTimerRef.current !== null) {
+      window.clearTimeout(hudCollapseTimerRef.current);
+      hudCollapseTimerRef.current = null;
+    }
+  }, []);
+  const scheduleHudCollapse = useCallback((seconds: number) => {
+    cancelHudCollapse();
+    hudCollapseTimerRef.current = window.setTimeout(() => {
+      hudCollapseTimerRef.current = null;
+      setHudForcedFull(false);
+      setHudAutoSimplified(true);
+    }, Math.max(5, seconds) * 1000);
+  }, [cancelHudCollapse]);
   const [hudPermission, setHudPermission] = useState<boolean | null>(null);
   const [hudError, setHudError] = useState(false);
   const handleHudActionRef = useRef<(event: QueuedHudAction) => void>(() => {});
@@ -1367,6 +1387,8 @@ export default function DeliveryDashboard() {
    * 都是可單元測試的行為，而不是散落在事件處理裡的 if。
    */
   function handleHudAction(event: QueuedHudAction) {
+    // 有互動就代表使用者還在用 HUD，先取消「回精簡」計時；動作處理完再視情況重排。
+    cancelHudCollapse();
     const raw = event.action;
     const action = parseHudAction(raw);
     const wrongOrder = (action.kind === 'next_leg' || action.kind === 'complete_delivery')
@@ -1437,15 +1459,26 @@ export default function DeliveryDashboard() {
          * （使用者回報「精簡→完整→回精簡」流程沒完成）。
          * 這裡排一次性回收；設定為 0（不使用）時也給 20 秒保險。
          */
-        const returnSeconds = settings.hudAutoSimplifySeconds > 0 ? settings.hudAutoSimplifySeconds : 20;
-        window.setTimeout(() => {
-          setHudForcedFull(false);
-          setHudAutoSimplified(true);
-        }, returnSeconds * 1000);
+        /*
+         * 展開後要能回到精簡版，但**不能在使用者操作途中縮回**：
+         * 用可重置的閒置計時器，任何 HUD 動作都會重新起算；
+         * 開啟編輯器（夾單／開始配送）時直接暫停，等確認或取消後再排。
+         */
+        scheduleHudCollapse(settings.hudAutoSimplifySeconds > 0 ? settings.hudAutoSimplifySeconds : 20);
         break;
       }
       default:
         break;
+    }
+
+    /**
+     * 動作處理完的重排規則：
+     * - 開啟編輯器（夾單／開始配送）：維持完整版並暫停回收，避免打到一半被縮小。
+     * - 其他動作（下一站／完成等）：重新起算，使用者不會被忽然縮回精簡版。
+     */
+    const opensEditor = intent.type === 'open_add_on' || intent.type === 'start_delivery';
+    if (hudForcedFull && !opensEditor) {
+      scheduleHudCollapse(settings.hudAutoSimplifySeconds > 0 ? settings.hudAutoSimplifySeconds : 20);
     }
   }
 

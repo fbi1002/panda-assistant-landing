@@ -329,6 +329,11 @@ export const SettingsView = ({
             服務時間從「接單」起算（前往店家＋候餐＋配送）：未滿 30 秒不計、滿 30 秒進位 1 分鐘。
             疊單的每一單都以整趟時間計（時間重疊，不是接力）。
           </p>
+          <p className="text-[11px] leading-snug text-muted-foreground">
+            精確算式：<span className="font-bold text-foreground">11 分內一律 $45</span>；第 12 分起
+            <span className="font-bold text-foreground"> 4.0833 × 服務分鐘</span>
+            （12 分 $49.0、15 分 $61.3、20 分 $81.7），結果進位到 0.1 元。倍率與里程都不參與。
+          </p>
         </CardContent>
       </Card>
 
