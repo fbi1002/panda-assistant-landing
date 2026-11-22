@@ -500,9 +500,12 @@ export default function DeliveryDashboard() {
             ? Array.from({ length: batchCount }, (_, index) => {
                 const typed = orderTimeInputs[index]?.trim();
                 if (typed) return Number(typed) * 60;
-                // 未逐筆填時間時用「總時間 ÷ 單數」推每單秒數，
-                // 否則法定下限會退化成只看 45×單數而低估（實測 3 單 60 分會低估 110 元）。
-                return estMinutes > 0 ? (estMinutes * 60) / batchCount : Number.NaN;
+                /**
+                 * 沒逐筆填時間時，**每一單都用整趟 ETA**（疊單的服務期間是重疊的）。
+                 * 2026-11-22 修正：原本用「總時間 ÷ 單數」，2 疊單 20 分會變成每單 10 分、
+                 * 兩單都撞 45 元地板 → 下限顯示 90 元，但實際是 163 元（少 53 元）。
+                 */
+                return estMinutes > 0 ? estMinutes * 60 : Number.NaN;
               })
             : undefined,
         },
@@ -539,6 +542,15 @@ export default function DeliveryDashboard() {
   const plannedMinutes = useMemo(() => calcPlannedMinutes(orders), [orders]);
   const globalCpm = useMemo(() => calcGlobalCpm(totalPlannedFee, plannedMinutes), [totalPlannedFee, plannedMinutes]);
   const runElapsedSeconds = appState === 'running' && runStartTime ? Math.max(0, (now - runStartTime) / 1000) : 0;
+  /**
+   * 本單計時：從「這一單自己的接單時間」起算。
+   * 疊單時兩單同時接單 → 與整趟時間相同；夾單（後加）則從加單當下起算，
+   * 不能沿用整趟時間（否則第 2 單一進來就顯示跑了 30 分鐘）。
+   */
+  const activeElapsedSeconds = appState === 'running' && activeOrder
+    ? Math.max(0, (now - (activeOrder.acceptedAt || activeOrder.startTime || runStartTime)) / 1000)
+    : 0;
+
   const projectedRemainingSeconds = useMemo(() => calcRemainingSeconds(orders, currentLegIndex), [orders, currentLegIndex]);
   // 專法報酬只看時間，不再計算「每公里淨利」（距離僅作 GPS 記錄）。
   const pendingQueueCount = Math.max(0, orders.length - currentLegIndex - 1);
@@ -743,7 +755,13 @@ export default function DeliveryDashboard() {
       const fees = providedFees.length === count
         ? providedFees.map((value) => Math.round(value * 100) / 100)
         : splitFeeAcrossOrders(totalFee, count);
-      const perOrderMinutes = minutes / count;
+      /**
+       * 疊單時平台只給「一個」整體 ETA，兩單的服務時間是重疊的，不是接力。
+       * 原本 minutes / count（20 分 / 2 單 = 每單 10 分）會讓每單都撞 45 元地板，
+       * 預估下限被嚴重低估：110 元的 2 疊單看似達標（下限 90），實際下限是 163 元。
+       * 因此每一單都用整趟 ETA 預估。
+       */
+      const perOrderMinutes = minutes;
       /**
        * 專法的服務期間從「接單」起算（前往店家＋候餐＋配送都在內）。
        * 使用者可能是接單後才打開本 App，所以允許回填已過的分鐘數，
@@ -827,7 +845,8 @@ export default function DeliveryDashboard() {
     };
     const nextOrders = orders.map((order, index) => {
       if (index === currentLegIndex) return stamped;
-      if (index === currentLegIndex + 1) return { ...order, status: 'active' as const, startTime: completedAt };
+      // 不覆寫 startTime：每單的服務時間都從「自己的接單時間」起算（疊單是重疊計算）。
+      if (index === currentLegIndex + 1) return { ...order, status: 'active' as const };
       return order;
     });
     if (isLastLeg) {
@@ -926,7 +945,7 @@ export default function DeliveryDashboard() {
       const added: Order[] = fees.map((item) =>
         createOrder({
           fee: item,
-          estTime: Math.max(1, (Number(estTimeInput || 0) || 0) / safeCount),
+          estTime: Math.max(1, Number(estTimeInput || 0) || 20),
           status: 'pending',
           acceptedAt,
           feeSplit: !provided,
@@ -1472,7 +1491,7 @@ export default function DeliveryDashboard() {
           <RunningPanel
             currentLegIndex={currentLegIndex}
             orders={orders}
-            activeElapsedTime={runElapsedSeconds}
+            activeElapsedTime={activeElapsedSeconds}
             onEditOrder={handleEditOrder}
             onDeleteOrder={handleDeleteOrder}
             globalEvalLevel={idleEval.level}

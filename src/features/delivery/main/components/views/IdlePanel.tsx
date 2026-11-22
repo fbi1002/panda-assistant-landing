@@ -136,25 +136,33 @@ export const IdlePanel = ({
 
             <Card className="border-primary/20 bg-card/95 shadow-[0_16px_36px_rgba(15,23,42,0.10)]">
                 <CardContent className="space-y-2 p-2.5">
-                    <div className="relative">
-                        <span className="absolute left-4 top-1/2 -translate-y-1/2 text-xl font-black text-foreground/60">$</span>
-                        <Input
-                            id="fee-input"
-                            type="tel"
-                            inputMode="numeric"
-                            className="h-12 rounded-[1.15rem] border-input bg-background pl-9 pr-32 text-[1.5rem] font-black tracking-tight shadow-none outdoor-boost outdoor-kpi"
-                            value={feeInput}
-                            onChange={(event) => setFeeInput(normalizeMoneyInputDisplay(event.target.value))}
-                            placeholder="輸入平台預估金額"
-                            autoFocus
-                        />
-                        <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1 rounded-xl border border-input bg-background px-2 py-1">
+                    {/*
+                      金額與「預估分鐘」改成並排兩個獨立區塊。
+                      舊版把預估欄絕對定位疊在金額輸入上，實測點它完全無法聚焦
+                      （dumpsys input_method mInputShown=false）→ 分鐘永遠填不進去、
+                      法定下限一直算成 45 元地板。並排後兩個欄位各自可點。
+                    */}
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5">
+                        <div className="relative">
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-lg font-black text-foreground/60">$</span>
+                            <Input
+                                id="fee-input"
+                                type="tel"
+                                inputMode="numeric"
+                                className="h-12 rounded-[1.15rem] border-input bg-background pl-8 pr-3 text-[1.5rem] font-black tracking-tight shadow-none outdoor-boost outdoor-kpi"
+                                value={feeInput}
+                                onChange={(event) => setFeeInput(normalizeMoneyInputDisplay(event.target.value))}
+                                placeholder="預估金額"
+                                autoFocus
+                            />
+                        </div>
+                        <div className="flex h-12 shrink-0 items-center gap-1 rounded-[1.15rem] border border-input bg-background px-2">
                             <Label htmlFor="est-minutes" className="text-[10px] font-semibold text-muted-foreground">預估</Label>
                             <Input
                                 id="est-minutes"
                                 type="tel"
                                 inputMode="numeric"
-                                className="h-8 w-12 border-0 bg-transparent p-0 text-center text-base font-black text-foreground shadow-none focus-visible:ring-0"
+                                className="h-9 w-11 rounded-lg border-input bg-background px-0 text-center text-base font-black text-foreground shadow-none focus-visible:ring-0"
                                 value={estTimeInput}
                                 onChange={(event) => setEstTimeInput(event.target.value.replace(/[^\d]/g, '').slice(0, 3))}
                                 placeholder="20"

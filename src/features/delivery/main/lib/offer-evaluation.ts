@@ -286,10 +286,17 @@ export const evaluateOffer = (
   const basicBasis = roundMoney(Math.max(0, totalReward - bonusInput));
 
   const serviceDate = input.serviceDate ?? rules.effectiveFrom;
+  /**
+   * 沒有逐單服務時間時的推定：**每一單都用整趟 ETA**。
+   *
+   * 疊單（一個金額含多單）時，平台只給一個整體 ETA，兩單的服務期間是重疊的；
+   * 若把 ETA 除以單數（20 分 / 2 單 = 每單 10 分），每單都會掉到 45 元地板，
+   * 法定下限被算成 90 元，於是 110 元看似達標——實際下限是 163 元，差 53 元。
+   * 因此這裡一律以整趟時間套用到每一單。
+   */
+  const totalSeconds = input.serviceSeconds ?? input.minutes * 60;
   const orderSeconds = input.orderServiceSeconds
-    ?? (orderCount === 1 && (input.serviceSeconds ?? input.minutes * 60) > 0
-      ? [input.serviceSeconds ?? input.minutes * 60]
-      : []);
+    ?? (totalSeconds > 0 ? Array.from({ length: orderCount }, () => totalSeconds) : []);
   const hasOrderTimes = orderSeconds.length === orderCount
     && orderSeconds.every((seconds) => Number.isFinite(seconds) && seconds >= 0);
   let legalCheck: OfferEvaluation['legalCheck'] = 'disabled';
@@ -319,7 +326,7 @@ export const evaluateOffer = (
   const platformSeconds = hasOrderTimes
     ? orderSeconds
     : minutes > 0
-      ? Array.from({ length: orderCount }, () => (minutes * 60) / orderCount)
+      ? Array.from({ length: orderCount }, () => minutes * 60)
       : null;
   const platformExpectedReward =
     model === 'platform' && platformSeconds

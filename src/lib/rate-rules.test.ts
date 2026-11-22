@@ -92,11 +92,14 @@ test('法定下限與平台報價的差額獨立計算', () => {
   assert.equal(result.level, 'reject');
 });
 
-test('疊單各自計算且缺資料時只顯示固定保障額', () => {
+test('疊單缺少逐單時間時，以整趟 ETA 套用到每一單', () => {
+  // 疊單的服務期間是重疊的：30 分 / 2 單 → 每單 122.5 → 合計 245。
+  // （原本會退化成 45 × 2 = 90，把 155 元的法定下限吃掉，導致「看似達標」。）
   const input = { ...baseInput, totalFee: 150, orderCount: 2, minutes: 30 };
   const incomplete = evaluateOffer(input);
-  assert.equal(incomplete.legalCheck, 'fixed-only');
-  assert.equal(incomplete.legalMinimumReward, 90);
+  assert.equal(incomplete.legalCheck, 'estimated');
+  assert.equal(incomplete.legalMinimumReward, 245);
+  assert.equal(incomplete.legalShortfall, 95);
   const byOrder = evaluateOffer({ ...input, orderServiceSeconds: [600, 1800] });
   assert.equal(byOrder.legalCheck, 'estimated');
   assert.equal(byOrder.legalMinimumReward, 167.5);

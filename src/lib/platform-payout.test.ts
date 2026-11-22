@@ -115,9 +115,11 @@ test('platform 模型會算出「平台公式應付」與報價差額', () => {
   assert.equal(low.platformExpectedReward, 122.5);
   assert.equal(low.platformRewardGap, -62.5);
 
-  // 3 單 / 60 分：逐單 20 分 → 81.7 × 3
+  // 3 單 / 60 分：疊單的服務期間是「重疊」的，每一單都以整趟 60 分計 →
+  // max(45, 4.0833 × 60) = 245 × 3 = 735。
+  // （2026-11-22 修正：原本用 60/3 = 20 分推估，每單幾乎都撞地板，會低估法定下限。）
   const batch = evaluateOffer({ totalFee: 300, minutes: 60, orderCount: 3, multiplier: 1, variableCostPerKm: 0.6 });
-  assert.equal(batch.platformExpectedReward, 245.1);
+  assert.equal(batch.platformExpectedReward, 735);
 });
 
 test('legacy 規則不產生平台公式欄位', () => {
