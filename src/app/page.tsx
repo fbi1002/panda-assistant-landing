@@ -1360,12 +1360,18 @@ export default function DeliveryDashboard() {
         subscription = handle as { remove: () => Promise<void> | void };
       })
       .catch(() => {});
-    void addHudListener('heartbeat', () => void pump()).catch(() => {});
+    let heartbeatSubscription: { remove: () => Promise<void> | void } | null = null;
+    void addHudListener('heartbeat', () => void pump())
+      .then((handle) => {
+        heartbeatSubscription = handle as { remove: () => Promise<void> | void };
+      })
+      .catch(() => {});
     void pump();
     return () => {
       cancelled = true;
       window.clearInterval(timer);
       void subscription?.remove();
+      void heartbeatSubscription?.remove();
     };
   }, [hydrated]);
 

@@ -107,6 +107,8 @@ public class HudOverlayService extends Service {
 
     /** 完整版 HUD 右上角「首頁」：把主程式帶回前景（回前景後 JS 會自動收起 HUD）。 */
     private void openMainApp() {
+        // 先收起編輯器：否則回主程式後再回到 HUD，畫面上會留著孤兒輸入框。
+        removeEditor();
         try {
             Intent intent = new Intent(this, MainActivity.class);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
@@ -153,7 +155,11 @@ public class HudOverlayService extends Service {
         // 「填入了卻沒寫入」的防線：送出後 4 秒內若主程式沒有回報新序號，就明確警告。
         pendingActionAt = System.currentTimeMillis();
         pendingActionSeq = uiAppliedSeq;
-        android.widget.Toast.makeText(this, "已送出：" + friendlyActionLabel(action), android.widget.Toast.LENGTH_SHORT).show();
+        // 只回報「會改資料」的動作；換站/展開這種有原生即時回饋的就不再跳 Toast，避免一直擋畫面。
+        boolean quietAction = action.startsWith("next_leg") || action.startsWith("expand_full_hud");
+        if (!quietAction) {
+            android.widget.Toast.makeText(this, "已送出：" + friendlyActionLabel(action), android.widget.Toast.LENGTH_SHORT).show();
+        }
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
             if (uiAppliedSeq <= pendingActionSeq && pendingActionAt > 0) {
                 android.widget.Toast.makeText(this, "主程式尚未回應，請確認 App 在前景", android.widget.Toast.LENGTH_LONG).show();
@@ -972,6 +978,13 @@ public class HudOverlayService extends Service {
         @Override
         public void run() {
             if (overlayView != null) {
+                // 螢幕關閉時 isShown() 一定是 false，此時 reattach 沒有意義又耗電。
+                android.os.PowerManager power = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+                boolean screenOn = power == null || power.isInteractive();
+                if (!screenOn) {
+                    mainHandler.postDelayed(this, 3000);
+                    return;
+                }
                 boolean shown = overlayView.isShown();
                 boolean cooledDown = System.currentTimeMillis() - lastReattachAt > 10000;
                 if (!shown && cooledDown) {
