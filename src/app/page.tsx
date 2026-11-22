@@ -1759,14 +1759,21 @@ export default function DeliveryDashboard() {
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-3" onClick={onClose}>
-      <Card className="w-full max-w-md border-border/70 bg-card" onClick={(event) => event.stopPropagation()}>
-        <CardContent className="space-y-3 p-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-black">{title}</h2>
-            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg" onClick={onClose}>
-              <X className="h-4 w-4" />
-            </Button>
-          </div>
+      {/*
+        小螢幕（含實機 3 倍密度）時內容會超出畫面底部，外層限高 + 內層可滾動，
+        標題列固定在頂端，關閉鈕永遠點得到。
+      */}
+      <Card
+        className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-md flex-col overflow-hidden border-border/70 bg-card"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex shrink-0 items-center justify-between border-b border-border/50 px-4 py-2.5">
+          <h2 className="text-base font-black">{title}</h2>
+          <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg" onClick={onClose}>
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+        <CardContent className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
           {children}
         </CardContent>
       </Card>
