@@ -780,6 +780,11 @@ export default function DeliveryDashboard() {
 
   const startDeliveryWith = useCallback(
     (params: { fee: string; count: number; minutes: number; acceptOffsetSeconds?: number; fees?: number[] }) => {
+      // 開始新趟前，先取消上一趟結束時排的「900ms 後回待機」。
+      if (resetRunTimerRef.current !== null) {
+        window.clearTimeout(resetRunTimerRef.current);
+        resetRunTimerRef.current = null;
+      }
       const providedFees = Array.isArray(params.fees) && params.fees.length > 0
         ? params.fees.map((value) => Number(value)).filter((value) => Number.isFinite(value) && value > 0)
         : [];
@@ -861,7 +866,12 @@ export default function DeliveryDashboard() {
 
   function resetRunStateKeepSummary() {
     // Keep summary visible for one render cycle, then fall back to idle on the next tick.
-    window.setTimeout(() => {
+    // #5：這個計時器要能被「立刻開始下一趟」取消，否則新趟會被它清掉（按了開始配送卻變回待命）。
+    if (resetRunTimerRef.current !== null) {
+      window.clearTimeout(resetRunTimerRef.current);
+    }
+    resetRunTimerRef.current = window.setTimeout(() => {
+      resetRunTimerRef.current = null;
       setOrders([]);
       setCurrentLegIndex(0);
       setRunStartTime(0);
@@ -1032,8 +1042,18 @@ export default function DeliveryDashboard() {
 
   const handleDeleteOrder = useCallback(
     (index: number) => {
-      setOrders((prev) => prev.filter((_, i) => i !== index));
-      setCurrentLegIndex((prev) => (prev > index ? prev - 1 : prev));
+      setOrders((prev) => {
+        const next = prev.filter((_, i) => i !== index);
+        /*
+         * 刪掉的若是「目前這一單」而且它是最後一筆，currentLegIndex 會越界變成沒有 activeOrder，
+         * 之後 HUD 的「下一站／完成配送」都會靜默失敗（看起來像永久沒反應）。這裡一併夾上界。
+         */
+        setCurrentLegIndex((cur) => {
+          const adjusted = cur > index ? cur - 1 : cur;
+          return Math.min(Math.max(0, adjusted), Math.max(0, next.length - 1));
+        });
+        return next;
+      });
     },
     []
   );
@@ -1148,6 +1168,8 @@ export default function DeliveryDashboard() {
 
   // HUD payload 的序號與共用欄位：seq 每次推送遞增，原生端可據此丟棄過期 payload。
   const hudSeqRef = useRef(0);
+  /** 跑單結束後的「回到待機」計時器；開始新趟時要取消它。 */
+  const resetRunTimerRef = useRef<number | null>(null);
   /**
    * 回到前景時立刻把最新狀態推給原生端。
    * 背景期間 Android 會凍結 WebView，原生端因此收不到 payload；
@@ -1202,7 +1224,9 @@ export default function DeliveryDashboard() {
       totalPlannedFee,
       feeValue,
       runDistanceKm,
+      rules,
       multiplier,
+      rules,
     ]
   );
 
@@ -1248,7 +1272,7 @@ export default function DeliveryDashboard() {
           : '待命',
       legElapsedText: appState === 'running'
         ? formatStopwatch(
-            Math.max(0, (now - (activeOrder?.startTime || runStartTime || now)) / 1000)
+            Math.max(0, (now - (activeOrder?.acceptedAt || activeOrder?.startTime || runStartTime || now)) / 1000)
           )
         : '--',
       legFeeText: appState === 'running'
@@ -1258,14 +1282,14 @@ export default function DeliveryDashboard() {
           : '--',
       legTrialText: appState === 'running' && activeOrder
         ? `本單試算 $${minimumBasicRewardForOrder(
-            Math.max(0, (now - (activeOrder.startTime || runStartTime || now)) / 1000),
+            Math.max(0, (now - (activeOrder.acceptedAt || activeOrder.startTime || runStartTime || now)) / 1000),
             rules
           ).toFixed(2)}`
         : '',
       // HUD 大字＝實際金額（從 45 元起、隨服務時間往上加）；預估金額退到第二行。
       legActualText: appState === 'running' && activeOrder
         ? `$${minimumBasicRewardForOrder(
-            Math.max(0, (now - (activeOrder.startTime || runStartTime || now)) / 1000),
+            Math.max(0, (now - (activeOrder.acceptedAt || activeOrder.startTime || runStartTime || now)) / 1000),
             rules
           ).toFixed(2)}`
         : '--',
@@ -1340,10 +1364,19 @@ export default function DeliveryDashboard() {
     let cancelled = false;
     let inFlight = false;
     const pump = async () => {
-      if (inFlight) return;
+      // 已卸載就別再抽動作：抽了也只會被丟掉，等於把使用者的操作吃掉。
+      if (cancelled || inFlight) return;
       inFlight = true;
       try {
-        const action = await consumeHudAction();
+        /**
+         * bridge 的 promise 只有在 native 呼叫 __DSHResolve 時才會 settle；
+         * WebView 被回收、重載或 webView == null 時永遠不回來 → inFlight 永久 true，
+         * 之後所有 HUD 按鍵都像當機（native 卻仍顯示「已送出」）。加超時保險。
+         */
+        const action = await Promise.race([
+          consumeHudAction(),
+          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 4000)),
+        ]);
         if (!cancelled && action) handleHudActionRef.current(action);
       } finally {
         inFlight = false;
@@ -1382,8 +1415,11 @@ export default function DeliveryDashboard() {
       setIsBackground(!isActive);
       if (isActive) {
         void refreshHudPermission().catch(() => setHudError(true));
-        // 回前景：補送一次最新 payload，清掉原生端的「主程式休眠」判定。
-        forceHudSyncRef.current();
+        /*
+         * 不再在回前景時補送 payload（#10）：updateHud 會讓原生 applyPayload → showOverlay，
+         * 等於「回到主程式先把浮窗畫出來，再被 hideHud 收掉」，實測會殘留一層浮窗蓋在介面上。
+         * 休眠狀態由 stopService/下一次背景 payload 自然清掉。
+         */
       }
     });
     return () => {
@@ -1399,7 +1435,11 @@ export default function DeliveryDashboard() {
       isBackground,
     });
     if (!enabled) {
-      setHudAutoSimplified(false);
+      // #9：秒數設 0（不使用）時，展開仍有一段 20 秒保險；這裡先歸零會把它立刻撤銷，
+      // 造成「按精簡泡泡後永遠回不去精簡」。只有非強制完整的情況才歸零。
+      if (!hudForcedFull) {
+        setHudAutoSimplified(false);
+      }
       return;
     }
     // 已經是精簡版就不再排計時；等到使用者點開完整版（autoSimplified 變 false）才重新起算。
@@ -1551,12 +1591,11 @@ export default function DeliveryDashboard() {
     }
 
     /**
-     * 動作處理完的重排規則：
-     * - 開啟編輯器（夾單／開始配送）：維持完整版並暫停回收，避免打到一半被縮小。
-     * - 其他動作（下一站／完成等）：重新起算，使用者不會被忽然縮回精簡版。
+     * 動作處理完的重排規則（#6）：
+     * HUD 的夾單／開始配送已在原生端就地完成，不會有「編輯器關閉」事件回來，
+     * 所以不能把它們排除在重排之外，否則展開後永遠不會回精簡版。
      */
-    const opensEditor = intent.type === 'open_add_on' || intent.type === 'start_delivery';
-    if (hudForcedFull && !opensEditor) {
+    if (hudForcedFull) {
       scheduleHudCollapse(settings.hudAutoSimplifySeconds > 0 ? settings.hudAutoSimplifySeconds : 20);
     }
   }

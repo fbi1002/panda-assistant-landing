@@ -161,9 +161,15 @@ test('deduper drops retries inside the window and accepts after it', () => {
 
 test('deduper keeps native IDs independent from the legacy time window', () => {
   const deduper = createHudActionDeduper();
+  /*
+   * 2026-11-22 語意變更：actionId 不再讓去重繞過時間窗。
+   * 原生每次按鍵都給新 UUID，只靠 id 會讓「連點兩下下一站」真的連跳兩站（實機 bug）。
+   * 現在：同內容在時間窗內一律擋；同一個 id 重送也擋；超過時間窗才放行。
+   */
   assert.equal(deduper.accept('next_leg', 1000, 'first'), true);
-  assert.equal(deduper.accept('next_leg', 1300, 'second'), true);
-  assert.equal(deduper.accept('next_leg', 5000, 'first'), false);
+  assert.equal(deduper.accept('next_leg', 1300, 'second'), false);
+  assert.equal(deduper.accept('next_leg', 5000, 'third'), true);
+  assert.equal(deduper.accept('next_leg', 5100, 'third'), false);
 });
 
 test('resolveEffectiveHudMode keeps manual simple and honours auto-simplify', () => {

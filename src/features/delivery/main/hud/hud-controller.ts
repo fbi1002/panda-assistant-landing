@@ -234,6 +234,15 @@ export const createHudActionDeduper = (windowMs: number = HUD_ACTION_DEDUPE_WIND
 
   return {
     accept: (raw: string, now: number = Date.now(), actionId?: string) => {
+      const key = typeof raw === 'string' ? raw.trim() : '';
+      if (!key) return false;
+      prune(now);
+      /*
+       * 時間窗一定要跑，不能因為有 actionId 就跳過：
+       * 原生 pushAction 每次都產生新的 UUID，所以 actionId 只擋得住「同一筆重送」，
+       * 擋不住「使用者連點兩下」。連點時兩筆 id 不同、內容相同 → 會連跳兩站。
+       * 這裡兩道都做：先看 id，再看（同內容 + 時間窗）。
+       */
       if (actionId) {
         if (actionIds.has(actionId)) {
           dropped += 1;
@@ -242,12 +251,7 @@ export const createHudActionDeduper = (windowMs: number = HUD_ACTION_DEDUPE_WIND
         actionIds.add(actionId);
         const oldest = actionIds.values().next().value;
         if (actionIds.size > 128 && oldest) actionIds.delete(oldest);
-        accepted += 1;
-        return true;
       }
-      const key = typeof raw === 'string' ? raw.trim() : '';
-      if (!key) return false;
-      prune(now);
       const previous = recent.get(key);
       if (typeof previous === 'number' && now - previous <= windowMs) {
         dropped += 1;

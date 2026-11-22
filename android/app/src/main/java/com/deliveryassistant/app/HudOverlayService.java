@@ -94,6 +94,9 @@ public class HudOverlayService extends Service {
             item.put("action", action);
             item.put("id", id == null || id.isEmpty() ? java.util.UUID.randomUUID().toString() : id);
             if (orderId != null && !orderId.isEmpty()) item.put("orderId", orderId);
+            // 時戳：WebView 凍結時動作會積在佇列裡，太久才被取走就失去意義
+            // （回前景時「自己跳一單」就是這個）。消費端會丟棄過期項目。
+            item.put("at", System.currentTimeMillis());
         } catch (org.json.JSONException error) {
             Log.e(TAG, "Could not queue HUD action", error);
             return null;
@@ -143,6 +146,15 @@ public class HudOverlayService extends Service {
             Log.w(TAG, "pushAction: payload stale, waking main app before queueing");
             openMainApp();
         }
+        String pushHead = action.split(":", 2)[0];
+        long nowMs = System.currentTimeMillis();
+        if ((pushHead.equals("next_leg") || pushHead.equals("complete_delivery"))
+                && pushHead.equals(lastPushHead) && nowMs - lastPushAt < 400L) {
+            Log.i(TAG, "pushAction: debounce " + action);
+            return;
+        }
+        lastPushHead = pushHead;
+        lastPushAt = nowMs;
         JSONObject item = enqueueAction(action, null, activeOrderId);
         if (item == null) return;
         // A2-lite：先在原生端把「按下去之後應該長什麼樣」畫出來（不等 WebView），
@@ -225,6 +237,13 @@ public class HudOverlayService extends Service {
                 pendingSync = true;
                 break;
             }
+            case "expand_full_hud": {
+                // H4：精簡泡泡點一下要「立刻」展開，不能等 JS 回 payload；
+                // 背景 WebView 被凍結時那一等就是永遠，還會跳「主程式尚未回應」。
+                currentMode = "full";
+                pendingSync = true;
+                break;
+            }
             default:
                 return;
         }
@@ -241,8 +260,18 @@ public class HudOverlayService extends Service {
              * 這裡同步改 legText，並把本單計時歸零（新的一單從 0 起算）。
              */
             if (optimisticRunning) {
-                displayPayload.put("legText", "第 " + optimisticLeg + " / " + optimisticTotal + " 單");
+                String legTextNow = "第 " + optimisticLeg + " / " + optimisticTotal + " 單";
+                displayPayload.put("legText", legTextNow);
                 displayPayload.put("legElapsedText", "00:00");
+                /*
+                 * H3：ticker 每秒用 legAcceptedAtMs 重算時間/金額；若這裡不同步，
+                 * 1 秒後會把「剛跳到的第 2 單」蓋回上一單（時間與金額一起退），
+                 * 使用者看到的就是「按了下一站不會往前跳」。
+                 */
+                if (head.equals("next_leg") || head.equals("start_delivery")) {
+                    legAcceptedAtMs = System.currentTimeMillis();
+                    nativeLegText = legTextNow;
+                }
             }
         } catch (org.json.JSONException ignored) {
         }
@@ -317,6 +346,11 @@ public class HudOverlayService extends Service {
     private int pendingActionSeq = 0;
     /** A2-lite：原生先行顯示的狀態與「待同步」旗標（等主程式 payload 追上才清除）。 */
     private boolean pendingSync = false;
+    /** H2：編輯器開著時延後的重建請求。 */
+    private boolean pendingOverlayRefresh = false;
+    /** 同一種換站/完成動作的 400ms 去抖（防觸控彈跳造成連跳兩站）。 */
+    private String lastPushHead = "";
+    private long lastPushAt = 0L;
     private boolean optimisticRunning = false;
     private int optimisticLeg = 1;
     private int optimisticTotal = 1;
@@ -344,8 +378,9 @@ public class HudOverlayService extends Service {
         if (!foregroundStarted) {
             startForegroundCompat();
             foregroundStarted = true;
-        running = true;
         }
+        // running 一定要在 if 之外：它是 MainActivity 判斷「可否 stopService」的唯一依據。
+        running = true;
 
         if (intent != null) {
             String action = intent.getAction();
@@ -357,6 +392,7 @@ public class HudOverlayService extends Service {
                 applyPayload(payload);
                 showOverlay();
             } else if (ACTION_HIDE.equals(action)) {
+                removeEditor();
                 removeOverlay();
                 stopSelf();
                 return START_NOT_STICKY;
@@ -372,6 +408,7 @@ public class HudOverlayService extends Service {
     @Override
     public void onTaskRemoved(Intent rootIntent) {
         Log.i(TAG, "onTaskRemoved: stopping HUD together with the app task");
+        removeEditor();
         removeOverlay();
         stopSelf();
         super.onTaskRemoved(rootIntent);
@@ -386,6 +423,7 @@ public class HudOverlayService extends Service {
     public void onDestroy() {
         running = false;
         unregisterScreenReceiver();
+        removeEditor();
         removeOverlay();
         super.onDestroy();
     }
@@ -449,6 +487,10 @@ public class HudOverlayService extends Service {
             String nextMode = json.optString("mode", currentMode);
             autoSimplified = json.optBoolean("autoSimplified", false);
             activeOrderId = json.optString("activeOrderId", "");
+            // 同版型更新時不會重建按鈕，這裡主動改標籤；否則走到最後一單仍顯示「下一站」。
+            if (completeButton != null) {
+                completeButton.setText(json.optBoolean("isLastLeg", false) ? "完成配送" : "下一站");
+            }
             // 原生自主計時所需的資料（JS 凍結時仍能算出時間與金額）。
             legAcceptedAtMs = json.optLong("legAcceptedAt", legAcceptedAtMs);
             legalPerMinuteRate = json.optDouble("legalPerMinute", legalPerMinuteRate);
@@ -466,7 +508,8 @@ public class HudOverlayService extends Service {
             editorPrefillAmount = json.optString("editorAmount", "");
             editorPrefillMinutes = json.optString("editorMinutes", "");
             editorPrefillCount = json.optInt("editorCount", 1);
-            uiAppliedSeq = json.optInt("hudPayloadSeq", uiAppliedSeq);
+            // WebView 重載時 hudSeqRef 會從 0 重來，這裡只准遞增。
+            uiAppliedSeq = Math.max(uiAppliedSeq, json.optInt("hudPayloadSeq", uiAppliedSeq));
             lastPayloadAt = System.currentTimeMillis();
             // 主程式的序號追上「按下動作時的序號」→ 這批動作真的被套用了，清掉待同步。
             if (pendingActionAt > 0 && uiAppliedSeq > pendingActionSeq) {
@@ -489,13 +532,24 @@ public class HudOverlayService extends Service {
      */
     private void tickHudClock() {
         if (overlayView == null || !"running".equals(hudState)) return;
-        // 精簡版是「圓圈 + 已跑時間」，把大字換成金額會破版，所以只在完整版接手。
-        if (!"full".equals(currentMode)) return;
         if (legAcceptedAtMs <= 0) return;
         if (!isPayloadStale()) return;
 
         long elapsedMs = Math.max(0L, System.currentTimeMillis() - legAcceptedAtMs);
         long elapsedSec = elapsedMs / 1000L;
+        String clock = String.format(Locale.US, "%02d:%02d", elapsedSec / 60L, elapsedSec % 60L);
+        /*
+         * 精簡版（圓圈）：JS 凍結時時間也會停住（實測 01:33 卡住不動）。
+         * 這裡只更新「時間 + 第幾單」，不會把大字換成金額，因此不會破版。
+         */
+        if ("simple".equals(currentMode)) {
+            if (feeView != null) {
+                String legs = optimisticRunning ? ("第" + optimisticLeg + "/" + optimisticTotal + "單") : "待命";
+                feeView.setText(clock + "\n" + legs);
+            }
+            return;
+        }
+
         long wholeMinutes = elapsedSec / 60L;
         long remainder = elapsedSec % 60L;
         // 與前端 roundServiceMinutes 相同：未滿 30 秒不計，滿 30 秒進位 1 分鐘。
@@ -507,15 +561,16 @@ public class HudOverlayService extends Service {
             feeView.setText(String.format(Locale.US, "$%.2f", payout));
         }
         if (orderView != null) {
-            String head = nativeLegText.isEmpty() ? displayPayload.optString("orderText", "--") : nativeLegText;
-            StringBuilder line = new StringBuilder(head);
-            line.append("　已服務 ").append(String.format(Locale.US, "%02d:%02d", elapsedSec / 60L, elapsedSec % 60L));
+            String headText = displayPayload.optString("legText", nativeLegText.isEmpty() ? displayPayload.optString("orderText", "--") : nativeLegText);
+            StringBuilder line = new StringBuilder(headText);
+            line.append("　已服務 ").append(clock);
             if (!nativeLegEstimateText.isEmpty()) {
                 line.append("\n").append(nativeLegEstimateText);
             }
             orderView.setText(line.toString());
         }
     }
+
     private void updateDisplayText() {
         JSONObject json = displayPayload;
         // 精簡泡泡只顯示「已跑時間＋第幾單」（規格 B1：精簡負責看，完整負責操作）。
@@ -623,12 +678,27 @@ public class HudOverlayService extends Service {
         );
         params.gravity = Gravity.TOP | Gravity.START;
         android.content.SharedPreferences prefs = getSharedPreferences(HUD_PREFS, MODE_PRIVATE);
-        params.x = prefs.getInt(PREF_X, dp(12));
-        params.y = prefs.getInt(PREF_Y, dp(120));
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        int maxX = Math.max(0, metrics.widthPixels - Math.max(1, widthPx));
+        int maxY = Math.max(0, metrics.heightPixels - Math.max(1, heightPx));
+        int rawX = prefs.getInt(PREF_X, dp(12));
+        int rawY = prefs.getInt(PREF_Y, dp(120));
+        // H7：座標是絕對 px，旋轉／分割畫面後舊值可能在畫面外，而且 prefs 會一直保留 →
+        // 「HUD 從此看不到」且不會自我修復。一律收斂並寫回。
+        params.x = Math.max(0, Math.min(rawX, maxX));
+        params.y = Math.max(0, Math.min(rawY, maxY));
+        if (params.x != rawX || params.y != rawY) {
+            prefs.edit().putInt(PREF_X, params.x).putInt(PREF_Y, params.y).apply();
+        }
         return params;
     }
 
     private void showOverlay() {
+        if (editorView != null) {
+            // H2：使用者正在 HUD 裡輸入，先不要重建（否則輸入框會消失）。收掉編輯器時會補一次。
+            pendingOverlayRefresh = true;
+            return;
+        }
         if (!canDrawOverlay()) {
             Log.w(TAG, "overlay permission missing");
             return;
@@ -697,7 +767,12 @@ public class HudOverlayService extends Service {
         tickHandler.removeCallbacks(ticker);
         mainHandler.removeCallbacks(overlayHealthCheck);
         renderedState = null;
-        removeEditor();
+        /*
+         * H2：這裡不再 removeEditor()。
+         * 編輯器是獨立視窗，但生命週期原本綁在 removeOverlay()，所以「自動回精簡 / 版型變更 /
+         * 旋轉」都會把使用者打到一半的輸入框拆掉，內容全失。
+         * 真正要收 HUD 的路徑（ACTION_HIDE / onTaskRemoved / onDestroy）會自己呼叫 removeEditor()。
+         */
     }
 
     private GradientDrawable rounded(int color, float radiusDp, int strokeColor) {
@@ -736,6 +811,15 @@ public class HudOverlayService extends Service {
     }
 
     private View buildFullView() {
+        // H11：先清掉上一輪的參考，避免對已 detach 的舊按鈕 setText（無效寫入、狀態錯亂）。
+        feeView = null;
+        orderView = null;
+        runTimeView = null;
+        efficiencyView = null;
+        distanceView = null;
+        startButton = null;
+        completeButton = null;
+        addOnButton = null;
         container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
         container.setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -851,7 +935,25 @@ public class HudOverlayService extends Service {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(48), 1f);
         params.setMargins(dp(3), 0, dp(3), 0);
         button.setLayoutParams(params);
+        /*
+         * H8：Android 事件先子後父，DOWN 落在按鈕上時父層的 OnTouchListener 完全收不到，
+         * 所以「點按鈕」不會送出 hudTouch，JS 的「回精簡計時」就不會被重置。
+         * 在每顆按鈕自己補一次通知（return false 不影響 click）。
+         */
+        button.setOnTouchListener((view, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                notifyHudTouch();
+            }
+            return false;
+        });
         return button;
+    }
+
+    /** 通知 JS：使用者碰了 HUD（用來重置「自動回精簡」計時）。 */
+    private void notifyHudTouch() {
+        Intent touchEvent = new Intent(BROADCAST_EVENT).setPackage(getPackageName());
+        touchEvent.putExtra("type", "hudTouch");
+        sendBroadcast(touchEvent);
     }
 
     private void attachDrag(View view) {
@@ -977,6 +1079,9 @@ public class HudOverlayService extends Service {
     private final Runnable overlayHealthCheck = new Runnable() {
         @Override
         public void run() {
+            // H1：re-attach 會呼叫 showOverlay()，它又排一份自己；removeCallbacks 清不掉本次 run 尾端那份 →
+            // 每重建一次就多一個計時器，最後每幾秒重建懸浮窗（畫面閃、觸控被吞）＝「久了像當機」。
+            mainHandler.removeCallbacks(this);
             if (overlayView != null) {
                 // 螢幕關閉時 isShown() 一定是 false，此時 reattach 沒有意義又耗電。
                 android.os.PowerManager power = (android.os.PowerManager) getSystemService(POWER_SERVICE);
@@ -991,6 +1096,8 @@ public class HudOverlayService extends Service {
                     Log.w(TAG, "overlay not visible -> reattach to top");
                     lastReattachAt = System.currentTimeMillis();
                     reattachOverlay();
+                    // 重建後由 showOverlay() 負責下一次排程，這裡不要再補一份（否則計時器會疊加）。
+                    return;
                 }
             }
             mainHandler.postDelayed(this, 3000);
@@ -1171,13 +1278,15 @@ public class HudOverlayService extends Service {
             // 第 3 段固定 0（接單偏移，HUD 不再提供，主程式仍預設往前 30 秒）；
             // 第 4 段是整趟預估分鐘，主程式會優先採用（不再沿用主頁殘留的時間）。
             pushAction(kind + ":" + amount + "|" + count[0] + "|0|" + minutesValue);
-            removeEditor();
+            // H10：先收鍵盤再拆掉編輯器，否則 hideIme() 取不到 windowToken 等於 no-op。
             hideIme();
+            removeEditor();
         });
         Button cancel = hudButton("取消", getColor(R.color.hud_secondary));
         cancel.setOnClickListener(view -> {
-            removeEditor();
+            // H10：先收鍵盤再拆掉編輯器，否則 hideIme() 取不到 windowToken 等於 no-op。
             hideIme();
+            removeEditor();
         });
         confirmRow.addView(cancel);
         confirmRow.addView(confirm);
@@ -1210,6 +1319,11 @@ public class HudOverlayService extends Service {
             } catch (Exception ignored) {
             }
             editorView = null;
+        }
+        // H2：編輯器開著時被延後的重建，現在補做一次。
+        if (pendingOverlayRefresh) {
+            pendingOverlayRefresh = false;
+            showOverlay();
         }
     }
 
