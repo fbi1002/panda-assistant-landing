@@ -45,6 +45,15 @@ export const storeTimeRatio = (storePrefix?: string | null): number => {
  * 保守估時（P80）：從你自己的明細算出「八成訂單會在 X 分內完成」。
  * 用途：HUD／加單面板除了平均估時，再給一個保守值，避免接下會超時的單。
  */
+/** P90：九成訂單會在 X 分內完成（用來標示超時風險）。 */
+export const estimateP90Minutes = (fee: number, storePrefix?: string | null): number => {
+  if (!Number.isFinite(fee) || fee <= 0) return 0;
+  const band = FEE_BAND_TABLE.find((item) => fee >= item.minFee && fee < item.maxFee)
+    ?? FEE_BAND_TABLE[FEE_BAND_TABLE.length - 1];
+  const base = band ? band.p90 : Math.max(11, Math.round(fee / 3.5));
+  return Math.max(1, Math.round(base * storeTimeRatio(storePrefix)));
+};
+
 export const estimateP80Minutes = (fee: number, storePrefix?: string | null): number => {
   if (!Number.isFinite(fee) || fee <= 0) return 0;
   // 依金額帶的上下界找（最後一段沒有上界）。

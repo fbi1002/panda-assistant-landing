@@ -446,6 +446,7 @@ public class HudOverlayService extends Service {
     /** 本單預估分鐘與 P80 保守分鐘（HUD 顯示「還剩幾分鐘／八成幾分鐘」用）。 */
     private int legEstMinutes = 0;
     private int legP80Minutes = 0;
+    private int legP90Minutes = 0;
     private final android.os.Handler tickHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable ticker = new Runnable() {
         @Override
@@ -633,6 +634,7 @@ public class HudOverlayService extends Service {
             nativeLegEstimateText = json.optString("legEstimateText", nativeLegEstimateText);
             legEstMinutes = json.optInt("legEstMinutes", legEstMinutes);
             legP80Minutes = json.optInt("legP80Minutes", legP80Minutes);
+            legP90Minutes = json.optInt("legP90Minutes", legP90Minutes);
             currentMode = nextMode;
             hudState = json.optString("hudState", hudState);
             sizePercent = json.optInt("hudSizePercent", sizePercent);
@@ -713,8 +715,8 @@ public class HudOverlayService extends Service {
             String headText = displayPayload.optString("legText", nativeLegText.isEmpty() ? displayPayload.optString("orderText", "--") : nativeLegText);
             StringBuilder line = new StringBuilder(headText);
             line.append("　已服務 ").append(clock);
-            String secondLine = legSecondLine(elapsedSec);
-            if (!secondLine.isEmpty()) {
+            CharSequence secondLine = legSecondLine(elapsedSec);
+            if (secondLine.length() > 0) {
                 line.append("\n").append(secondLine);
             }
             orderView.setText(line.toString());
@@ -755,8 +757,8 @@ public class HudOverlayService extends Service {
             if (!legTime.isEmpty() && !"--".equals(legTime)) {
                 line.append("　已服務 ").append(legTime);
             }
-            String secondLine = legSecondLine(Math.max(0L, displayPayload.optLong("runElapsedSeconds", 0L)));
-            if (!secondLine.isEmpty()) {
+            CharSequence secondLine = legSecondLine(Math.max(0L, displayPayload.optLong("runElapsedSeconds", 0L)));
+            if (secondLine.length() > 0) {
                 line.append("\n").append(secondLine);
             }
             orderView.setText(line.toString());
@@ -1310,17 +1312,41 @@ public class HudOverlayService extends Service {
         return (int) Math.max(0L, legEstMinutes - minutesServed);
     }
 
-    /** 第二行文字：預估金額 ｜ 剩 X 分（八成 Y 分） */
-    private String legSecondLine(long elapsedSeconds) {
-        StringBuilder line = new StringBuilder();
+    /**
+     * 第二行：預估金額 ｜ 剩 X 分（八成 Y 分內完成）
+     *
+     * 顏色規則（騎車時要能掃一眼判斷）：
+     * - 已服務 < P80：正常色
+     * - 已服務 ≥ P80：黃色（超過「八成」時間，開始落後）
+     * - 已服務 ≥ P90：紅色並加「⚠ 超時風險」
+     */
+    private CharSequence legSecondLine(long elapsedSeconds) {
+        android.text.SpannableStringBuilder line = new android.text.SpannableStringBuilder();
         if (!nativeLegEstimateText.isEmpty()) line.append(nativeLegEstimateText);
+        if (legEstMinutes <= 0) return line;
+
+        long whole = elapsedSeconds / 60L;
+        long remainder = elapsedSeconds % 60L;
+        long servedMinutes = whole + (remainder >= 30 ? 1 : 0);
         int remaining = remainingLegMinutes(elapsedSeconds);
-        if (legEstMinutes > 0) {
-            if (line.length() > 0) line.append(" ｜ ");
-            line.append("剩 ").append(remaining).append(" 分");
-            if (legP80Minutes > 0) line.append("（八成 ").append(legP80Minutes).append(" 分內完成）");
+        if (line.length() > 0) line.append(" ｜ ");
+
+        int start = line.length();
+        line.append("剩 ").append(String.valueOf(remaining)).append(" 分");
+        if (legP80Minutes > 0) {
+            line.append("（八成 ").append(String.valueOf(legP80Minutes)).append(" 分內完成）");
         }
-        return line.toString();
+        boolean risky = legP90Minutes > 0 && servedMinutes >= legP90Minutes;
+        boolean behind = legP80Minutes > 0 && servedMinutes >= legP80Minutes;
+        if (risky) {
+            line.append("　⚠ 超時風險");
+        }
+        if (behind) {
+            int color = getColor(risky ? R.color.hud_destructive : R.color.hud_warn);
+            line.setSpan(new android.text.style.ForegroundColorSpan(color), start, line.length(),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return line;
     }
 
     /** 依金額推估分鐘（與前端 estimateMinutesFromFee 同一條公式）。 */

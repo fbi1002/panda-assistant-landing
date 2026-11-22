@@ -40,6 +40,7 @@ const bands = lib.feeBands.map((band, index) => ({
   orders: band.orders,
   // P80：八成訂單的實際分鐘（保守估時用）
   p80: band.p80ActualMinutes ?? band.avgActualMinutes ?? band.avgEstMinutes,
+  p90: band.p90ActualMinutes ?? band.p80ActualMinutes ?? band.avgEstMinutes,
 }));
 
 const stores = lib.stores
@@ -66,8 +67,8 @@ const header = `/**
  */
 
 /** 金額帶 → 平台平均估時（僅作顯示與參考，實際估時以費率推導為主）。 */
-export const FEE_BAND_TABLE: ReadonlyArray<{ label: string; minFee: number; maxFee: number; minutes: number; median: number; orders: number; p80: number }> = ${JSON.stringify(
-  bands.map(({ label, minFee, maxFee, minutes, median, orders, p80 }) => ({ label, minFee, maxFee, minutes, median, orders, p80 })),
+export const FEE_BAND_TABLE: ReadonlyArray<{ label: string; minFee: number; maxFee: number; minutes: number; median: number; orders: number; p80: number; p90: number }> = ${JSON.stringify(
+  bands.map(({ label, minFee, maxFee, minutes, median, orders, p80, p90 }) => ({ label, minFee, maxFee, minutes, median, orders, p80, p90 })),
   null,
   2,
 )} as const;

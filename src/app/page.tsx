@@ -83,7 +83,7 @@ import {
   resolveAddOnModalDefaults,
   splitFeeAcrossOrders,
 } from '@/features/delivery/main/lib/run-utils';
-import { describeTimeEstimateBasis, estimateMinutesFromFee, estimateP80Minutes, storeTimeRatio } from '@/features/delivery/main/lib/time-estimate';
+import { describeTimeEstimateBasis, estimateMinutesFromFee, estimateP80Minutes, estimateP90Minutes, storeTimeRatio } from '@/features/delivery/main/lib/time-estimate';
 import { COMMON_STORES, STORE_TIME_RATIO } from '@/features/delivery/main/lib/estimate-model';
 import { computeAddOnAdvice, type AddOnRoute } from '@/features/delivery/main/lib/add-on-advice';
 import {

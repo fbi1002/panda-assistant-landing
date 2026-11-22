@@ -2,11 +2,11 @@
  * 由 tools/emit-estimate-model.mjs 自動產生，請勿手改。
  * 來源：816 筆報酬明細（2026-08-31~2026-09-13、2026-08-17~2026-08-30、2026-10-12~2026-10-25、2026-10-26~2026-11-08）
  * 店家 371 家；收錄 88 家（樣本 ≥ 3 筆、貝氏收縮 K=5）
- * 產生時間：2026-11-22T15:07:57.562Z
+ * 產生時間：2026-11-22T15:32:14.704Z
  */
 
 /** 金額帶 → 平台平均估時（僅作顯示與參考，實際估時以費率推導為主）。 */
-export const FEE_BAND_TABLE: ReadonlyArray<{ label: string; minFee: number; maxFee: number; minutes: number; median: number; orders: number; p80: number }> = [
+export const FEE_BAND_TABLE: ReadonlyArray<{ label: string; minFee: number; maxFee: number; minutes: number; median: number; orders: number; p80: number; p90: number }> = [
   {
     "label": "45 元（地板）",
     "minFee": 45,
@@ -14,7 +14,8 @@ export const FEE_BAND_TABLE: ReadonlyArray<{ label: string; minFee: number; maxF
     "minutes": 9.3,
     "median": 9,
     "orders": 252,
-    "p80": 14
+    "p80": 14,
+    "p90": 18
   },
   {
     "label": "46–60",
@@ -23,7 +24,8 @@ export const FEE_BAND_TABLE: ReadonlyArray<{ label: string; minFee: number; maxF
     "minutes": 13.5,
     "median": 13,
     "orders": 201,
-    "p80": 16
+    "p80": 16,
+    "p90": 18
   },
   {
     "label": "60–80",
@@ -32,7 +34,8 @@ export const FEE_BAND_TABLE: ReadonlyArray<{ label: string; minFee: number; maxF
     "minutes": 16.4,
     "median": 16,
     "orders": 238,
-    "p80": 19
+    "p80": 19,
+    "p90": 22
   },
   {
     "label": "80–100",
@@ -41,7 +44,8 @@ export const FEE_BAND_TABLE: ReadonlyArray<{ label: string; minFee: number; maxF
     "minutes": 20.3,
     "median": 21,
     "orders": 98,
-    "p80": 24
+    "p80": 24,
+    "p90": 27
   },
   {
     "label": "100–130",
@@ -50,7 +54,8 @@ export const FEE_BAND_TABLE: ReadonlyArray<{ label: string; minFee: number; maxF
     "minutes": 26.4,
     "median": 26,
     "orders": 20,
-    "p80": 28
+    "p80": 28,
+    "p90": 28
   },
   {
     "label": "130+",
@@ -59,7 +64,8 @@ export const FEE_BAND_TABLE: ReadonlyArray<{ label: string; minFee: number; maxF
     "minutes": 25.5,
     "median": 19,
     "orders": 2,
-    "p80": 20
+    "p80": 20,
+    "p90": 20
   }
 ] as const;
 
