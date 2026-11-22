@@ -1,0 +1,120 @@
+package com.deliveryassistant.app;
+
+import android.content.Context;
+import android.util.Log;
+
+import org.json.JSONObject;
+
+/**
+ * DeliveryEngine 的裝置端自我測試（不需要額外測試框架）。
+ *
+ * 為什麼要這樣做：這個專案沒有 Android JVM 測試環境，
+ * 而我們要驗的正是「真實 SQLite 交易 + 冪等 + 版本號」這些只有在裝置上才成立的行為。
+ * 因此提供一個可用 adb 觸發的自我測試，把結果寫進 logcat（tag=DeliveryEngineTest），
+ * 讓「狀態機正確」這件事有可重現的證據，而不是靠看畫面猜。
+ *
+ * 觸發方式：
+ *   adb shell am start -n com.deliveryassistant.app/.MainActivity --ez engineSelfTest true
+ */
+public final class DeliveryEngineSelfTest {
+
+    private static final String TAG = "DeliveryEngineTest";
+
+    private DeliveryEngineSelfTest() {
+    }
+
+    /** 執行完整測試；回傳 PASS/FAIL 摘要字串（同時寫入 logcat）。 */
+    public static String run(Context context) {
+        StringBuilder report = new StringBuilder();
+        final StringBuilder failures = new StringBuilder();
+        DeliveryEngine engine = DeliveryEngine.get(context);
+
+        try {
+            engine.reset("selftest-reset-1");
+            DeliveryEngine.Snapshot idle = engine.snapshot();
+            check(failures, report, "1. reset 後為 idle", "idle".equals(idle.appState));
+            check(failures, report, "1b. reset 後沒有訂單", idle.orders.isEmpty());
+
+            JSONObject startPayload = new JSONObject();
+            startPayload.put("fee", 110);
+            startPayload.put("count", 2);
+            startPayload.put("minutes", 27);
+            startPayload.put("acceptOffsetSeconds", 30);
+
+            DeliveryEngine.Result started = engine.execute("selftest-start", DeliveryEngine.ACTION_START, startPayload);
+            check(failures, report, "2. start 成功", started.ok);
+            check(failures, report, "2b. start 後 running", "running".equals(started.snapshot.appState));
+            check(failures, report, "2c. start 建立 2 單", started.snapshot.orders.size() == 2);
+            long revisionAfterStart = started.snapshot.revision;
+
+            DeliveryEngine.Result duplicate = engine.execute("selftest-start", DeliveryEngine.ACTION_START, startPayload);
+            check(failures, report, "3. 同 commandId 重送被視為 duplicate", duplicate.duplicate);
+            check(failures, report, "3b. duplicate 不會多建訂單", duplicate.snapshot.orders.size() == 2);
+            check(failures, report, "3c. duplicate 不會推進 revision",
+                    duplicate.snapshot.revision == revisionAfterStart);
+
+            DeliveryEngine.Result next = engine.execute("selftest-next-1", DeliveryEngine.ACTION_NEXT, null);
+            check(failures, report, "4. 第一次 next 成功", next.ok);
+            check(failures, report, "4b. currentLeg 變成 1", next.snapshot.currentLeg == 1);
+            check(failures, report, "4c. 第一單已標記完成",
+                    "completed".equals(next.snapshot.orders.get(0).status));
+            check(failures, report, "4d. 第一單有實際秒數", next.snapshot.orders.get(0).actualSeconds >= 0);
+            check(failures, report, "4e. 法定下限至少 45 元",
+                    next.snapshot.orders.get(0).legalMinimum >= DeliveryEngine.LEGAL_FLOOR);
+
+            DeliveryEngine.Result nextAgain = engine.execute("selftest-next-2", DeliveryEngine.ACTION_NEXT, null);
+            check(failures, report, "5. 最後一單 next 後轉 summary",
+                    "summary".equals(nextAgain.snapshot.appState));
+            check(failures, report, "5b. 兩單都完成",
+                    nextAgain.snapshot.orders.get(0).actualSeconds >= 0
+                            && nextAgain.snapshot.orders.get(1).actualSeconds >= 0);
+
+            JSONObject addPayload = new JSONObject();
+            addPayload.put("fee", 45);
+            addPayload.put("minutes", 11);
+            DeliveryEngine.Result addWhenIdle = engine.execute("selftest-add-idle", DeliveryEngine.ACTION_ADD, addPayload);
+            check(failures, report, "6. 非 running 時 add 被拒絕", !addWhenIdle.ok);
+            check(failures, report, "6b. 拒絕原因為 not_running", "not_running".equals(addWhenIdle.reason));
+
+            DeliveryEngine.Result restarted = engine.execute("selftest-start-2", DeliveryEngine.ACTION_START, startPayload);
+            check(failures, report, "7. summary 後可以再開新趟", restarted.ok
+                    && "running".equals(restarted.snapshot.appState));
+
+            DeliveryEngine.Result addOk = engine.execute("selftest-add-1", DeliveryEngine.ACTION_ADD, addPayload);
+            check(failures, report, "8. running 時 add 成功", addOk.ok && addOk.snapshot.orders.size() == 3);
+            check(failures, report, "8b. 加單金額 45 元", Math.abs(addOk.snapshot.orders.get(2).fee - 45d) < 0.001);
+
+            DeliveryEngine.Result completed = engine.execute("selftest-complete", DeliveryEngine.ACTION_COMPLETE, null);
+            check(failures, report, "9. complete 全部完成並轉 summary",
+                    completed.ok && "summary".equals(completed.snapshot.appState));
+
+            // 重新取得 engine 快照（模擬程序重啟後讀 DB）
+            DeliveryEngine.Snapshot reread = engine.snapshot();
+            check(failures, report, "10. 重新讀取快照與命令結果一致",
+                    reread.revision == completed.snapshot.revision
+                            && "summary".equals(reread.appState));
+
+            engine.reset("selftest-reset-2");
+            check(failures, report, "11. 收尾 reset 回 idle",
+                    "idle".equals(engine.snapshot().appState));
+        } catch (Exception error) {
+            failures.append("EXCEPTION: ").append(error).append('\n');
+            Log.e(TAG, "selftest exception", error);
+        }
+
+        String verdict = failures.length() == 0 ? "PASS" : "FAIL";
+        String summary = "DeliveryEngine selftest " + verdict + "\n" + report;
+        if (failures.length() > 0) {
+            summary += "\n---- 失敗項目 ----\n" + failures;
+        }
+        Log.i(TAG, summary);
+        return summary;
+    }
+
+    private static void check(StringBuilder failures, StringBuilder report, String name, boolean condition) {
+        report.append(condition ? "  ok   " : "  FAIL ").append(name).append('\n');
+        if (!condition) {
+            failures.append(name).append('\n');
+        }
+    }
+}

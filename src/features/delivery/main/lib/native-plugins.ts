@@ -202,6 +202,12 @@ export interface HudOverlayPlugin {
    * 已設定的 App 才不會被當成可凍結的候選，是各家懸浮窗 App 的標準做法。
    */
   requestBatteryExemption: () => Promise<{ ignoring: boolean }>;
+  /** 讀取原生配送狀態機快照（唯一真相）。 */
+  getEngineSnapshot: () => Promise<unknown>;
+  /** 送命令進原生狀態機（action + payload + commandId）。 */
+  runEngineCommand: (args: { action: string; commandId?: string; payload?: string }) => Promise<unknown>;
+  /** 重置原生狀態機（回到待機）。 */
+  resetEngine: () => Promise<unknown>;
   checkPermission: () => Promise<OverlayPermissionResult>;
   getDiagnostics: (options?: { limit?: number }) => Promise<HudDiagnosticsResult>;
   consumeHudAction: () => Promise<HudAction>;
@@ -218,6 +224,9 @@ const browserHudOverlay: HudOverlayPlugin = {
   hideHud: () => Promise.resolve(),
   requestOverlayPermission: () => Promise.resolve({ granted: false }),
   requestBatteryExemption: () => Promise.resolve({ ignoring: false }),
+  getEngineSnapshot: () => Promise.resolve(null),
+  runEngineCommand: () => Promise.resolve(null),
+  resetEngine: () => Promise.resolve(null),
   checkPermission: () => Promise.resolve({ granted: false }),
   getDiagnostics: () => Promise.resolve({}),
   consumeHudAction: () => Promise.resolve({ action: '' }),
@@ -252,6 +261,36 @@ export const checkOverlayPermission = (): Promise<OverlayPermissionResult> =>
  * 依 AOSP cached app freezer 與三星休眠機制，背景 App 會被凍結，
  * WebView 的 JS 一停，HUD 就只剩空殼（使用者看到的就是當機）。
  */
+/** 讀取原生狀態機快照；瀏覽器或失敗時回 null。 */
+export const getEngineSnapshot = async (): Promise<unknown> => {
+  try {
+    return await getHudOverlay().getEngineSnapshot();
+  } catch {
+    return null;
+  }
+};
+
+/** 重置原生狀態機。 */
+export const runEngineCommand = async (args: {
+  action: string;
+  commandId?: string;
+  payload?: string;
+}): Promise<unknown> => {
+  try {
+    return await getHudOverlay().runEngineCommand(args);
+  } catch {
+    return null;
+  }
+};
+
+export const resetEngineState = async (): Promise<unknown> => {
+  try {
+    return await getHudOverlay().resetEngine();
+  } catch {
+    return null;
+  }
+};
+
 export const requestBatteryExemption = (): Promise<{ ignoring: boolean }> => {
   try {
     return getHudOverlay().requestBatteryExemption();

@@ -79,6 +79,47 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        /*
+         * 裝置端自我測試：DeliveryEngine 的冪等/版本/交易行為只有真 SQLite 才成立，
+         * 這裡提供 adb 觸發入口，結果寫 logcat（tag=DeliveryEngineTest）。
+         * 例：adb shell am start -n com.deliveryassistant.app/.MainActivity --ez engineSelfTest true
+         */
+        if (getIntent() != null && getIntent().getBooleanExtra("engineSelfTest", false)) {
+            DeliveryEngineSelfTest.run(this);
+        }
+        /*
+         * 除錯入口（給驗收用）：
+         *   --ez engineDump true        → 把 DeliveryEngine 快照寫到 logcat（tag=DeliveryEngineDump）
+         *   --es engineCmd next_leg     → 直接對引擎下命令（證明「不需要 WebView 也能推進狀態」）
+         */
+        if (getIntent() != null && getIntent().getBooleanExtra("engineDump", false)) {
+            android.util.Log.i("DeliveryEngineDump", DeliveryEngine.get(this).snapshot().toJson().toString());
+        }
+        String debugCommand = getIntent() == null ? null : getIntent().getStringExtra("engineCmd");
+        if (debugCommand != null && !debugCommand.isEmpty()) {
+            org.json.JSONObject debugPayload = null;
+            try {
+                if (DeliveryEngine.ACTION_START.equals(debugCommand)) {
+                    debugPayload = new org.json.JSONObject();
+                    debugPayload.put("fee", getIntent().getDoubleExtra("fee", 110));
+                    debugPayload.put("count", getIntent().getIntExtra("count", 1));
+                    debugPayload.put("minutes", getIntent().getIntExtra("minutes", 20));
+                    debugPayload.put("acceptOffsetSeconds", 30);
+                } else if (DeliveryEngine.ACTION_ADD.equals(debugCommand)) {
+                    debugPayload = new org.json.JSONObject();
+                    debugPayload.put("fee", getIntent().getDoubleExtra("fee", 45));
+                    debugPayload.put("minutes", getIntent().getIntExtra("minutes", 11));
+                    debugPayload.put("count", getIntent().getIntExtra("count", 1));
+                }
+            } catch (org.json.JSONException error) {
+                android.util.Log.w("DeliveryEngineDump", "payload failed", error);
+            }
+            DeliveryEngine.Result result = DeliveryEngine.get(this).execute(
+                    java.util.UUID.randomUUID().toString(), debugCommand, debugPayload);
+            android.util.Log.i("DeliveryEngineDump", "cmd=" + debugCommand + " ok=" + result.ok
+                    + " reason=" + result.reason + " snapshot=" + result.snapshot.toJson());
+        }
+
         webView = new WebView(this);
         setContentView(webView);
 
@@ -386,6 +427,39 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
                 resolveBridge(id, true, "{\"ignoring\":" + ignoring + "}");
+                return;
+            }
+            case "runEngineCommand": {
+                // React 送命令進原生狀態機（HUD 按鈕也走同一條路），回應最新快照。
+                String args = argsJson == null ? "{}" : argsJson;
+                org.json.JSONObject payload = null;
+                try {
+                    org.json.JSONObject wrapper = new org.json.JSONObject(args);
+                    String action = wrapper.optString("action", "");
+                    String rawPayload = wrapper.optString("payload", "");
+                    if (!rawPayload.isEmpty()) payload = new org.json.JSONObject(rawPayload);
+                    DeliveryEngine.Result result = DeliveryEngine.get(this).execute(
+                            wrapper.optString("commandId", ""), action, payload);
+                    org.json.JSONObject response = new org.json.JSONObject();
+                    response.put("ok", result.ok);
+                    response.put("duplicate", result.duplicate);
+                    response.put("reason", result.reason);
+                    response.put("snapshot", result.snapshot == null ? null : result.snapshot.toJson());
+                    resolveBridge(id, true, response.toString());
+                } catch (org.json.JSONException error) {
+                    resolveBridge(id, false, "{\"reason\":\"bad_args\"}");
+                }
+                return;
+            }
+            case "getEngineSnapshot": {
+                // React 醒來時讀取原生狀態機快照（原生是唯一真相）。
+                String json = DeliveryEngine.get(this).snapshot().toJson().toString();
+                resolveBridge(id, true, json);
+                return;
+            }
+            case "resetEngine": {
+                DeliveryEngine.get(this).reset(null);
+                resolveBridge(id, true, DeliveryEngine.get(this).snapshot().toJson().toString());
                 return;
             }
             case "checkPermission":

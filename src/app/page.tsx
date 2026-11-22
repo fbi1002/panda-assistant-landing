@@ -91,6 +91,9 @@ import {
   checkOverlayPermission,
   requestOverlayPermission,
   requestBatteryExemption,
+  getEngineSnapshot,
+  runEngineCommand,
+  resetEngineState,
   buildHudUpdatePayload,
   consumeHudAction,
   hideHud,
@@ -789,6 +792,24 @@ export default function DeliveryDashboard() {
     },
     [data.activeVehicleId, hasGpsFix, patchData, runStartTime, rules, variableCostPerKm]
   );
+  /**
+   * React 的操作也要寫進原生狀態機。
+   *
+   * 為什麼：HUD 的按鈕已經直連引擎，如果主頁按鈕只改自己的 state，
+   * 引擎就會停在舊狀態，下一次 HUD 顯示時會把畫面拉回去（實測就是這樣）。
+   * 所以主頁的「開始配送／加單／下一站／完成」都要同步送命令。
+   */
+  const sendEngineCommand = useCallback(
+    (action: string, payload?: Record<string, unknown>) => {
+      if (!isAndroidNative()) return;
+      void runEngineCommand({
+        action,
+        commandId: `web-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        payload: JSON.stringify(payload ?? {}),
+      }).catch(() => {});
+    },
+    [],
+  );
 
   const startDeliveryWith = useCallback(
     (params: { fee: string; count: number; minutes: number; acceptOffsetSeconds?: number; fees?: number[] }) => {
@@ -849,6 +870,14 @@ export default function DeliveryDashboard() {
       setPendingUndo(null);
       setAppState('running');
       setTab('calculator');
+      // 同步寫進原生狀態機（HUD 與主頁共用同一份真相）。
+      sendEngineCommand('start_delivery', {
+        fee: fees.reduce((sum, item) => sum + item, 0),
+        count: fees.length,
+        minutes: Math.max(1, Number(params.minutes) || 20),
+        acceptOffsetSeconds,
+        fees,
+      });
       patchData((prev) => ({
         onlineSeconds: prev.onlineSeconds,
         acceptedOfferCount: prev.acceptedOfferCount + 1,
@@ -882,6 +911,8 @@ export default function DeliveryDashboard() {
     if (resetRunTimerRef.current !== null) {
       window.clearTimeout(resetRunTimerRef.current);
     }
+    // 前端收工時也把原生狀態機重置，免得下次啟動原生舊資料又覆蓋前端。
+    void resetEngineState().catch(() => {});
     resetRunTimerRef.current = window.setTimeout(() => {
       resetRunTimerRef.current = null;
       setOrders([]);
@@ -937,7 +968,9 @@ export default function DeliveryDashboard() {
       distanceResetUsedBefore: distanceResetUsed,
     });
     completeCurrentLeg();
-  }, [activeOrder, appState, completeCurrentLeg, currentLegIndex, distanceResetUsed, hasGpsFix, orders, runDistanceKm, runStartTime]);
+    // 同步寫進原生狀態機：前端按「下一站／完成配送」與 HUD 走同一條命令。
+    sendEngineCommand(isLastLeg ? 'complete_delivery' : 'next_leg');
+  }, [activeOrder, appState, completeCurrentLeg, currentLegIndex, distanceResetUsed, hasGpsFix, isLastLeg, orders, runDistanceKm, runStartTime, sendEngineCommand]);
 
   const handleLegCompleteWithUndo = useCallback(() => {
     handleLegComplete();
@@ -1017,6 +1050,50 @@ export default function DeliveryDashboard() {
     },
     [rules],
   );
+  /**
+   * 採用原生 DeliveryEngine 的快照（引擎是唯一真相）。
+   *
+   * 只在「原生說有跑單」時採用：
+   * 若原生是 idle 但前端還記得一趟（例如升級前的舊 localStorage），不能反過來把使用者正在跑的單清掉。
+   */
+  const adoptEngineSnapshot = useCallback((raw: unknown) => {
+    let snap: {
+      revision: number;
+      appState: 'idle' | 'running' | 'summary';
+      currentLeg: number;
+      runStartedAt: number;
+      orders: Array<{
+        id: string;
+        fee: number;
+        estMinutes: number;
+        acceptedAt: number;
+        status: 'pending' | 'active' | 'completed';
+        actualSeconds: number;
+      }>;
+    } | null = null;
+    try {
+      snap = typeof raw === 'string' ? JSON.parse(raw) : (raw as typeof snap);
+    } catch {
+      return;
+    }
+    if (!snap || !Array.isArray(snap.orders)) return;
+    if (snap.appState === 'idle' && snap.orders.length === 0) return;
+
+    setOrders(
+      snap.orders.map((order) => ({
+        id: order.id,
+        fee: order.fee,
+        estTime: order.estMinutes,
+        status: order.status,
+        startTime: order.acceptedAt,
+        acceptedAt: order.acceptedAt,
+        actualDuration: order.actualSeconds,
+      })),
+    );
+    setCurrentLegIndex(Math.max(0, snap.currentLeg));
+    if (snap.runStartedAt > 0) setRunStartTime(snap.runStartedAt);
+    setAppState(snap.appState === 'running' ? 'running' : snap.appState === 'summary' ? 'summary' : 'idle');
+  }, []);
   /** 主頁夾單面板的即時建議（與 HUD 原生端同一套算式）。 */
   const addOnAdvice = useMemo(
     () =>
@@ -1070,6 +1147,11 @@ export default function DeliveryDashboard() {
         })
       );
       setOrders((prev) => [...prev, ...added]);
+      sendEngineCommand('add_order', {
+        fee: fees.reduce((sum, item) => sum + item, 0),
+        count: added.length,
+        minutes: Math.max(1, Number(hudMinutes) || Number(estTimeInput || 0) || 20),
+      });
       setActiveModal(null);
     },
     [estTimeInput]
@@ -1481,6 +1563,27 @@ export default function DeliveryDashboard() {
       void heartbeatSubscription?.remove();
     };
   }, [hydrated]);
+
+  /**
+   * 原生 DeliveryEngine 的快照同步：
+   * 1) HUD 上按開始／加單／下一站／完成 → 原生提交後廣播 engineSnapshot，這裡採用。
+   * 2) App 回到前景時主動讀一次（可能在背景被 HUD 改過狀態）。
+   */
+  useEffect(() => {
+    if (!hydrated || !isAndroidNative()) return;
+    let subscription: { remove: () => Promise<void> | void } | null = null;
+    void addHudListener('engineSnapshot', (data) => adoptEngineSnapshot(data))
+      .then((handle) => {
+        subscription = handle as { remove: () => Promise<void> | void };
+      })
+      .catch(() => {});
+    void getEngineSnapshot()
+      .then((snapshot) => adoptEngineSnapshot(snapshot))
+      .catch(() => {});
+    return () => {
+      void subscription?.remove();
+    };
+  }, [hydrated, adoptEngineSnapshot]);
 
   useEffect(() => {
     if (!isAndroidNative()) return;

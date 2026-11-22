@@ -136,6 +136,61 @@ public class HudOverlayService extends Service {
             heartbeatHandler.postDelayed(this, 10_000L);
         }
     };
+    /** 把引擎快照寫回顯示層（引擎是唯一真相，前端 payload 只補裝飾欄位）。 */
+    private void applyEngineSnapshotToDisplay(DeliveryEngine.Snapshot snapshot) {
+        if (snapshot == null) return;
+        try {
+            boolean running = "running".equals(snapshot.appState);
+            hudState = running ? "running" : "idle";
+            optimisticRunning = running;
+            optimisticTotal = Math.max(1, snapshot.orders.size());
+            optimisticLeg = Math.max(1, Math.min(optimisticTotal, snapshot.currentLeg + 1));
+            lastLeg = running && optimisticLeg >= optimisticTotal;
+            if (running && snapshot.activeOrder() != null) {
+                legAcceptedAtMs = snapshot.activeOrder().acceptedAt;
+                nativeLegText = "第 " + optimisticLeg + " / " + optimisticTotal + " 單";
+            }
+            displayPayload.put("hudState", hudState);
+            displayPayload.put("orderText", running ? optimisticLeg + "/" + optimisticTotal : "待命");
+            displayPayload.put("legText", running ? nativeLegText : "");
+            displayPayload.put("isLastLeg", lastLeg);
+            displayPayload.put("feeValue", snapshot.totalFee);
+            displayPayload.put("projectedTotalSeconds", snapshot.plannedMinutes * 60);
+            displayPayload.put("revision", snapshot.revision);
+            if (running && snapshot.activeOrder() != null) {
+                displayPayload.put("legFeeText", String.format(Locale.US, "$%.2f", snapshot.activeOrder().fee));
+            }
+        } catch (org.json.JSONException error) {
+            Log.w(TAG, "applyEngineSnapshot failed", error);
+        }
+    }
+
+    /** 把引擎快照廣播給前端（React 只做顯示，不再自己記帳）。 */
+    private void broadcastEngineSnapshot(DeliveryEngine.Snapshot snapshot) {
+        if (snapshot == null) return;
+        Intent event = new Intent(BROADCAST_EVENT).setPackage(getPackageName());
+        event.putExtra("type", "engineSnapshot");
+        event.putExtra("payload", snapshot.toJson().toString());
+        sendBroadcast(event);
+    }
+
+    /**
+     * 執行一個配送命令並立刻刷新 HUD。
+     * 這是「HUD 不依賴 WebView」的關鍵：即使 React 完全睡著，這裡照樣把狀態推進。
+     */
+    private void runEngineCommand(String action, org.json.JSONObject payload) {
+        if (engine == null) engine = DeliveryEngine.get(this);
+        String commandId = java.util.UUID.randomUUID().toString();
+        DeliveryEngine.Result result = engine.execute(commandId, action, payload);
+        Log.i(TAG, "engine " + action + " ok=" + result.ok + " duplicate=" + result.duplicate + " reason=" + result.reason);
+        if (result.snapshot != null) {
+            applyEngineSnapshotToDisplay(result.snapshot);
+            broadcastEngineSnapshot(result.snapshot);
+            pendingSync = false;
+            showOverlay();
+        }
+    }
+
     private void pushAction(String action) {
         // 診斷用：logcat 可直接看到 HUD 送出什麼、當時認為第幾單／共幾單、是不是最後一單。
         Log.i(TAG, "pushAction action=" + action + " leg=" + optimisticLeg + "/" + optimisticTotal
@@ -350,6 +405,10 @@ public class HudOverlayService extends Service {
     private boolean pendingSync = false;
     /** H2：編輯器開著時延後的重建請求。 */
     private boolean pendingOverlayRefresh = false;
+    /** 配送狀態機（唯一真相）：HUD 的操作直接送進這裡。 */
+    private DeliveryEngine engine;
+    /** 原生優先：預設 true；出問題可用 prefs 關掉退回舊的雙軌流程。 */
+    private boolean engineFirst = true;
     /** 同一種換站/完成動作的 400ms 去抖（防觸控彈跳造成連跳兩站）。 */
     private String lastPushHead = "";
     private long lastPushAt = 0L;
@@ -372,6 +431,9 @@ public class HudOverlayService extends Service {
         windowManager = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         createNotificationChannel();
         registerScreenReceiver();
+        engine = DeliveryEngine.get(this);
+        engineFirst = getSharedPreferences(HUD_PREFS, MODE_PRIVATE).getBoolean("engineFirst", true);
+        Log.i(TAG, "engineFirst=" + engineFirst);
     }
 
     @Override
@@ -512,6 +574,19 @@ public class HudOverlayService extends Service {
             editorPrefillCount = json.optInt("editorCount", 1);
             // WebView 重載時 hudSeqRef 會從 0 重來，這裡只准遞增。
             uiAppliedSeq = Math.max(uiAppliedSeq, json.optInt("hudPayloadSeq", uiAppliedSeq));
+            /*
+             * engineFirst 時，配送狀態以 DeliveryEngine 為唯一真相：
+             * WebView 來的 payload 只補「裝飾欄位」（效率文字、版面），不再決定第幾單/金額。
+             * 這是把「兩個真相來源」收斂成一個的關鍵一步。
+             */
+            if (engineFirst) {
+                if (engine == null) engine = DeliveryEngine.get(this);
+                DeliveryEngine.Snapshot engineSnapshot = engine.snapshot();
+                // 只有「引擎在跑單」時才由引擎決定顯示；引擎待機/結算時仍交給 React 的 payload。
+                if ("running".equals(engineSnapshot.appState) && engineSnapshot.orders.size() > 0) {
+                    applyEngineSnapshotToDisplay(engineSnapshot);
+                }
+            }
             lastPayloadAt = System.currentTimeMillis();
             // 主程式的序號追上「按下動作時的序號」→ 這批動作真的被套用了，清掉待同步。
             if (pendingActionAt > 0 && uiAppliedSeq > pendingActionSeq) {
@@ -895,7 +970,12 @@ public class HudOverlayService extends Service {
                     return;
                 }
                 view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
-                pushAction(lastLeg ? "complete_delivery" : "next_leg");
+                if (engineFirst) {
+                    // 原生優先：直接送進狀態機，不等 WebView。
+                    runEngineCommand(lastLeg ? DeliveryEngine.ACTION_COMPLETE : DeliveryEngine.ACTION_NEXT, null);
+                } else {
+                    pushAction(lastLeg ? "complete_delivery" : "next_leg");
+                }
             });
             completeButton.setOnLongClickListener(view -> {
                 if (!lastLeg) {
@@ -1419,7 +1499,21 @@ public class HudOverlayService extends Service {
             Log.i(TAG, "editor confirm kind=" + kind + " amount=" + amount + " count=" + count[0] + " minutes=" + minutesValue);
             // 第 3 段固定 0（接單偏移，HUD 不再提供，主程式仍預設往前 30 秒）；
             // 第 4 段是整趟預估分鐘，主程式會優先採用（不再沿用主頁殘留的時間）。
-            pushAction(kind + ":" + amount + "|" + count[0] + "|0|" + minutesValue);
+            if (engineFirst) {
+                // 原生優先：開始配送／加單都直接寫進狀態機；React 之後只讀快照。
+                try {
+                    org.json.JSONObject payload = new org.json.JSONObject();
+                    payload.put("fee", parsedAmount);
+                    payload.put("count", count[0]);
+                    payload.put("minutes", Math.max(1, minutesValue > 0 ? minutesValue : 20));
+                    payload.put("acceptOffsetSeconds", displayPayload.optInt("acceptOffsetSeconds", 30));
+                    runEngineCommand("add_on".equals(kind) ? DeliveryEngine.ACTION_ADD : DeliveryEngine.ACTION_START, payload);
+                } catch (org.json.JSONException error) {
+                    Log.w(TAG, "engine payload failed", error);
+                }
+            } else {
+                pushAction(kind + ":" + amount + "|" + count[0] + "|0|" + minutesValue);
+            }
             // H10：先收鍵盤再拆掉編輯器，否則 hideIme() 取不到 windowToken 等於 no-op。
             hideIme();
             removeEditor();
