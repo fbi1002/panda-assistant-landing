@@ -83,6 +83,7 @@ import {
   resolveAddOnModalDefaults,
   splitFeeAcrossOrders,
 } from '@/features/delivery/main/lib/run-utils';
+import { describeTimeEstimateBasis, estimateMinutesFromFee } from '@/features/delivery/main/lib/time-estimate';
 import {
   addAppStateListener,
   addHudListener,
@@ -268,7 +269,12 @@ export default function DeliveryDashboard() {
   const [distanceResetUsed, setDistanceResetUsed] = useState(false);
   const [pendingUndo, setPendingUndo] = useState<PendingUndoAction | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const [addOnDraft, setAddOnDraft] = useState<{ feeInput: string; count: number }>({ feeInput: '', count: 1 });
+  const [addOnDraft, setAddOnDraft] = useState<{ feeInput: string; count: number; minutes: string }>({
+    // 使用者指定：夾單預設 1 單、45 元、11 分（45 元＝專法地板，11 分內都是 45）。
+    feeInput: '45',
+    count: 1,
+    minutes: '11',
+  });
   /** HUD 夾單帶入的逐單金額（多筆時使用，沒有就依總額平均拆分）。 */
   const [addOnFees, setAddOnFees] = useState<number[] | null>(null);
   const [hudAutoSimplified, setHudAutoSimplified] = useState(false);
@@ -976,6 +982,35 @@ export default function DeliveryDashboard() {
     setPendingUndo(snapshot);
   }, [appState, currentLegIndex, distanceResetUsed, hasGpsFix, orders, resetRunState, runDistanceKm, runStartTime]);
 
+  /**
+   * 金額一輸入就自動帶出「預估時間」（只在時間還沒填時）。
+   * 依據：45 元＝11 分起，其後金額 ÷ 4.0833 向上取整（寧可高估時間，避免元/分被高估）。
+   */
+  const handleFeeInputChange = useCallback<React.Dispatch<React.SetStateAction<string>>>(
+    (next) => {
+      setFeeInput((prev) => {
+        const value = typeof next === 'function' ? next(prev) : next;
+        const fee = Number(value);
+        const estimated = estimateMinutesFromFee(fee, rules);
+        /*
+         * 金額一改就自動帶出預估時間。
+         * 注意：使用者是一個字一個字打（1 → 11 → 110），若只判斷「有沒有值」，
+         * 第一碼就會把 11 分鎖住（實測 110 元被算成 11 分）。
+         * 所以改成「只要目前值還是上一次自動算出來的，就繼續跟著更新」；
+         * 一旦使用者手動改過，就不再覆蓋。
+         */
+        setEstTimeInput((prevMinutes) => {
+          const wasAuto = prevMinutes.trim() === '' || prevMinutes === autoEstimateMinutesRef.current;
+          if (!wasAuto || estimated <= 0) return prevMinutes;
+          const next = String(estimated);
+          autoEstimateMinutesRef.current = next;
+          return next;
+        });
+        return value;
+      });
+    },
+    [rules],
+  );
   const handleAddOnConfirm = useCallback(
     (feeText: string, count: number, providedFees?: number[] | null, hudMinutes?: number) => {
       const fee = Number(feeText || 0);
@@ -1168,6 +1203,8 @@ export default function DeliveryDashboard() {
 
   // HUD payload 的序號與共用欄位：seq 每次推送遞增，原生端可據此丟棄過期 payload。
   const hudSeqRef = useRef(0);
+  /** 上一次「自動帶出」的預估分鐘；使用者手動改過就不再覆蓋。 */
+  const autoEstimateMinutesRef = useRef<string>('');
   /** 跑單結束後的「回到待機」計時器；開始新趟時要取消它。 */
   const resetRunTimerRef = useRef<number | null>(null);
   /**
@@ -1634,7 +1671,7 @@ export default function DeliveryDashboard() {
             batchCount={batchCount}
             handleBatchCountChange={handleBatchCountChange}
             feeInput={feeInput}
-            setFeeInput={setFeeInput}
+            setFeeInput={handleFeeInputChange}
             estTimeInput={estTimeInput}
             setEstTimeInput={setEstTimeInput}
             lowFeeWarning={idleEval.lowFeeWarning}
@@ -1870,12 +1907,35 @@ export default function DeliveryDashboard() {
                 type="tel"
                 inputMode="numeric"
                 value={addOnDraft.feeInput}
-                onChange={(event) =>
-                  setAddOnDraft((prev) => ({ ...prev, feeInput: normalizeMoneyInputDisplay(event.target.value) }))
-                }
+                onChange={(event) => {
+                  const feeText = normalizeMoneyInputDisplay(event.target.value);
+                  // 夾單金額一改，預估時間就用專法費率自動重算（45 元＝11 分起）。
+                  const estimated = estimateMinutesFromFee(Number(feeText), rules);
+                  setAddOnDraft((prev) => ({
+                    ...prev,
+                    feeInput: feeText,
+                    minutes: estimated > 0 ? String(estimated) : prev.minutes,
+                  }));
+                }}
                 placeholder="輸入金額"
               />
             </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold">預估時間（分）</Label>
+              <Input
+                type="tel"
+                inputMode="numeric"
+                value={addOnDraft.minutes}
+                onChange={(event) =>
+                  setAddOnDraft((prev) => ({ ...prev, minutes: event.target.value.replace(/[^0-9]/g, "") }))
+                }
+                placeholder="11"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                自動依金額估算（{describeTimeEstimateBasis(rules)}），可手動改。
+              </p>
+            </div>
+
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">單數</Label>
               <div className="grid grid-cols-3 gap-2">
@@ -1893,7 +1953,7 @@ export default function DeliveryDashboard() {
             </div>
             <Button
               className="h-11 w-full rounded-xl font-black"
-              onClick={() => handleAddOnConfirm(addOnDraft.feeInput, addOnDraft.count)}
+              onClick={() => handleAddOnConfirm(addOnDraft.feeInput, addOnDraft.count, null, Number(addOnDraft.minutes) || 11)}
             >
               確認夾單
             </Button>

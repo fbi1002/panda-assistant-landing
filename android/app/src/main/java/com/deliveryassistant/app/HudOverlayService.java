@@ -140,11 +140,13 @@ public class HudOverlayService extends Service {
         // 診斷用：logcat 可直接看到 HUD 送出什麼、當時認為第幾單／共幾單、是不是最後一單。
         Log.i(TAG, "pushAction action=" + action + " leg=" + optimisticLeg + "/" + optimisticTotal
                 + " lastLeg=" + lastLeg + " orderId=" + activeOrderId);
-        // 休眠偵測：長時間沒收到 payload 就先把主程式叫回前景，
-        // 否則動作只會排在佇列裡、JS 永遠不會被喚醒（使用者感受＝當機）。
+        /*
+         * 不再因為「主程式休眠」就自己把 App 叫回前景。
+         * 使用者明確反映：點精簡泡泡、按加單都會被拉回主程式（＝跳走），很干擾。
+         * 現在只顯示「⚠ 主程式休眠 / 佇列 N 筆」提示，想回主程式請按右上「首頁」。
+         */
         if (isPayloadStale()) {
-            Log.w(TAG, "pushAction: payload stale, waking main app before queueing");
-            openMainApp();
+            Log.i(TAG, "pushAction: payload stale, action stays queued (no auto-jump)");
         }
         String pushHead = action.split(":", 2)[0];
         long nowMs = System.currentTimeMillis();
@@ -1140,7 +1142,14 @@ public class HudOverlayService extends Service {
 
         EditText fee = new EditText(this);
         fee.setHint("金額");
-        fee.setText(editorPrefillAmount);
+        /*
+         * 夾單預設值（使用者指定）：1 單、45 元、11 分。
+         * 45 元正好是專法地板（11 分內都是 45），所以預設 11 分＝不低估也不高估。
+         */
+        boolean isAddOn = "add_on".equals(kind);
+        String defaultFee = isAddOn ? "45" : "";
+        String defaultMinutes = isAddOn ? "11" : "";
+        fee.setText(isAddOn ? defaultFee : (editorPrefillAmount.isEmpty() ? defaultFee : editorPrefillAmount));
         fee.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         fee.setTextColor(Color.WHITE);
         fee.setHintTextColor(getColor(R.color.hud_text_muted));
@@ -1156,7 +1165,7 @@ public class HudOverlayService extends Service {
 
         EditText minutes = new EditText(this);
         minutes.setHint("預估分鐘");
-        minutes.setText(editorPrefillMinutes);
+        minutes.setText(isAddOn ? defaultMinutes : (editorPrefillMinutes.isEmpty() ? defaultMinutes : editorPrefillMinutes));
         minutes.setInputType(InputType.TYPE_CLASS_NUMBER);
         minutes.setTextColor(Color.WHITE);
         minutes.setHintTextColor(getColor(R.color.hud_text_muted));
@@ -1192,7 +1201,8 @@ public class HudOverlayService extends Service {
         fieldHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         panel.addView(fieldHint);
 
-        final int[] count = {Math.max(1, Math.min(3, editorPrefillCount))};
+        // 加單預設 1 單（使用者指定）；開始配送才沿用上次的單數。
+        final int[] count = {isAddOn ? 1 : Math.max(1, Math.min(3, editorPrefillCount))};
         Button[] countButtons = new Button[3];
         LinearLayout countRow = new LinearLayout(this);
         countRow.setOrientation(LinearLayout.HORIZONTAL);
