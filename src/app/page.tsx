@@ -1790,7 +1790,7 @@ function ChangeCalculator() {
         <Label className="text-xs font-semibold">實收金額</Label>
         <Input type="tel" inputMode="numeric" value={paid} onChange={(event) => setPaid(normalizeMoneyInputDisplay(event.target.value))} />
         <div className="flex flex-wrap gap-1.5 pt-1">
-          {[100, 500, 1000, 1500, 2000].map((preset) => (
+          {[100, 200, 500, 1000].map((preset) => (
             <Button
               key={preset}
               type="button"
