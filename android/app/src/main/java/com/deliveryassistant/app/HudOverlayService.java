@@ -483,6 +483,8 @@ public class HudOverlayService extends Service {
      */
     private void tickHudClock() {
         if (overlayView == null || !"running".equals(hudState)) return;
+        // 精簡版是「圓圈 + 已跑時間」，把大字換成金額會破版，所以只在完整版接手。
+        if (!"full".equals(currentMode)) return;
         if (legAcceptedAtMs <= 0) return;
         if (!isPayloadStale()) return;
 

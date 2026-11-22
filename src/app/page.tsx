@@ -1350,11 +1350,13 @@ export default function DeliveryDashboard() {
     // 只靠 350ms 輪詢會讓「按了 HUD 卻要等好幾秒」甚至誤觸 4 秒無回應提示。
     // 原生每次 pushAction 都會廣播 hudEvent，收到就立刻抽一次（輪詢僅作備援）。
     let subscription: { remove: () => Promise<void> | void } | null = null;
+    // hudEvent＝有動作排隊；heartbeat＝原生的每 10 秒叫醒訊號（背景節流時唯一會動的東西）。
     void addHudListener('hudEvent', () => void pump())
       .then((handle) => {
         subscription = handle as { remove: () => Promise<void> | void };
       })
       .catch(() => {});
+    void addHudListener('heartbeat', () => void pump()).catch(() => {});
     void pump();
     return () => {
       cancelled = true;

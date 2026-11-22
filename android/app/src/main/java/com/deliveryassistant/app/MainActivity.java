@@ -61,9 +61,17 @@ public class MainActivity extends AppCompatActivity {
         @Override
         public void onReceive(Context context, Intent intent) {
             String type = intent.getStringExtra("type");
-            if (type != null) {
-                emitNativeEvent("HudOverlay", "hudEvent", intent.getStringExtra("payload"));
+            if (type == null) {
+                return;
             }
+            /*
+             * 之前不論 type 是什麼都轉成 "hudEvent"，導致：
+             * - hudTouch（使用者碰 HUD）永遠到不了 JS → 自動回精簡的計時不會被重置
+             * - heartbeat 也被當成動作事件
+             * 現在照 type 轉發；actionQueued 仍沿用舊事件名 hudEvent 以免動到既有流程。
+             */
+            String eventName = "actionQueued".equals(type) ? "hudEvent" : type;
+            emitNativeEvent("HudOverlay", eventName, intent.getStringExtra("payload"));
         }
     };
 
