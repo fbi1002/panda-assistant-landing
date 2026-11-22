@@ -63,8 +63,9 @@ test('parseHudAction 支援預估分鐘（第四段）：start_delivery:105|2|0|
   assert.equal(parseHudAction('start_delivery:105|1|0|-5').estimatedMinutes, 0);
   assert.equal(parseHudAction('start_delivery:105|1|0|abc').estimatedMinutes, 0);
 
-  // 加單不需要預估分鐘
-  assert.equal(parseHudAction('add_on:78|2|0|25').estimatedMinutes, 0);
+  // 加單現在也會帶預估分鐘（HUD 夾單填的時間要傳進主頁）
+  assert.equal(parseHudAction('add_on:78|2|0|25').estimatedMinutes, 25);
+  assert.equal(parseHudAction('add_on:78|2').estimatedMinutes, 0);
 });
 
 test('parseHudAction normalises fee and clamps count', () => {
@@ -109,6 +110,17 @@ test('decideHudIntent only opens add-on while running', () => {
     feeText: '105.00',
     count: 2,
     fees: [105],
+    // 舊的兩段式字串沒有預估分鐘 → 0，交由主頁決定預設。
+    minutes: 0,
+  });
+  // 四段式（HUD 有填預估分鐘）會把 minutes 帶進主頁。
+  const withMinutes = parseHudAction('add_on:105|2|0|25');
+  assert.deepEqual(decideHudIntent(withMinutes, { appState: 'running', hasOrders: true, isLastLeg: false, autoSimplified: false }), {
+    type: 'open_add_on',
+    feeText: '105.00',
+    count: 2,
+    fees: [105],
+    minutes: 25,
   });
 });
 

@@ -60,7 +60,7 @@ export type HudIntent =
       fees: number[];
     }
   | { type: 'complete_leg' }
-  | { type: 'open_add_on'; feeText: string; count: number; fees: number[] }
+  | { type: 'open_add_on'; feeText: string; count: number; fees: number[]; minutes: number }
   | { type: 'expand_full' }
   | { type: 'ignore'; reason: string };
 
@@ -141,7 +141,9 @@ export const parseHudAction = (raw: string | null | undefined): HudAction => {
         feeTexts,
         count: clampCount(Number(countPart ?? 1)),
         acceptOffsetMinutes: head === 'start_delivery' ? clampAcceptOffset(offsetPart) : 0,
-        estimatedMinutes: head === 'start_delivery' ? clampEstimatedMinutes(minutesPart) : 0,
+        // 第 4 段是「整趟預估分鐘」。add_on 也要解析：
+        // 原本只給 start_delivery，HUD 夾單填的時間會被丟掉，主頁只能退回殘留值或 20 分。
+        estimatedMinutes: clampEstimatedMinutes(minutesPart),
       };
     }
     case 'next_leg':
@@ -184,6 +186,8 @@ export const decideHudIntent = (action: HudAction, context: HudDecisionContext):
         feeText: action.feeText,
         count: action.count ?? 1,
         fees: (action.feeTexts ?? [action.feeText]).map((value) => Number(value)),
+        // HUD 夾單若填了「預估分鐘」就帶進主頁；不帶的話主頁會用殘留值或 20 分。
+        minutes: action.estimatedMinutes ?? 0,
       };
     }
     case 'next_leg': {

@@ -355,7 +355,22 @@ export default function DeliveryDashboard() {
       setData(merged);
     }
     if (snapshot) {
-      setOrders(snapshot.orders);
+      /**
+       * 逐單時間也要一起平移。
+       * 服務分鐘＝「完成 − acceptedAt」，若只平移整趟 startTime、逐單 acceptedAt 不動，
+       * App 關掉的整晚會直接算進每一單的服務時間 → 法定下限被高估（實測會多算好幾小時）。
+       */
+      const delta = restoredTiming && snapshot.startTime
+        ? restoredTiming.startTime - snapshot.startTime
+        : 0;
+      const restoredOrders = delta === 0
+        ? snapshot.orders
+        : snapshot.orders.map((order) => ({
+            ...order,
+            startTime: typeof order.startTime === 'number' ? order.startTime + delta : order.startTime,
+            acceptedAt: typeof order.acceptedAt === 'number' ? order.acceptedAt + delta : order.acceptedAt,
+          }));
+      setOrders(restoredOrders);
       setCurrentLegIndex(snapshot.currentLegIndex ?? 0);
       setRunStartTime(restoredTiming ? restoredTiming.startTime : snapshot.startTime ?? Date.now());
       setRunDistanceKm(snapshot.distanceKm ?? 0);
@@ -926,7 +941,7 @@ export default function DeliveryDashboard() {
   }, [appState, currentLegIndex, distanceResetUsed, hasGpsFix, orders, resetRunState, runDistanceKm, runStartTime]);
 
   const handleAddOnConfirm = useCallback(
-    (feeText: string, count: number, providedFees?: number[] | null) => {
+    (feeText: string, count: number, providedFees?: number[] | null, hudMinutes?: number) => {
       const fee = Number(feeText || 0);
       if (!Number.isFinite(fee) || fee <= 0) {
         setActiveModal(null);
@@ -945,7 +960,7 @@ export default function DeliveryDashboard() {
       const added: Order[] = fees.map((item) =>
         createOrder({
           fee: item,
-          estTime: Math.max(1, Number(estTimeInput || 0) || 20),
+          estTime: Math.max(1, (Number(hudMinutes) || 0) > 0 ? Number(hudMinutes) : Number(estTimeInput || 0) || 20),
           status: 'pending',
           acceptedAt,
           feeSplit: !provided,
@@ -1409,7 +1424,7 @@ export default function DeliveryDashboard() {
       case 'open_add_on':
         // 夾單在 HUD 內直接成立（2026-11-16 使用者要求「HUD 自行確認」），
         // 不再回主頁按第二次「確認夾單」；主頁的 modal 只給手動加單用。
-        handleAddOnConfirm(intent.feeText, intent.count, intent.fees);
+        handleAddOnConfirm(intent.feeText, intent.count, intent.fees, intent.minutes);
         break;
       case 'expand_full':
         // 精簡泡泡點一下一律展開完整版（含手動精簡），不再跳回主程式。
@@ -1459,7 +1474,7 @@ export default function DeliveryDashboard() {
             targetPerMinute={targetPerMinute}
             setTargetPerMinute={setTargetPerMinute}
             legalPerMinute={rules.legalPerMinuteRate}
-            legalMinimum={idleEval.legalMinimumReward ?? null}
+            legalMinimum={estMinutes > 0 ? idleEval.legalMinimumReward ?? null : null}
             legalShortfall={idleEval.legalShortfall ?? 0}
             onStart={handleStartDelivery}
             onClear={handleClearInputs}
