@@ -90,9 +90,9 @@ export const RunningPanel = ({
         : `${ACTIVE_RATE_RULES.legalPerMinuteRate} × ${serviceMinutes} 分`;
 
     return (
-        <div className="page-content">
+        <div className="page-content flex h-full min-h-0 flex-col gap-1.5">
             <Card className="overflow-hidden border-primary/20 bg-[linear-gradient(145deg,hsl(var(--primary)/0.12),hsl(var(--background))_55%)] shadow-[0_18px_42px_rgba(222,0,99,0.12)]">
-                <CardHeader className="space-y-3 p-4 pb-0">
+                <CardHeader className="space-y-2 p-3 pb-0">
                     <div className="flex items-center justify-between gap-3">
                         <div>
                             <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-primary/70">Running</p>
@@ -113,7 +113,7 @@ export const RunningPanel = ({
                     </CardDescription>
                 </CardHeader>
 
-                <CardContent className="space-y-3 p-4">
+                <CardContent className="space-y-2 p-3">
                     <div className="grid grid-cols-2 gap-2">
                         <Button type="button" size="sm" variant="outline" className="h-10 rounded-2xl text-xs font-semibold" onClick={() => onEditOrder(currentLegIndex)}>
                             <Pencil className="mr-1 h-3.5 w-3.5" />

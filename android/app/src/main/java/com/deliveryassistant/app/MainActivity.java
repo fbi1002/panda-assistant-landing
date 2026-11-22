@@ -235,6 +235,13 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        // App 真的被關掉（不是單純轉背景）時，HUD 服務也要一起停，否則懸浮窗會留在桌面。
+        if (isFinishing()) {
+            try {
+                stopService(new Intent(this, HudOverlayService.class));
+            } catch (Exception ignored) {
+            }
+        }
         try {
             unregisterReceiver(hudReceiver);
         } catch (Exception ignored) {

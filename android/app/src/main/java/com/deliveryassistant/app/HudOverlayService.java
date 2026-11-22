@@ -280,7 +280,19 @@ public class HudOverlayService extends Service {
                 return START_NOT_STICKY;
             }
         }
-        return START_STICKY;
+        return START_NOT_STICKY;
+    }
+
+    /**
+     * 使用者把 App 從最近任務滑掉時，foreground service 不會自動停止，
+     * 於是「主程式關了、懸浮窗還留在桌面」。這裡一併收掉 HUD。
+     */
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        Log.i(TAG, "onTaskRemoved: stopping HUD together with the app task");
+        removeOverlay();
+        stopSelf();
+        super.onTaskRemoved(rootIntent);
     }
 
     @Override

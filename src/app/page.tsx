@@ -1417,7 +1417,7 @@ export default function DeliveryDashboard() {
         </div>
       </header>
 
-      <main className="app-scroll px-3 pb-32">
+      <main className="app-scroll flex flex-col px-3 pb-[calc(6rem+env(safe-area-inset-bottom))]">
         {tab === 'calculator' && appState !== 'running' && (
           <>
           <IdlePanel
