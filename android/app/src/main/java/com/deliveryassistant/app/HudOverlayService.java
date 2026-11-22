@@ -222,6 +222,16 @@ public class HudOverlayService extends Service {
             displayPayload.put("hudState", hudState);
             displayPayload.put("orderText", optimisticRunning ? optimisticLeg + "/" + optimisticTotal : "待命");
             displayPayload.put("isLastLeg", lastLeg);
+            /*
+             * 關鍵：完整版 HUD 的大字行讀的是 `legText`（不是 orderText）。
+             * 原本只更新 orderText，畫面就永遠停在「第 1 / 2 單」——
+             * 使用者看到的正是「按了下一站不會往前跳」。
+             * 這裡同步改 legText，並把本單計時歸零（新的一單從 0 起算）。
+             */
+            if (optimisticRunning) {
+                displayPayload.put("legText", "第 " + optimisticLeg + " / " + optimisticTotal + " 單");
+                displayPayload.put("legElapsedText", "00:00");
+            }
         } catch (org.json.JSONException ignored) {
         }
         showOverlay();
@@ -785,6 +795,11 @@ public class HudOverlayService extends Service {
                         startY = params.y;
                         touchX = event.getRawX();
                         touchY = event.getRawY();
+                        // 任何觸碰都算互動：通知 JS 重置「自動回精簡」計時。
+                        // 否則使用者剛碰完 HUD、20 秒一到就被縮回（回報：點下去就變精簡版）。
+                        Intent touchEvent = new Intent(BROADCAST_EVENT).setPackage(getPackageName());
+                        touchEvent.putExtra("type", "hudTouch");
+                        sendBroadcast(touchEvent);
                         return false;
                     case MotionEvent.ACTION_MOVE:
                         int dx = (int) (event.getRawX() - touchX);

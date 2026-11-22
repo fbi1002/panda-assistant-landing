@@ -1386,6 +1386,26 @@ export default function DeliveryDashboard() {
     return () => window.clearTimeout(timer);
   }, [isBackground, settings.hudAutoSimplifySeconds, settings.hudEnabled, settings.hudMode, hudAutoSimplified]);
 
+  /**
+   * 使用者「碰」HUD（不一定是按按鈕）就算互動 → 重置回精簡的計時。
+   * 原生端在 ACTION_DOWN 會廣播 hudTouch；沒有這個，碰完剛好 20 秒到就會被縮回。
+   */
+  useEffect(() => {
+    if (!isAndroidNative()) return;
+    let subscription: { remove: () => Promise<void> | void } | null = null;
+    void addHudListener('hudTouch', () => {
+      if (!hudForcedFull) return;
+      scheduleHudCollapse(settings.hudAutoSimplifySeconds > 0 ? settings.hudAutoSimplifySeconds : 20);
+    })
+      .then((handle) => {
+        subscription = handle as { remove: () => Promise<void> | void };
+      })
+      .catch(() => {});
+    return () => {
+      void subscription?.remove();
+    };
+  }, [hudForcedFull, scheduleHudCollapse, settings.hudAutoSimplifySeconds]);
+
   useEffect(() => {
     if (!hydrated) return;
     const syncDebugFlags = () => {
@@ -1409,17 +1429,26 @@ export default function DeliveryDashboard() {
     cancelHudCollapse();
     const raw = event.action;
     const action = parseHudAction(raw);
-    const wrongOrder = (action.kind === 'next_leg' || action.kind === 'complete_delivery')
+    /**
+     * 舊的 stale_order 防護會把「原生死當下按的下一站」丟掉：
+     * 背景被凍結時原生照樣排隊，但它的 activeOrderId 還是舊的，
+     * JS 醒來一看到 orderId 不符就丟棄 → 使用者看到的就是「按了不會跳下一單」。
+     * 改成：orderId 不符只記錄，不阻擋；重複送出仍由 action id 去重擋住。
+     */
+    const staleOrderHint = (action.kind === 'next_leg' || action.kind === 'complete_delivery')
       && event.orderId && event.orderId !== activeOrder?.id;
     const fallbackKey = [activeOrder?.id, action.kind, raw].join(':');
-    if (wrongOrder || !hudDeduperRef.current.accept(fallbackKey, Date.now(), event.id)) {
+    if (!hudDeduperRef.current.accept(fallbackKey, Date.now(), event.id)) {
       setHudDiagnostics((prev) => ({
         ...prev,
         dropped: hudDeduperRef.current.droppedCount(),
         lastRaw: raw,
-        lastIntent: wrongOrder ? 'ignore:stale_order' : 'dropped_duplicate',
+        lastIntent: 'dropped_duplicate',
       }));
       return;
+    }
+    if (staleOrderHint) {
+      setHudDiagnostics((prev) => ({ ...prev, lastIntent: 'accepted:stale_order_hint' }));
     }
 
     const intent = decideHudIntent(action, {
