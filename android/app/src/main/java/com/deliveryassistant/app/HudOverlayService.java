@@ -1125,6 +1125,78 @@ public class HudOverlayService extends Service {
         return action;
     }
 
+    /* ------------------------------------------------------------------ */
+    /* 加單建議（使用者指定：目標 4.1 元/分、稀釋容許 15%、預設順路）        */
+    /* ------------------------------------------------------------------ */
+    private static final double ADDON_TARGET_CPM_DEFAULT = 4.1d;
+    private static final double ADDON_DILUTION_TOLERANCE = 0.15d;
+
+    /** 加單建議的計算結果。 */
+    private static final class AddOnAdvice {
+        String text = "";
+        int color = 0;
+        double cpm = 0d;
+        double dilution = 0d;
+    }
+
+    /**
+     * 依「目前整趟」+「新單金額/時間」+「順路或繞路」算出加單後的每分鐘產值與建議。
+     * 順路＝時間重疊（整趟 = 已跑 + max(剩餘, 新單時間)）；繞路＝整趟 = 已跑 + 剩餘 + 新單時間。
+     */
+    /** 安全解析數字（HUD 自帶鍵盤只會產生數字與小數點）。 */
+    private static double parseDoubleSafe(String text) {
+        try {
+            return Double.parseDouble(text == null ? "" : text.trim());
+        } catch (Exception ignored) {
+            return 0d;
+        }
+    }
+
+    private AddOnAdvice computeAddOnAdvice(double amount, double newMinutes, boolean detour) {
+        AddOnAdvice result = new AddOnAdvice();
+        if (amount <= 0 || newMinutes <= 0) {
+            result.text = "填入金額與時間後會顯示建議";
+            result.color = getColor(R.color.hud_text_muted);
+            return result;
+        }
+        double baseFee = displayPayload.optDouble("feeValue", 0d);
+        double plannedMinutes = displayPayload.optDouble("projectedTotalSeconds", 0d) / 60d;
+        if (plannedMinutes <= 0) plannedMinutes = newMinutes;
+        double elapsedMinutes = Math.max(0d, displayPayload.optLong("runElapsedSeconds", 0L) / 60d);
+        double remainingMinutes = Math.max(0d, plannedMinutes - elapsedMinutes);
+        double newTotalMinutes = detour
+                ? elapsedMinutes + remainingMinutes + newMinutes
+                : elapsedMinutes + Math.max(remainingMinutes, newMinutes);
+        double newFee = baseFee + amount;
+        double cpm = newFee / Math.max(0.1d, newTotalMinutes);
+        double originalCpm = baseFee > 0 && plannedMinutes > 0 ? baseFee / plannedMinutes : 0d;
+        double dilution = originalCpm > 0 ? (originalCpm - cpm) / originalCpm : 0d;
+        double target = displayPayload.optDouble("targetPerMinute", ADDON_TARGET_CPM_DEFAULT);
+        if (target <= 0) target = ADDON_TARGET_CPM_DEFAULT;
+
+        String verdict;
+        int color;
+        if (amount < legalFloorReward) {
+            verdict = String.format(Locale.US, "不建議　單筆 $%.0f 低於 $%.0f 地板", amount, legalFloorReward);
+            color = getColor(R.color.hud_destructive);
+        } else if (cpm >= target && dilution <= 0d) {
+            verdict = String.format(Locale.US, "建議接　多 $%.0f、時間沒被拖長", amount);
+            color = getColor(R.color.hud_ok);
+        } else if (cpm >= target && dilution <= ADDON_DILUTION_TOLERANCE) {
+            verdict = String.format(Locale.US, "可接　會稀釋 %.0f%%（仍在 %s 內）", dilution * 100d, "15%");
+            color = getColor(R.color.hud_warn);
+        } else {
+            verdict = String.format(Locale.US, "不建議　$%.2f/分 低於目標 $%.1f/分", cpm, target);
+            color = getColor(R.color.hud_destructive);
+        }
+        result.text = String.format(Locale.US, "加單後 $%.0f / %.0f 分 → $%.2f/分（目標 $%.1f）\n%s",
+                newFee, (double) Math.round(newTotalMinutes), cpm, target, verdict);
+        result.color = color;
+        result.cpm = cpm;
+        result.dilution = dilution;
+        return result;
+    }
+
     private void openEditor(String kind) {
         pendingActionKind = kind;
         removeEditor();
@@ -1200,6 +1272,62 @@ public class HudOverlayService extends Service {
         fieldHint.setTextColor(getColor(R.color.hud_text_muted));
         fieldHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         panel.addView(fieldHint);
+        TextView adviceView = null;
+        if (isAddOn) {
+            /* 使用者指定：預設順路，另一個選項是繞路（時間會整段加上去）。 */
+            final boolean[] detour = {false};
+            LinearLayout routeRow = new LinearLayout(this);
+            routeRow.setOrientation(LinearLayout.HORIZONTAL);
+            routeRow.setPadding(0, dp(6), 0, 0);
+            Button straightButton = hudButton("順路（預設）", getColor(R.color.hud_secondary));
+            Button detourButton = hudButton("繞路", getColor(R.color.hud_secondary));
+            straightButton.setSelected(true);
+            routeRow.addView(straightButton);
+            routeRow.addView(detourButton);
+            panel.addView(routeRow);
+
+            adviceView = new TextView(this);
+            adviceView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            adviceView.setPadding(0, dp(6), 0, 0);
+            panel.addView(adviceView);
+
+            final TextView adviceRef = adviceView;
+            final Runnable refreshAdvice = () -> {
+                if (adviceRef == null) return;
+                try {
+                    AddOnAdvice advice = computeAddOnAdvice(
+                            parseDoubleSafe(fee.getText().toString()),
+                            parseDoubleSafe(minutes.getText().toString()),
+                            detour[0]);
+                    adviceRef.setText(advice.text);
+                    adviceRef.setTextColor(advice.color);
+                } catch (Exception error) {
+                    // 建議只是輔助，算錯也絕不能讓 HUD 服務崩潰。
+                    Log.w(TAG, "computeAddOnAdvice failed", error);
+                    adviceRef.setText("建議暫時無法計算");
+                }
+            };
+            straightButton.setOnClickListener(v -> {
+                detour[0] = false;
+                straightButton.setSelected(true);
+                detourButton.setSelected(false);
+                refreshAdvice.run();
+            });
+            detourButton.setOnClickListener(v -> {
+                detour[0] = true;
+                detourButton.setSelected(true);
+                straightButton.setSelected(false);
+                refreshAdvice.run();
+            });
+            android.text.TextWatcher watcher = new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+                @Override public void afterTextChanged(android.text.Editable s) { refreshAdvice.run(); }
+            };
+            fee.addTextChangedListener(watcher);
+            minutes.addTextChangedListener(watcher);
+            refreshAdvice.run();
+        }
 
         // 加單預設 1 單（使用者指定）；開始配送才沿用上次的單數。
         final int[] count = {isAddOn ? 1 : Math.max(1, Math.min(3, editorPrefillCount))};

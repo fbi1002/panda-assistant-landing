@@ -1234,6 +1234,8 @@ export default function DeliveryDashboard() {
       variableCostPerKm,
       currentLeg: currentLegIndex + 1,
       totalLegs: Math.max(1, orders.length || batchCount),
+      // HUD 加單建議的門檻（使用者指定 4.1 元/分）。
+      targetPerMinute,
       // JS 被凍結時，原生靠這三個值自己更新「本單已服務時間」與「本單法定金額」。
       legAcceptedAt: appState === 'running' && activeOrder
         ? (activeOrder.acceptedAt ?? activeOrder.startTime ?? 0)
@@ -1264,6 +1266,7 @@ export default function DeliveryDashboard() {
       rules,
       multiplier,
       rules,
+      targetPerMinute,
     ]
   );
 
