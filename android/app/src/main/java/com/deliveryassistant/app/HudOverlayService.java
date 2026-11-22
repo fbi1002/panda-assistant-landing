@@ -443,6 +443,9 @@ public class HudOverlayService extends Service {
     private double addOnStoreRatio = 1d;
     private String nativeLegText = "";
     private String nativeLegEstimateText = "";
+    /** 本單預估分鐘與 P80 保守分鐘（HUD 顯示「還剩幾分鐘／八成幾分鐘」用）。 */
+    private int legEstMinutes = 0;
+    private int legP80Minutes = 0;
     private final android.os.Handler tickHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable ticker = new Runnable() {
         @Override
@@ -628,6 +631,8 @@ public class HudOverlayService extends Service {
             if (ratios != null) storeRatios = ratios;
             nativeLegText = json.optString("legText", nativeLegText);
             nativeLegEstimateText = json.optString("legEstimateText", nativeLegEstimateText);
+            legEstMinutes = json.optInt("legEstMinutes", legEstMinutes);
+            legP80Minutes = json.optInt("legP80Minutes", legP80Minutes);
             currentMode = nextMode;
             hudState = json.optString("hudState", hudState);
             sizePercent = json.optInt("hudSizePercent", sizePercent);
@@ -708,8 +713,9 @@ public class HudOverlayService extends Service {
             String headText = displayPayload.optString("legText", nativeLegText.isEmpty() ? displayPayload.optString("orderText", "--") : nativeLegText);
             StringBuilder line = new StringBuilder(headText);
             line.append("　已服務 ").append(clock);
-            if (!nativeLegEstimateText.isEmpty()) {
-                line.append("\n").append(nativeLegEstimateText);
+            String secondLine = legSecondLine(elapsedSec);
+            if (!secondLine.isEmpty()) {
+                line.append("\n").append(secondLine);
             }
             orderView.setText(line.toString());
         }
@@ -749,8 +755,9 @@ public class HudOverlayService extends Service {
             if (!legTime.isEmpty() && !"--".equals(legTime)) {
                 line.append("　已服務 ").append(legTime);
             }
-            if (!legEstimate.isEmpty()) {
-                line.append("\n").append(legEstimate);
+            String secondLine = legSecondLine(Math.max(0L, displayPayload.optLong("runElapsedSeconds", 0L)));
+            if (!secondLine.isEmpty()) {
+                line.append("\n").append(secondLine);
             }
             orderView.setText(line.toString());
         }
@@ -1294,6 +1301,28 @@ public class HudOverlayService extends Service {
      * 依「目前整趟」+「新單金額/時間」+「順路或繞路」算出加單後的每分鐘產值與建議。
      * 順路＝時間重疊（整趟 = 已跑 + max(剩餘, 新單時間)）；繞路＝整趟 = 已跑 + 剩餘 + 新單時間。
      */
+    /** 本單還剩幾分鐘（用預計分鐘 - 已服務，最少 0）。 */
+    private int remainingLegMinutes(long elapsedSeconds) {
+        if (legEstMinutes <= 0) return 0;
+        long whole = elapsedSeconds / 60L;
+        long remainder = elapsedSeconds % 60L;
+        long minutesServed = whole + (remainder >= 30 ? 1 : 0);
+        return (int) Math.max(0L, legEstMinutes - minutesServed);
+    }
+
+    /** 第二行文字：預估金額 ｜ 剩 X 分（八成 Y 分） */
+    private String legSecondLine(long elapsedSeconds) {
+        StringBuilder line = new StringBuilder();
+        if (!nativeLegEstimateText.isEmpty()) line.append(nativeLegEstimateText);
+        int remaining = remainingLegMinutes(elapsedSeconds);
+        if (legEstMinutes > 0) {
+            if (line.length() > 0) line.append(" ｜ ");
+            line.append("剩 ").append(remaining).append(" 分");
+            if (legP80Minutes > 0) line.append("（八成 ").append(legP80Minutes).append(" 分內完成）");
+        }
+        return line.toString();
+    }
+
     /** 依金額推估分鐘（與前端 estimateMinutesFromFee 同一條公式）。 */
     private int estimateMinutesNative(double fee) {
         if (fee <= 0) return 0;

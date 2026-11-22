@@ -1460,8 +1460,12 @@ export default function DeliveryDashboard() {
       legEstimateText: appState === 'running' && activeOrder && activeOrder.fee > 0
         ? `預估 $${activeOrder.fee.toFixed(2)}`
         : '',
-      runTotalText: appState === 'running' ? `整趟 $${totalPlannedFee.toFixed(2)}` : '',
-      isLastLeg,
+      // 本單預估分鐘與 P80：HUD 直接顯示「剩幾分鐘」「八成會在幾分鐘內」。
+      legEstMinutes: appState === 'running' && activeOrder ? Math.max(1, activeOrder.estTime) : 0,
+      legP80Minutes: appState === 'running' && activeOrder && activeOrder.fee > 0
+        ? estimateP80Minutes(activeOrder.fee)
+        : 0,
+      runTotalText: appState === 'running' ? `整趟 $${totalPlannedFee.toFixed(2)}` : '',      isLastLeg,
       // HUD 端的操作安全與便利性：
       // - confirmLongPress：設定頁的「長按確認」要對 HUD 生效（避免騎車誤觸完成）
       confirmLongPress: settings.longPressConfirmEnabled,
