@@ -121,6 +121,10 @@ export interface HudBasePayload {
   variableCostPerKm: number;
   currentLeg: number;
   totalLegs: number;
+  /** 原生自主計時：本單接單時間（epoch ms）、每分鐘法定費率、每單地板。 */
+  legAcceptedAt?: number;
+  legalPerMinute?: number;
+  legalFloor?: number;
   feeValue: number;
   distanceKmValue: number;
   multiplierValue: number;
@@ -192,6 +196,12 @@ export interface HudOverlayPlugin {
   updateHud: (payload: HudUpdatePayload) => Promise<void>;
   hideHud: () => Promise<void>;
   requestOverlayPermission: () => Promise<OverlayPermissionResult>;
+  /**
+   * 要求「電池不受限制」（Android 的 ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS）。
+   * 背景凍結（cached app freezer／三星休眠）會讓 WebView 的 JS 停擺；
+   * 已設定的 App 才不會被當成可凍結的候選，是各家懸浮窗 App 的標準做法。
+   */
+  requestBatteryExemption: () => Promise<{ ignoring: boolean }>;
   checkPermission: () => Promise<OverlayPermissionResult>;
   getDiagnostics: (options?: { limit?: number }) => Promise<HudDiagnosticsResult>;
   consumeHudAction: () => Promise<HudAction>;
@@ -207,6 +217,7 @@ const browserHudOverlay: HudOverlayPlugin = {
   updateHud: () => Promise.resolve(),
   hideHud: () => Promise.resolve(),
   requestOverlayPermission: () => Promise.resolve({ granted: false }),
+  requestBatteryExemption: () => Promise.resolve({ ignoring: false }),
   checkPermission: () => Promise.resolve({ granted: false }),
   getDiagnostics: () => Promise.resolve({}),
   consumeHudAction: () => Promise.resolve({ action: '' }),
@@ -235,6 +246,19 @@ export const requestOverlayPermission = (): Promise<OverlayPermissionResult> =>
 /** 查詢懸浮權限。 */
 export const checkOverlayPermission = (): Promise<OverlayPermissionResult> =>
   getHudOverlay().checkPermission();
+
+/**
+ * 請求「電池不受限制」。
+ * 依 AOSP cached app freezer 與三星休眠機制，背景 App 會被凍結，
+ * WebView 的 JS 一停，HUD 就只剩空殼（使用者看到的就是當機）。
+ */
+export const requestBatteryExemption = (): Promise<{ ignoring: boolean }> => {
+  try {
+    return getHudOverlay().requestBatteryExemption();
+  } catch {
+    return Promise.resolve({ ignoring: false });
+  }
+};
 
 /** 取回 HUD 診斷（失敗時回空物件，避免拖垮 UI）。 */
 export const getHudDiagnostics = async (

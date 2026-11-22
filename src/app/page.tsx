@@ -88,6 +88,7 @@ import {
   addHudListener,
   checkOverlayPermission,
   requestOverlayPermission,
+  requestBatteryExemption,
   buildHudUpdatePayload,
   consumeHudAction,
   hideHud,
@@ -1170,6 +1171,12 @@ export default function DeliveryDashboard() {
       variableCostPerKm,
       currentLeg: currentLegIndex + 1,
       totalLegs: Math.max(1, orders.length || batchCount),
+      // JS 被凍結時，原生靠這三個值自己更新「本單已服務時間」與「本單法定金額」。
+      legAcceptedAt: appState === 'running' && activeOrder
+        ? (activeOrder.acceptedAt ?? activeOrder.startTime ?? 0)
+        : 0,
+      legalPerMinute: rules.legalPerMinuteRate,
+      legalFloor: rules.legalMinBasicRewardPerOrder,
       feeValue: appState === 'running' ? totalPlannedFee : feeValue,
       distanceKmValue: runDistanceKm,
       multiplierValue: Number(multiplier.toFixed(2)),
@@ -1305,10 +1312,13 @@ export default function DeliveryDashboard() {
     // 仍由 WebView 端的 visibilitychange（isBackground）驅動；若實測發現背景時
     // WebView 被凍結導致浮窗沒出現，再改走 A2（由原生保存狀態並自行顯示）。
     if (!settings.hudEnabled || !hudPermission || !isBackground) {
-      if (hudShownRef.current) {
-        hudShownRef.current = false;
-        void hideHud().catch(() => {});
-      }
+      /*
+       * 無條件收掉浮窗。
+       * 原本只在 hudShownRef 為 true 時才呼叫 hideHud()，於是「App 重開／回到前景」時
+       * 上一次留下的浮窗會蓋在自己的主畫面上（實測：HUD 疊在算單頁上方）。
+       */
+      hudShownRef.current = false;
+      void hideHud().catch(() => {});
       return;
     }
     hudShownRef.current = true;
@@ -1385,6 +1395,16 @@ export default function DeliveryDashboard() {
     const timer = window.setTimeout(() => setHudAutoSimplified(true), settings.hudAutoSimplifySeconds * 1000);
     return () => window.clearTimeout(timer);
   }, [isBackground, settings.hudAutoSimplifySeconds, settings.hudEnabled, settings.hudMode, hudAutoSimplified]);
+
+  /**
+   * HUD 開啟時要求「電池不受限制」。
+   * 依 AOSP cached app freezer 與三星休眠機制，背景 App（含 WebView 的 JS）會被凍結，
+   * HUD 就只剩空殼；各家懸浮窗 App 都靠這一步讓系統不要凍結自己。
+   */
+  useEffect(() => {
+    if (!hydrated || !isAndroidNative() || !settings.hudEnabled) return;
+    void requestBatteryExemption().catch(() => {});
+  }, [hydrated, settings.hudEnabled]);
 
   /**
    * 使用者「碰」HUD（不一定是按按鈕）就算互動 → 重置回精簡的計時。

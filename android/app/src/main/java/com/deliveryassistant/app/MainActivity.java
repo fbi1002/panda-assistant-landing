@@ -330,6 +330,12 @@ public class MainActivity extends AppCompatActivity {
                 resolveBridge(id, true, "null");
                 return;
             case "hideHud":
+                // 只有服務真的進入前景後才 stopService，否則會踩到
+                // ForegroundServiceDidNotStartInTimeException（整個 App 崩潰）。
+                if (!HudOverlayService.running) {
+                    resolveBridge(id, true, "null");
+                    return;
+                }
                 stopService(intent);
                 resolveBridge(id, true, "null");
                 return;
@@ -340,6 +346,27 @@ public class MainActivity extends AppCompatActivity {
                 }
                 resolveBridge(id, true, "{\"granted\":" + canDrawOverlay() + "}");
                 return;
+            case "requestBatteryExemption": {
+                // 請使用者把本 App 設為「電池不受限制」：Android 的 cached app freezer／三星休眠
+                // 會凍結背景 WebView，HUD 就會看起來像當機；這是各家懸浮窗 App 的標準做法。
+                boolean ignoring = false;
+                try {
+                    android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+                    ignoring = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+                    if (!ignoring) {
+                        startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:" + getPackageName())));
+                    }
+                } catch (Exception error) {
+                    Log.w("MainActivity", "requestBatteryExemption failed", error);
+                    try {
+                        startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                    } catch (Exception ignored) {
+                    }
+                }
+                resolveBridge(id, true, "{\"ignoring\":" + ignoring + "}");
+                return;
+            }
             case "checkPermission":
                 resolveBridge(id, true, "{\"granted\":" + canDrawOverlay() + "}");
                 return;

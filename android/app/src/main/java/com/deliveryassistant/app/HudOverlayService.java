@@ -65,6 +65,12 @@ public class HudOverlayService extends Service {
     private static volatile int uiAppliedSeq = 0;
     private static volatile long lastPayloadAt = 0L;
     /**
+     * 服務是否真的已經進入前景狀態。
+     * startForegroundService() 之後、startForeground() 之前若呼叫 stopService()，
+     * 系統會丟 ForegroundServiceDidNotStartInTimeException 讓整個 App 崩潰（實測）。
+     */
+    public static volatile boolean running = false;
+    /**
      * 主程式（WebView）超過這個時間沒有送新 payload，就判定「App 被系統凍結／休眠」。
      * 實測：Android 會把背景 App（含 WebView 的 JS 計時器）凍結，HUD 按了會排隊但沒人處理，
      * 使用者看到的現象就是「HUD 當機、回主頁才恢復」。
@@ -278,6 +284,24 @@ public class HudOverlayService extends Service {
     private int heightDp = 220;
     private boolean lastLeg = false;
     private String activeOrderId = "";
+    /*
+     * 原生端自主計時（背景 WebView 被凍結時的唯一資料來源）。
+     * JS 送來的 legAcceptedAt／legalPerMinute／legalFloor 讓服務自己算「本單已服務時間」
+     * 與「本單法定金額」，這樣即使 JS 睡了，HUD 上的時間與金額仍會動。
+     */
+    private long legAcceptedAtMs = 0;
+    private double legalPerMinuteRate = 4.0833d;
+    private double legalFloorReward = 45d;
+    private String nativeLegText = "";
+    private String nativeLegEstimateText = "";
+    private final android.os.Handler tickHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable ticker = new Runnable() {
+        @Override
+        public void run() {
+            tickHudClock();
+            tickHandler.postDelayed(this, 1000L);
+        }
+    };
     private JSONObject displayPayload = new JSONObject();
     private boolean foregroundStarted;
     /** 前端設定頁的「長按確認」是否套用到 HUD（避免騎車誤觸完成）。 */
@@ -314,6 +338,7 @@ public class HudOverlayService extends Service {
         if (!foregroundStarted) {
             startForegroundCompat();
             foregroundStarted = true;
+        running = true;
         }
 
         if (intent != null) {
@@ -353,6 +378,7 @@ public class HudOverlayService extends Service {
 
     @Override
     public void onDestroy() {
+        running = false;
         unregisterScreenReceiver();
         removeOverlay();
         super.onDestroy();
@@ -417,6 +443,12 @@ public class HudOverlayService extends Service {
             String nextMode = json.optString("mode", currentMode);
             autoSimplified = json.optBoolean("autoSimplified", false);
             activeOrderId = json.optString("activeOrderId", "");
+            // 原生自主計時所需的資料（JS 凍結時仍能算出時間與金額）。
+            legAcceptedAtMs = json.optLong("legAcceptedAt", legAcceptedAtMs);
+            legalPerMinuteRate = json.optDouble("legalPerMinute", legalPerMinuteRate);
+            legalFloorReward = json.optDouble("legalFloor", legalFloorReward);
+            nativeLegText = json.optString("legText", nativeLegText);
+            nativeLegEstimateText = json.optString("legEstimateText", nativeLegEstimateText);
             currentMode = nextMode;
             hudState = json.optString("hudState", hudState);
             sizePercent = json.optInt("hudSizePercent", sizePercent);
@@ -445,6 +477,37 @@ public class HudOverlayService extends Service {
         }
     }
 
+    /**
+     * 每 1 秒由原生更新「本單已服務時間」與「本單法定金額」。
+     * 只有在 JS 已經很久沒送 payload（被凍結）時才動作，避免和前端打架。
+     */
+    private void tickHudClock() {
+        if (overlayView == null || !"running".equals(hudState)) return;
+        if (legAcceptedAtMs <= 0) return;
+        if (!isPayloadStale()) return;
+
+        long elapsedMs = Math.max(0L, System.currentTimeMillis() - legAcceptedAtMs);
+        long elapsedSec = elapsedMs / 1000L;
+        long wholeMinutes = elapsedSec / 60L;
+        long remainder = elapsedSec % 60L;
+        // 與前端 roundServiceMinutes 相同：未滿 30 秒不計，滿 30 秒進位 1 分鐘。
+        long minutes = wholeMinutes + (remainder >= 30 ? 1 : 0);
+        double raw = legalPerMinuteRate * 10d * minutes;
+        double payout = Math.max(legalFloorReward, Math.ceil(raw) / 10d);
+
+        if (feeView != null) {
+            feeView.setText(String.format(Locale.US, "$%.2f", payout));
+        }
+        if (orderView != null) {
+            String head = nativeLegText.isEmpty() ? displayPayload.optString("orderText", "--") : nativeLegText;
+            StringBuilder line = new StringBuilder(head);
+            line.append("　已服務 ").append(String.format(Locale.US, "%02d:%02d", elapsedSec / 60L, elapsedSec % 60L));
+            if (!nativeLegEstimateText.isEmpty()) {
+                line.append("\n").append(nativeLegEstimateText);
+            }
+            orderView.setText(line.toString());
+        }
+    }
     private void updateDisplayText() {
         JSONObject json = displayPayload;
         // 精簡泡泡只顯示「已跑時間＋第幾單」（規格 B1：精簡負責看，完整負責操作）。
@@ -598,6 +661,9 @@ public class HudOverlayService extends Service {
             // 沒有這個心跳，payload 與動作就可能整個停住（使用者感受＝HUD 當機）。
             heartbeatHandler.removeCallbacks(heartbeat);
             heartbeatHandler.postDelayed(heartbeat, 10_000L);
+            // 原生自己每秒更新時間與金額：JS 被凍結時，HUD 仍會走動與計價。
+            tickHandler.removeCallbacks(ticker);
+            tickHandler.postDelayed(ticker, 1000L);
         } catch (Exception error) {
             Log.e(TAG, "addView failed", error);
             removeOverlay();
@@ -620,6 +686,7 @@ public class HudOverlayService extends Service {
         }
         renderedMode = null;
         heartbeatHandler.removeCallbacks(heartbeat);
+        tickHandler.removeCallbacks(ticker);
         mainHandler.removeCallbacks(overlayHealthCheck);
         renderedState = null;
         removeEditor();
