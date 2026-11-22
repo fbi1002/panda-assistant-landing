@@ -1171,7 +1171,11 @@ public class HudOverlayService extends Service {
         double cpm = newFee / Math.max(0.1d, newTotalMinutes);
         double originalCpm = baseFee > 0 && plannedMinutes > 0 ? baseFee / plannedMinutes : 0d;
         double dilution = originalCpm > 0 ? (originalCpm - cpm) / originalCpm : 0d;
-        double target = displayPayload.optDouble("targetPerMinute", ADDON_TARGET_CPM_DEFAULT);
+        // 加單建議的目標與稀釋容許都可由前端設定（預設 4.1 元/分、15%）。
+        double target = displayPayload.optDouble("addOnTargetPerMinute",
+                displayPayload.optDouble("targetPerMinute", ADDON_TARGET_CPM_DEFAULT));
+        double tolerance = displayPayload.optDouble("dilutionTolerance", ADDON_DILUTION_TOLERANCE);
+        if (tolerance <= 0d) tolerance = ADDON_DILUTION_TOLERANCE;
         if (target <= 0) target = ADDON_TARGET_CPM_DEFAULT;
 
         String verdict;
@@ -1182,8 +1186,8 @@ public class HudOverlayService extends Service {
         } else if (cpm >= target && dilution <= 0d) {
             verdict = String.format(Locale.US, "建議接　多 $%.0f、時間沒被拖長", amount);
             color = getColor(R.color.hud_ok);
-        } else if (cpm >= target && dilution <= ADDON_DILUTION_TOLERANCE) {
-            verdict = String.format(Locale.US, "可接　會稀釋 %.0f%%（仍在 %s 內）", dilution * 100d, "15%");
+        } else if (cpm >= target && dilution <= tolerance) {
+            verdict = String.format(Locale.US, "可接　會稀釋 %.0f%%（仍在 %.0f%% 內）", dilution * 100d, tolerance * 100d);
             color = getColor(R.color.hud_warn);
         } else {
             verdict = String.format(Locale.US, "不建議　$%.2f/分 低於目標 $%.1f/分", cpm, target);

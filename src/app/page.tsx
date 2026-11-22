@@ -84,6 +84,7 @@ import {
   splitFeeAcrossOrders,
 } from '@/features/delivery/main/lib/run-utils';
 import { describeTimeEstimateBasis, estimateMinutesFromFee } from '@/features/delivery/main/lib/time-estimate';
+import { computeAddOnAdvice, type AddOnRoute } from '@/features/delivery/main/lib/add-on-advice';
 import {
   addAppStateListener,
   addHudListener,
@@ -129,6 +130,10 @@ interface AppSettings {
   longPressConfirmEnabled: boolean;
   /** 預設接單秒數（10/20/30）：服務期間要從接單起算，起始時間往回推這麼多秒。 */
   acceptOffsetSeconds: number;
+  /** 加單建議的目標元/分（使用者指定 4.1）。 */
+  addOnTargetPerMinute: number;
+  /** 加單建議可容許的稀釋百分比（15 = 15%）。 */
+  addOnDilutionPercent: number;
   gpsRecordEnabled: boolean;
   distanceCorrectionEnabled: boolean;
   takeRateEnabled: boolean;
@@ -180,6 +185,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   vibrationEnabled: true,
   longPressConfirmEnabled: true,
   acceptOffsetSeconds: 30,
+  addOnTargetPerMinute: 4.1,
+  addOnDilutionPercent: 15,
   gpsRecordEnabled: true,
   distanceCorrectionEnabled: true,
   takeRateEnabled: true,
@@ -273,8 +280,7 @@ export default function DeliveryDashboard() {
     // 使用者指定：夾單預設 1 單、45 元、11 分（45 元＝專法地板，11 分內都是 45）。
     feeInput: '45',
     count: 1,
-    minutes: '11',
-  });
+    minutes: '11',  });    /** 加單是順路（時間重疊）還是繞路（整段加上去）；預設順路。 */   const [addOnRoute, setAddOnRoute] = useState<AddOnRoute>('straight');
   /** HUD 夾單帶入的逐單金額（多筆時使用，沒有就依總額平均拆分）。 */
   const [addOnFees, setAddOnFees] = useState<number[] | null>(null);
   const [hudAutoSimplified, setHudAutoSimplified] = useState(false);
@@ -1011,6 +1017,32 @@ export default function DeliveryDashboard() {
     },
     [rules],
   );
+  /** 主頁夾單面板的即時建議（與 HUD 原生端同一套算式）。 */
+  const addOnAdvice = useMemo(
+    () =>
+      computeAddOnAdvice({
+        baseFee: totalPlannedFee,
+        plannedMinutes,
+        elapsedMinutes: runElapsedSeconds / 60,
+        addFee: Number(addOnDraft.feeInput),
+        addMinutes: Number(addOnDraft.minutes),
+        route: addOnRoute,
+        targetPerMinute: settings.addOnTargetPerMinute,
+        dilutionTolerance: settings.addOnDilutionPercent / 100,
+        rules,
+      }),
+    [
+      totalPlannedFee,
+      plannedMinutes,
+      runElapsedSeconds,
+      addOnDraft.feeInput,
+      addOnDraft.minutes,
+      addOnRoute,
+      settings.addOnTargetPerMinute,
+      settings.addOnDilutionPercent,
+      rules,
+    ],
+  );
   const handleAddOnConfirm = useCallback(
     (feeText: string, count: number, providedFees?: number[] | null, hudMinutes?: number) => {
       const fee = Number(feeText || 0);
@@ -1236,6 +1268,8 @@ export default function DeliveryDashboard() {
       totalLegs: Math.max(1, orders.length || batchCount),
       // HUD 加單建議的門檻（使用者指定 4.1 元/分）。
       targetPerMinute,
+      addOnTargetPerMinute: settings.addOnTargetPerMinute,
+      dilutionTolerance: settings.addOnDilutionPercent / 100,
       // JS 被凍結時，原生靠這三個值自己更新「本單已服務時間」與「本單法定金額」。
       legAcceptedAt: appState === 'running' && activeOrder
         ? (activeOrder.acceptedAt ?? activeOrder.startTime ?? 0)
@@ -1937,6 +1971,44 @@ export default function DeliveryDashboard() {
               <p className="text-[11px] text-muted-foreground">
                 自動依金額估算（{describeTimeEstimateBasis(rules)}），可手動改。
               </p>
+            </div>
+
+            {/* 順路／繞路 */}
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold">路線</Label>
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  variant={addOnRoute === 'straight' ? 'default' : 'outline'}
+                  className="h-10 rounded-xl text-xs font-bold"
+                  onClick={() => setAddOnRoute('straight')}
+                >
+                  順路（預設）
+                </Button>
+                <Button
+                  variant={addOnRoute === 'detour' ? 'default' : 'outline'}
+                  className="h-10 rounded-xl text-xs font-bold"
+                  onClick={() => setAddOnRoute('detour')}
+                >
+                  繞路
+                </Button>
+              </div>
+            </div>
+
+            {/* 加單建議 */}
+            <div
+              className={[
+                'rounded-2xl border px-3 py-2 text-[11px] leading-snug',
+                addOnAdvice.level === 'good'
+                  ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300'
+                  : addOnAdvice.level === 'warn'
+                    ? 'border-amber-400/40 bg-amber-500/10 text-amber-300'
+                    : addOnAdvice.level === 'bad'
+                      ? 'border-destructive/40 bg-destructive/10 text-destructive'
+                      : 'border-border/60 bg-muted/30 text-muted-foreground',
+              ].join(' ')}
+            >
+              <p className="font-bold tabular-nums">{addOnAdvice.summary}</p>
+              {addOnAdvice.verdict ? <p className="mt-0.5 font-semibold">{addOnAdvice.verdict}</p> : null}
             </div>
 
             <div className="space-y-1.5">

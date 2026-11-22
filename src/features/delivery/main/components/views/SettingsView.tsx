@@ -27,6 +27,10 @@ export interface SettingsViewSettings {
   uiScalePercent: number;
   /** 預設接單秒數（10/20/30）：服務時間要從接單起算，起始時間往回推這麼多秒。 */
   acceptOffsetSeconds: number;
+  /** 加單建議目標（元/分）。 */
+  addOnTargetPerMinute: number;
+  /** 加單建議容許稀釋（%）。 */
+  addOnDilutionPercent: number;
 }
 
 export interface SettingsViewProps {
@@ -273,6 +277,47 @@ export const SettingsView = ({
 
       <Card className="border-primary/15 bg-card/90">
         <CardHeader className="space-y-1 p-4 pb-2">
+      {/* 加單建議的門檻（使用者可調） */}
+      <Card className="border-border/60 bg-card/80">
+        <CardHeader className="space-y-1 p-4 pb-2">
+          <CardTitle className="text-base font-black">加單建議</CardTitle>
+          <CardDescription className="text-xs">
+            HUD 與主頁的夾單面板會用這兩個數字判斷「建議接／可接／不建議」。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 p-4 pt-0">
+          <div className="space-y-1.5">
+            <Label className="text-xs font-semibold text-muted-foreground">目標（元／分）</Label>
+            <div className="grid grid-cols-3 gap-2">
+              {[4, 4.1, 4.5].map((value) => (
+                <Button
+                  key={value}
+                  variant={settings.addOnTargetPerMinute === value ? 'default' : 'outline'}
+                  className="h-9 rounded-xl text-xs font-bold"
+                  onClick={() => onUpdateSettings({ addOnTargetPerMinute: value })}
+                >
+                  {value.toFixed(1)}
+                </Button>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs font-semibold text-muted-foreground">容許稀釋（%）</Label>
+            <div className="grid grid-cols-3 gap-2">
+              {[10, 15, 20].map((percent) => (
+                <Button
+                  key={percent}
+                  variant={settings.addOnDilutionPercent === percent ? 'default' : 'outline'}
+                  className="h-9 rounded-xl text-xs font-bold"
+                  onClick={() => onUpdateSettings({ addOnDilutionPercent: percent })}
+                >
+                  {percent}%
+                </Button>
+              ))}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
       {/* 預設接單秒數（10/20/30）：影響從接單起算的服務時間。 */}
       <Card className="border-border/60 bg-card/80">
         <CardHeader className="space-y-1 p-4 pb-2">
