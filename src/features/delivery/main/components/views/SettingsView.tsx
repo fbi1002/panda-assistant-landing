@@ -25,6 +25,8 @@ export interface SettingsViewSettings {
   blacklist: string[];
   /** 介面與字體縮放（%） */
   uiScalePercent: number;
+  /** 預設接單秒數（10/20/30）：服務時間要從接單起算，起始時間往回推這麼多秒。 */
+  acceptOffsetSeconds: number;
 }
 
 export interface SettingsViewProps {
@@ -271,6 +273,27 @@ export const SettingsView = ({
 
       <Card className="border-primary/15 bg-card/90">
         <CardHeader className="space-y-1 p-4 pb-2">
+      {/* 預設接單秒數（10/20/30）：影響從接單起算的服務時間。 */}
+      <Card className="border-border/60 bg-card/80">
+        <CardHeader className="space-y-1 p-4 pb-2">
+          <CardTitle className="text-base font-black">預設接單秒數</CardTitle>
+          <CardDescription className="text-xs">
+            接單當下通常來不及馬上填，這段時間也要算進服務時間（專法從接單起算）。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid grid-cols-3 gap-2 p-4 pt-0">
+          {[10, 20, 30].map((seconds) => (
+            <Button
+              key={seconds}
+              variant={settings.acceptOffsetSeconds === seconds ? 'default' : 'outline'}
+              className="h-10 rounded-xl text-xs font-bold"
+              onClick={() => onUpdateSettings({ acceptOffsetSeconds: seconds })}
+            >
+              {seconds} 秒
+            </Button>
+          ))}
+        </CardContent>
+      </Card>
           <CardTitle className="text-base font-black">提示與安全</CardTitle>
           <CardDescription className="text-xs">只保留日常會用到的開關</CardDescription>
         </CardHeader>

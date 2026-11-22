@@ -126,6 +126,8 @@ interface AppSettings {
   soundEnabled: boolean;
   vibrationEnabled: boolean;
   longPressConfirmEnabled: boolean;
+  /** 預設接單秒數（10/20/30）：服務期間要從接單起算，起始時間往回推這麼多秒。 */
+  acceptOffsetSeconds: number;
   gpsRecordEnabled: boolean;
   distanceCorrectionEnabled: boolean;
   takeRateEnabled: boolean;
@@ -176,6 +178,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   soundEnabled: true,
   vibrationEnabled: true,
   longPressConfirmEnabled: true,
+  acceptOffsetSeconds: 30,
   gpsRecordEnabled: true,
   distanceCorrectionEnabled: true,
   takeRateEnabled: true,
@@ -807,7 +810,7 @@ export default function DeliveryDashboard() {
       // 預設 30 秒（使用者通常 30 秒內填完），不需要另外選。
       const acceptOffsetSeconds = Number.isFinite(params.acceptOffsetSeconds)
         ? Math.max(0, Number(params.acceptOffsetSeconds))
-        : DEFAULT_ACCEPT_OFFSET_SECONDS;
+        : settings.acceptOffsetSeconds;
       const acceptedAt = Date.now() - acceptOffsetSeconds * 1000;
       const started: Order[] = fees.map((fee, index) =>
         createOrder({
@@ -835,7 +838,8 @@ export default function DeliveryDashboard() {
         appearedOfferCount: prev.appearedOfferCount + 1,
       }));
     },
-    [patchData]
+    // settings.acceptOffsetSeconds 一定要進依賴，否則讀到的是第一次 render 的舊值（永遠 30 秒）。
+    [patchData, settings.acceptOffsetSeconds]
   );
 
   const handleStartDelivery = useCallback(() => {
@@ -1505,7 +1509,7 @@ export default function DeliveryDashboard() {
           fee: intent.feeText,
           count: intent.count,
           minutes,
-          acceptOffsetSeconds: intent.acceptOffsetMinutes > 0 ? intent.acceptOffsetMinutes * 60 : DEFAULT_ACCEPT_OFFSET_SECONDS,
+          acceptOffsetSeconds: intent.acceptOffsetMinutes > 0 ? intent.acceptOffsetMinutes * 60 : settings.acceptOffsetSeconds,
           fees: intent.fees,
         });
         break;

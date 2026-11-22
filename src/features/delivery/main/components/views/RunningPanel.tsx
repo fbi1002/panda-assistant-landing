@@ -80,6 +80,12 @@ export const RunningPanel = ({
     // 明細實證（666 筆）：最終發放 = max(預估報酬, 依實際服務時間算的金額)，跑得久才補差、跑得短不扣。
     // activeElapsedTime 的單位是「秒」，minimumBasicRewardForOrder 也吃秒，不要再乘 60。
     const legalNow = minimumBasicRewardForOrder(Math.max(0, activeElapsedTime), ACTIVE_RATE_RULES);
+    // 這一單自己還剩多少秒（原本「剩餘」只算後面幾單，單單跑時會顯示 0 分）。
+    const activeRemainingSeconds = Math.max(0, activeEstTime * 60 - activeElapsedTime);
+    const remainingMinutes = Math.max(
+        Math.ceil(activeRemainingSeconds / 60),
+        Math.ceil(projectedRemainingSeconds / 60),
+    );
     const payoutNowValue = Math.max(activeFee, legalNow);
     const payoutNow = { payout: payoutNowValue, gap: Math.max(0, payoutNowValue - activeFee) };
     const serviceMinutes = roundServiceMinutes(Math.max(0, activeElapsedTime), ACTIVE_RATE_RULES);
@@ -147,7 +153,8 @@ export const RunningPanel = ({
                         </div>
                         <div className="rounded-xl border border-border/50 bg-background/50 px-1 py-1.5">
                             <p className="text-[9px] font-semibold text-muted-foreground">剩餘</p>
-                            <p className="text-sm font-black tabular-nums">{Math.ceil(projectedRemainingSeconds / 60)} 分</p>
+                            {/* 剩餘＝這一單還剩多少與後面待送的較大者（疊單時間重疊，不能相加）。 */}
+                            <p className="text-sm font-black tabular-nums">{remainingMinutes} 分</p>
                         </div>
                     </div>
 
