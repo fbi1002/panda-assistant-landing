@@ -94,6 +94,9 @@ public class HudOverlayService extends Service {
     }
 
     private void pushAction(String action) {
+        // 診斷用：logcat 可直接看到 HUD 送出什麼、當時認為第幾單／共幾單、是不是最後一單。
+        Log.i(TAG, "pushAction action=" + action + " leg=" + optimisticLeg + "/" + optimisticTotal
+                + " lastLeg=" + lastLeg + " orderId=" + activeOrderId);
         JSONObject item = enqueueAction(action, null, activeOrderId);
         if (item == null) return;
         // A2-lite：先在原生端把「按下去之後應該長什麼樣」畫出來（不等 WebView），

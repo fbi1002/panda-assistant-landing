@@ -5,9 +5,10 @@
 @layer base {
   :root {
     color-scheme: dark;
-    --background: 288 11.63% 8.43%;
+    /* 2026-11-22 使用者要求：背景改純黑 */
+  --background: 0 0% 0%;
     --foreground: 334.29 100% 98.63%;
-    --card: 306.67 14.29% 12.35%;
+    --card: 0 0% 6%;
     --card-foreground: var(--foreground);
     --popover: 309.23 18.31% 13.92%;
     --popover-foreground: var(--foreground);
@@ -18,13 +19,13 @@
     --action-hover: 334.83 89.69% 38.04%;
     --secondary: 312.86 15.56% 17.65%;
     --secondary-foreground: var(--foreground);
-    --muted: 305.45 12.64% 17.06%;
+    --muted: 0 0% 12%;
     --muted-foreground: 322.86 20.79% 80.20%;
     --accent: 310.91 17.74% 24.31%;
     --accent-foreground: var(--foreground);
     --destructive: 0 100% 80.98%;
     --destructive-foreground: 349.57 63.89% 14.12%;
-    --border: 315 14.12% 33.33%;
+    --border: 0 0% 24%;
     --input: 326.84 16.38% 54.51%;
     --ring: 336.33 100% 78.63%;
     --radius: 0.75rem;
