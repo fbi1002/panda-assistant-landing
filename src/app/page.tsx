@@ -181,7 +181,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   hudEnabled: false,
   hudMode: 'full',
   hudSizePercent: 100,
-  hudAutoSimplifySeconds: 0,
+  // 預設 20 秒：展開完整版後會自己收回精簡版（0 = 不自動收回）。
+  hudAutoSimplifySeconds: 20,
   dailyGoal: 2000,
   blacklist: [],
   /** 介面與字體縮放（%）：套用在 <html> font-size，Tailwind 的 rem 會一起放大。 */
@@ -1426,11 +1427,23 @@ export default function DeliveryDashboard() {
         // 不再回主頁按第二次「確認夾單」；主頁的 modal 只給手動加單用。
         handleAddOnConfirm(intent.feeText, intent.count, intent.fees, intent.minutes);
         break;
-      case 'expand_full':
+      case 'expand_full': {
         // 精簡泡泡點一下一律展開完整版（含手動精簡），不再跳回主程式。
         setHudAutoSimplified(false);
         setHudForcedFull(true);
+        /**
+         * 展開後一定要能回到精簡版。
+         * 先前只設 hudForcedFull=true 卻沒有回收，HUD 就永遠停在完整版
+         * （使用者回報「精簡→完整→回精簡」流程沒完成）。
+         * 這裡排一次性回收；設定為 0（不使用）時也給 20 秒保險。
+         */
+        const returnSeconds = settings.hudAutoSimplifySeconds > 0 ? settings.hudAutoSimplifySeconds : 20;
+        window.setTimeout(() => {
+          setHudForcedFull(false);
+          setHudAutoSimplified(true);
+        }, returnSeconds * 1000);
         break;
+      }
       default:
         break;
     }
@@ -1545,6 +1558,7 @@ export default function DeliveryDashboard() {
             onReorderOrder={handleReorderOrder}
             onDeliverOrder={handleDeliverOrder}
             onBackToCalculator={() => setTab('calculator')}
+            targetPerMinute={targetPerMinute}
           />
         )}
 

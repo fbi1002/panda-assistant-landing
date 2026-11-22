@@ -93,6 +93,17 @@ public class HudOverlayService extends Service {
         return item;
     }
 
+    /** 完整版 HUD 右上角「首頁」：把主程式帶回前景（回前景後 JS 會自動收起 HUD）。 */
+    private void openMainApp() {
+        try {
+            Intent intent = new Intent(this, MainActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            startActivity(intent);
+            Log.i(TAG, "openMainApp: MainActivity brought to front");
+        } catch (Exception error) {
+            Log.w(TAG, "openMainApp failed", error);
+        }
+    }
     private void pushAction(String action) {
         // 診斷用：logcat 可直接看到 HUD 送出什麼、當時認為第幾單／共幾單、是不是最後一單。
         Log.i(TAG, "pushAction action=" + action + " leg=" + optimisticLeg + "/" + optimisticTotal
@@ -605,11 +616,29 @@ public class HudOverlayService extends Service {
         container.setPadding(dp(12), dp(10), dp(12), dp(10));
         container.setBackground(rounded(getColor(R.color.hud_surface), 18f, getColor(R.color.hud_outline)));
 
+        // 標題列：左邊標題、右邊「首頁」→ 一鍵回到主介面（不必先滑掉 HUD 再找 App）。
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView title = new TextView(this);
         title.setText("接單輔助程式 HUD");
         title.setTextColor(getColor(R.color.hud_text_muted));
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        container.addView(title);
+        header.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView openApp = new TextView(this);
+        openApp.setText("首頁");
+        openApp.setTextColor(getColor(R.color.hud_highlight));
+        openApp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        openApp.setTypeface(openApp.getTypeface(), android.graphics.Typeface.BOLD);
+        openApp.setGravity(Gravity.CENTER);
+        openApp.setPadding(dp(8), dp(3), dp(8), dp(3));
+        openApp.setBackground(rounded(getColor(R.color.hud_action), 10f, getColor(R.color.hud_action)));
+        openApp.setOnClickListener(view -> openMainApp());
+        header.addView(openApp);
+
+        container.addView(header);
 
         feeView = new TextView(this);
         feeView.setText("--");

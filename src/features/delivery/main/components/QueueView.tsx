@@ -40,6 +40,8 @@ interface QueueViewProps {
     onReorderOrder: (fromIndex: number, toIndex: number) => void;
     onDeliverOrder: (index: number) => void;
     onBackToCalculator: () => void;
+    /** 目標每分鐘收入（元/分）；用來判斷這批待送划不划算。 */
+    targetPerMinute?: number;
 }
 
 export const QueueView = ({
@@ -52,6 +54,7 @@ export const QueueView = ({
     onReorderOrder,
     onDeliverOrder,
     onBackToCalculator,
+    targetPerMinute = 0,
 }: QueueViewProps) => {
     const { toast } = useToast();
     const queueSensors = useSensors(
@@ -128,6 +131,53 @@ export const QueueView = ({
                     </Button>
                 </CardContent>
             </Card>
+
+            {/**
+              * 佇列總結：原本只有逐單卡片，看不到「這批待送划不划算」。
+              * 專法下時間是重疊的（疊單同一段時間送兩單），整趟預估取最大值、不是相加。
+              */}
+            {(() => {
+                const remaining = orders.slice(currentLegIndex);
+                const remainingFee = remaining.reduce((sum, order) => sum + (Number(order.fee) || 0), 0);
+                const remainingMinutes = remaining.reduce(
+                    (max, order) => Math.max(max, Number(order.estTime) || 0),
+                    0,
+                );
+                const perMinute = remainingMinutes > 0 ? remainingFee / remainingMinutes : 0;
+                const gap = targetPerMinute > 0 ? perMinute - targetPerMinute : 0;
+                return (
+                    <Card className="border-border/70 bg-card/95 shadow-sm">
+                        <CardContent className="space-y-2 p-3">
+                            <div className="grid grid-cols-4 gap-1.5 text-center">
+                                <div className="rounded-xl bg-white/5 px-1 py-1.5">
+                                    <p className="text-[9px] font-bold text-muted-foreground">待送</p>
+                                    <p className="text-sm font-black">{remaining.length} 單</p>
+                                </div>
+                                <div className="rounded-xl bg-emerald-500/12 px-1 py-1.5">
+                                    <p className="text-[9px] font-bold text-emerald-400/80">合計</p>
+                                    <p className="text-sm font-black text-emerald-400">${remainingFee.toFixed(0)}</p>
+                                </div>
+                                <div className="rounded-xl bg-white/5 px-1 py-1.5">
+                                    <p className="text-[9px] font-bold text-muted-foreground">預估</p>
+                                    <p className="text-sm font-black">{remainingMinutes > 0 ? `${remainingMinutes} 分` : '—'}</p>
+                                </div>
+                                <div className="rounded-xl bg-white/5 px-1 py-1.5">
+                                    <p className="text-[9px] font-bold text-muted-foreground">每分</p>
+                                    <p className="text-sm font-black">{remainingMinutes > 0 ? perMinute.toFixed(2) : '—'}</p>
+                                </div>
+                            </div>
+                            <p className="text-[11px] leading-snug text-muted-foreground">
+                                {remainingMinutes > 0 && targetPerMinute > 0
+                                    ? gap >= 0
+                                        ? `目標 ${targetPerMinute} 元/分 → 已達標（多 ${gap.toFixed(2)}）`
+                                        : `目標 ${targetPerMinute} 元/分 → 還差 ${Math.abs(gap).toFixed(2)} 元/分`
+                                    : '填好每一單的預估分鐘，才能算這批的每分鐘產值。'}
+                                {remaining.length > 1 ? '（疊單時間重疊，預估取最長的一單）' : ''}
+                            </p>
+                        </CardContent>
+                    </Card>
+                );
+            })()}
 
             <Card className="border-border/70 bg-card/95 shadow-sm">
                 <CardContent className="p-4">
