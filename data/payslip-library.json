@@ -1,0 +1,3824 @@
+{
+  "generatedAt": "2026-11-22T13:40:24.283Z",
+  "source": {
+    "dir": "G:\\我的雲端硬碟\\接單輔助程式\\資料庫\\明細",
+    "pdftext": "C:/Program Files/Git/mingw64/bin/pdftotext.exe"
+  },
+  "documents": [
+    {
+      "file": "foodpanda_payslip_20260831_20260913_1965386.pdf",
+      "duplicates": [
+        "foodpanda_payslip_20260831_20260913_1965386 (1).pdf"
+      ],
+      "period": "2026-08-31~2026-09-13",
+      "orders": 278,
+      "sha256": "c5a875b9c2855ebe",
+      "parseMode": "default"
+    },
+    {
+      "file": "foodpanda_payslip_20260817_20260830_1965386.pdf",
+      "duplicates": [],
+      "period": "2026-08-17~2026-08-30",
+      "orders": 156,
+      "sha256": "68f9c16de17b318b",
+      "parseMode": "-layout"
+    },
+    {
+      "file": "foodpanda_payslip_20261012_20261025_1965386.pdf",
+      "duplicates": [],
+      "period": "2026-10-12~2026-10-25",
+      "orders": 147,
+      "sha256": "3e7e0a6473e1930d",
+      "parseMode": "default"
+    },
+    {
+      "file": "foodpanda_payslip_20261026_20261108_1965386 (1).pdf",
+      "duplicates": [],
+      "period": "2026-10-26~2026-11-08",
+      "orders": 235,
+      "sha256": "c031288cb15d8bf2",
+      "parseMode": "default"
+    }
+  ],
+  "totals": {
+    "documents": 4,
+    "orders": 816,
+    "stores": 371,
+    "estMinutes": 11745.9,
+    "actualMinutes": 12124.3,
+    "actualOverEstimate": 1.032,
+    "adjacentPairs": 786,
+    "sameStorePairs": 43,
+    "sameStoreRate": 0.055
+  },
+  "models": {
+    "formula": {
+      "name": "round(金額/4.0833)、地板 11",
+      "mae": 3.76
+    },
+    "band": {
+      "name": "金額帶平均（本檔 bands）",
+      "mae": 3.76
+    },
+    "bandStore": {
+      "name": "金額帶 × 店家係數",
+      "mae": 3.29
+    }
+  },
+  "feeBands": [
+    {
+      "label": "45 元（地板）",
+      "orders": 252,
+      "avgEstMinutes": 9.3,
+      "avgActualMinutes": 10.8,
+      "medianEstMinutes": 9
+    },
+    {
+      "label": "46–60",
+      "orders": 201,
+      "avgEstMinutes": 13.5,
+      "avgActualMinutes": 13.3,
+      "medianEstMinutes": 13
+    },
+    {
+      "label": "60–80",
+      "orders": 238,
+      "avgEstMinutes": 16.4,
+      "avgActualMinutes": 16.7,
+      "medianEstMinutes": 17
+    },
+    {
+      "label": "80–100",
+      "orders": 98,
+      "avgEstMinutes": 20.3,
+      "avgActualMinutes": 20.9,
+      "medianEstMinutes": 21
+    },
+    {
+      "label": "100–130",
+      "orders": 20,
+      "avgEstMinutes": 26.4,
+      "avgActualMinutes": 24.3,
+      "medianEstMinutes": 26
+    },
+    {
+      "label": "130+",
+      "orders": 2,
+      "avgEstMinutes": 25.5,
+      "avgActualMinutes": 19.5,
+      "medianEstMinutes": 32
+    }
+  ],
+  "stores": [
+    {
+      "prefix": "b0qj",
+      "orders": 20,
+      "avgEstMinutes": 15,
+      "avgActualMinutes": 14.8,
+      "avgEstFee": 60.5,
+      "timeRatio": 0.99,
+      "extraMinutesPerOrder": -0.2,
+      "lateRate": 0.45
+    },
+    {
+      "prefix": "c0y8",
+      "orders": 18,
+      "avgEstMinutes": 14.7,
+      "avgActualMinutes": 14.3,
+      "avgEstFee": 62.9,
+      "timeRatio": 0.97,
+      "extraMinutesPerOrder": -0.4,
+      "lateRate": 0.39
+    },
+    {
+      "prefix": "b7nx",
+      "orders": 13,
+      "avgEstMinutes": 13.2,
+      "avgActualMinutes": 17.4,
+      "avgEstFee": 58.1,
+      "timeRatio": 1.33,
+      "extraMinutesPerOrder": 4.3,
+      "lateRate": 0.31
+    },
+    {
+      "prefix": "j6bb",
+      "orders": 12,
+      "avgEstMinutes": 16.9,
+      "avgActualMinutes": 18.4,
+      "avgEstFee": 69.1,
+      "timeRatio": 1.09,
+      "extraMinutesPerOrder": 1.5,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "b9cy",
+      "orders": 10,
+      "avgEstMinutes": 14.1,
+      "avgActualMinutes": 13.3,
+      "avgEstFee": 60.1,
+      "timeRatio": 0.94,
+      "extraMinutesPerOrder": -0.8,
+      "lateRate": 0.2
+    },
+    {
+      "prefix": "dehd",
+      "orders": 9,
+      "avgEstMinutes": 15.2,
+      "avgActualMinutes": 16.3,
+      "avgEstFee": 65.8,
+      "timeRatio": 1.07,
+      "extraMinutesPerOrder": 1.1,
+      "lateRate": 0.44
+    },
+    {
+      "prefix": "fy6m",
+      "orders": 8,
+      "avgEstMinutes": 12.8,
+      "avgActualMinutes": 14,
+      "avgEstFee": 57.7,
+      "timeRatio": 1.1,
+      "extraMinutesPerOrder": 1.3,
+      "lateRate": 0.38
+    },
+    {
+      "prefix": "hmio",
+      "orders": 8,
+      "avgEstMinutes": 12.8,
+      "avgActualMinutes": 16.6,
+      "avgEstFee": 60.3,
+      "timeRatio": 1.3,
+      "extraMinutesPerOrder": 3.9,
+      "lateRate": 0.63
+    },
+    {
+      "prefix": "hlo7",
+      "orders": 8,
+      "avgEstMinutes": 14.5,
+      "avgActualMinutes": 13.3,
+      "avgEstFee": 58.7,
+      "timeRatio": 0.91,
+      "extraMinutesPerOrder": -1.3,
+      "lateRate": 0.25
+    },
+    {
+      "prefix": "b9kq",
+      "orders": 8,
+      "avgEstMinutes": 18.8,
+      "avgActualMinutes": 17.1,
+      "avgEstFee": 86.8,
+      "timeRatio": 0.91,
+      "extraMinutesPerOrder": -1.6,
+      "lateRate": 0.25
+    },
+    {
+      "prefix": "xdl1",
+      "orders": 8,
+      "avgEstMinutes": 8.3,
+      "avgActualMinutes": 7.9,
+      "avgEstFee": 49.1,
+      "timeRatio": 0.95,
+      "extraMinutesPerOrder": -0.4,
+      "lateRate": 0.25
+    },
+    {
+      "prefix": "r4kr",
+      "orders": 7,
+      "avgEstMinutes": 14.1,
+      "avgActualMinutes": 15.9,
+      "avgEstFee": 61.3,
+      "timeRatio": 1.12,
+      "extraMinutesPerOrder": 1.7,
+      "lateRate": 0.57
+    },
+    {
+      "prefix": "f1tq",
+      "orders": 7,
+      "avgEstMinutes": 17,
+      "avgActualMinutes": 17,
+      "avgEstFee": 70,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0.29
+    },
+    {
+      "prefix": "d9al",
+      "orders": 7,
+      "avgEstMinutes": 11.7,
+      "avgActualMinutes": 10.7,
+      "avgEstFee": 54.3,
+      "timeRatio": 0.91,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0.29
+    },
+    {
+      "prefix": "v7ng",
+      "orders": 7,
+      "avgEstMinutes": 13.4,
+      "avgActualMinutes": 13.4,
+      "avgEstFee": 58.9,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0.29
+    },
+    {
+      "prefix": "ejgn",
+      "orders": 6,
+      "avgEstMinutes": 18.7,
+      "avgActualMinutes": 14.7,
+      "avgEstFee": 72.1,
+      "timeRatio": 0.79,
+      "extraMinutesPerOrder": -4,
+      "lateRate": 0.17
+    },
+    {
+      "prefix": "f1uo",
+      "orders": 6,
+      "avgEstMinutes": 13.3,
+      "avgActualMinutes": 15.8,
+      "avgEstFee": 55.8,
+      "timeRatio": 1.19,
+      "extraMinutesPerOrder": 2.5,
+      "lateRate": 0.67
+    },
+    {
+      "prefix": "e9wt",
+      "orders": 6,
+      "avgEstMinutes": 13.2,
+      "avgActualMinutes": 16.8,
+      "avgEstFee": 59.9,
+      "timeRatio": 1.28,
+      "extraMinutesPerOrder": 3.7,
+      "lateRate": 0.67
+    },
+    {
+      "prefix": "mnk9",
+      "orders": 6,
+      "avgEstMinutes": 15.7,
+      "avgActualMinutes": 15.3,
+      "avgEstFee": 69.4,
+      "timeRatio": 0.98,
+      "extraMinutesPerOrder": -0.3,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "cllj",
+      "orders": 6,
+      "avgEstMinutes": 19.8,
+      "avgActualMinutes": 20.5,
+      "avgEstFee": 81,
+      "timeRatio": 1.03,
+      "extraMinutesPerOrder": 0.7,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "d2kt",
+      "orders": 6,
+      "avgEstMinutes": 14.2,
+      "avgActualMinutes": 14.7,
+      "avgEstFee": 60.6,
+      "timeRatio": 1.04,
+      "extraMinutesPerOrder": 0.5,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "jtii",
+      "orders": 6,
+      "avgEstMinutes": 15.7,
+      "avgActualMinutes": 15.3,
+      "avgEstFee": 60.6,
+      "timeRatio": 0.98,
+      "extraMinutesPerOrder": -0.3,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "e6yc",
+      "orders": 6,
+      "avgEstMinutes": 8.3,
+      "avgActualMinutes": 20.7,
+      "avgEstFee": 48.4,
+      "timeRatio": 2.48,
+      "extraMinutesPerOrder": 12.3,
+      "lateRate": 1
+    },
+    {
+      "prefix": "ihq2",
+      "orders": 6,
+      "avgEstMinutes": 13.2,
+      "avgActualMinutes": 12.2,
+      "avgEstFee": 55.2,
+      "timeRatio": 0.92,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0.17
+    },
+    {
+      "prefix": "np5n",
+      "orders": 6,
+      "avgEstMinutes": 13.7,
+      "avgActualMinutes": 12.2,
+      "avgEstFee": 55.8,
+      "timeRatio": 0.89,
+      "extraMinutesPerOrder": -1.5,
+      "lateRate": 0.17
+    },
+    {
+      "prefix": "z2l4",
+      "orders": 6,
+      "avgEstMinutes": 11.7,
+      "avgActualMinutes": 11.5,
+      "avgEstFee": 57.2,
+      "timeRatio": 0.99,
+      "extraMinutesPerOrder": -0.2,
+      "lateRate": 0.17
+    },
+    {
+      "prefix": "d68s",
+      "orders": 6,
+      "avgEstMinutes": 17.3,
+      "avgActualMinutes": 17.8,
+      "avgEstFee": 68.7,
+      "timeRatio": 1.03,
+      "extraMinutesPerOrder": 0.5,
+      "lateRate": 0.67
+    },
+    {
+      "prefix": "iyuy",
+      "orders": 6,
+      "avgEstMinutes": 16,
+      "avgActualMinutes": 13,
+      "avgEstFee": 68.1,
+      "timeRatio": 0.81,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "b5q8",
+      "orders": 6,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 17.2,
+      "avgEstFee": 70.8,
+      "timeRatio": 1.23,
+      "extraMinutesPerOrder": 3.2,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "fuoy",
+      "orders": 6,
+      "avgEstMinutes": 14.2,
+      "avgActualMinutes": 13,
+      "avgEstFee": 61.3,
+      "timeRatio": 0.92,
+      "extraMinutesPerOrder": -1.2,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "qcka",
+      "orders": 5,
+      "avgEstMinutes": 10.4,
+      "avgActualMinutes": 13.6,
+      "avgEstFee": 53.1,
+      "timeRatio": 1.31,
+      "extraMinutesPerOrder": 3.2,
+      "lateRate": 0.4
+    },
+    {
+      "prefix": "q3io",
+      "orders": 5,
+      "avgEstMinutes": 15,
+      "avgActualMinutes": 11.2,
+      "avgEstFee": 62.1,
+      "timeRatio": 0.75,
+      "extraMinutesPerOrder": -3.8,
+      "lateRate": 0
+    },
+    {
+      "prefix": "l2nm",
+      "orders": 5,
+      "avgEstMinutes": 11.6,
+      "avgActualMinutes": 10.4,
+      "avgEstFee": 50.7,
+      "timeRatio": 0.9,
+      "extraMinutesPerOrder": -1.2,
+      "lateRate": 0.2
+    },
+    {
+      "prefix": "nz9x",
+      "orders": 5,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 12.2,
+      "avgEstFee": 58,
+      "timeRatio": 0.87,
+      "extraMinutesPerOrder": -1.8,
+      "lateRate": 0.2
+    },
+    {
+      "prefix": "d5nj",
+      "orders": 5,
+      "avgEstMinutes": 17,
+      "avgActualMinutes": 23,
+      "avgEstFee": 63.7,
+      "timeRatio": 1.35,
+      "extraMinutesPerOrder": 6,
+      "lateRate": 0.2
+    },
+    {
+      "prefix": "b3vo",
+      "orders": 5,
+      "avgEstMinutes": 10.6,
+      "avgActualMinutes": 10.2,
+      "avgEstFee": 54.8,
+      "timeRatio": 0.96,
+      "extraMinutesPerOrder": -0.4,
+      "lateRate": 0.6
+    },
+    {
+      "prefix": "k442",
+      "orders": 5,
+      "avgEstMinutes": 12.6,
+      "avgActualMinutes": 18.4,
+      "avgEstFee": 54,
+      "timeRatio": 1.46,
+      "extraMinutesPerOrder": 5.8,
+      "lateRate": 0.8
+    },
+    {
+      "prefix": "b2xc",
+      "orders": 5,
+      "avgEstMinutes": 9.8,
+      "avgActualMinutes": 9.8,
+      "avgEstFee": 47.4,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0.4
+    },
+    {
+      "prefix": "emcc",
+      "orders": 5,
+      "avgEstMinutes": 12.6,
+      "avgActualMinutes": 16,
+      "avgEstFee": 58,
+      "timeRatio": 1.27,
+      "extraMinutesPerOrder": 3.4,
+      "lateRate": 0.4
+    },
+    {
+      "prefix": "z180",
+      "orders": 5,
+      "avgEstMinutes": 18.6,
+      "avgActualMinutes": 14.6,
+      "avgEstFee": 71.1,
+      "timeRatio": 0.78,
+      "extraMinutesPerOrder": -4,
+      "lateRate": 0
+    },
+    {
+      "prefix": "fwbo",
+      "orders": 4,
+      "avgEstMinutes": 12.8,
+      "avgActualMinutes": 12.3,
+      "avgEstFee": 52.1,
+      "timeRatio": 0.96,
+      "extraMinutesPerOrder": -0.5,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "f6qt",
+      "orders": 4,
+      "avgEstMinutes": 13.8,
+      "avgActualMinutes": 17.3,
+      "avgEstFee": 62.3,
+      "timeRatio": 1.25,
+      "extraMinutesPerOrder": 3.5,
+      "lateRate": 0.75
+    },
+    {
+      "prefix": "e9og",
+      "orders": 4,
+      "avgEstMinutes": 19.5,
+      "avgActualMinutes": 26.5,
+      "avgEstFee": 77.6,
+      "timeRatio": 1.36,
+      "extraMinutesPerOrder": 7,
+      "lateRate": 0.25
+    },
+    {
+      "prefix": "zjxs",
+      "orders": 4,
+      "avgEstMinutes": 14.8,
+      "avgActualMinutes": 16.5,
+      "avgEstFee": 65.4,
+      "timeRatio": 1.12,
+      "extraMinutesPerOrder": 1.8,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "d9sq",
+      "orders": 4,
+      "avgEstMinutes": 12.8,
+      "avgActualMinutes": 10.8,
+      "avgEstFee": 54.1,
+      "timeRatio": 0.84,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "uz82",
+      "orders": 4,
+      "avgEstMinutes": 11.5,
+      "avgActualMinutes": 15.8,
+      "avgEstFee": 56.2,
+      "timeRatio": 1.37,
+      "extraMinutesPerOrder": 4.3,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "yc2d",
+      "orders": 4,
+      "avgEstMinutes": 18.3,
+      "avgActualMinutes": 19,
+      "avgEstFee": 74.5,
+      "timeRatio": 1.04,
+      "extraMinutesPerOrder": 0.8,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "gsh9",
+      "orders": 4,
+      "avgEstMinutes": 12.5,
+      "avgActualMinutes": 15.3,
+      "avgEstFee": 48,
+      "timeRatio": 1.22,
+      "extraMinutesPerOrder": 2.8,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "ag5z",
+      "orders": 4,
+      "avgEstMinutes": 16.5,
+      "avgActualMinutes": 9.3,
+      "avgEstFee": 55.2,
+      "timeRatio": 0.56,
+      "extraMinutesPerOrder": -7.3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "fjzm",
+      "orders": 4,
+      "avgEstMinutes": 14.8,
+      "avgActualMinutes": 12.5,
+      "avgEstFee": 58.2,
+      "timeRatio": 0.85,
+      "extraMinutesPerOrder": -2.3,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "b1ru",
+      "orders": 4,
+      "avgEstMinutes": 13.3,
+      "avgActualMinutes": 15.5,
+      "avgEstFee": 51.1,
+      "timeRatio": 1.17,
+      "extraMinutesPerOrder": 2.3,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "b0zl",
+      "orders": 4,
+      "avgEstMinutes": 9.8,
+      "avgActualMinutes": 9,
+      "avgEstFee": 45,
+      "timeRatio": 0.92,
+      "extraMinutesPerOrder": -0.8,
+      "lateRate": 0.25
+    },
+    {
+      "prefix": "d8ps",
+      "orders": 4,
+      "avgEstMinutes": 23.6,
+      "avgActualMinutes": 28.9,
+      "avgEstFee": 37,
+      "timeRatio": 1.23,
+      "extraMinutesPerOrder": 5.3,
+      "lateRate": 0.75
+    },
+    {
+      "prefix": "e1xb",
+      "orders": 4,
+      "avgEstMinutes": 15.5,
+      "avgActualMinutes": 21.5,
+      "avgEstFee": 67.4,
+      "timeRatio": 1.39,
+      "extraMinutesPerOrder": 6,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "b2ie",
+      "orders": 4,
+      "avgEstMinutes": 16.8,
+      "avgActualMinutes": 15.5,
+      "avgEstFee": 71.5,
+      "timeRatio": 0.93,
+      "extraMinutesPerOrder": -1.3,
+      "lateRate": 0.25
+    },
+    {
+      "prefix": "ohmg",
+      "orders": 4,
+      "avgEstMinutes": 18.3,
+      "avgActualMinutes": 15.3,
+      "avgEstFee": 75.5,
+      "timeRatio": 0.84,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "ev6s",
+      "orders": 4,
+      "avgEstMinutes": 11.8,
+      "avgActualMinutes": 8.8,
+      "avgEstFee": 48,
+      "timeRatio": 0.74,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "v0ck",
+      "orders": 4,
+      "avgEstMinutes": 10.8,
+      "avgActualMinutes": 10.3,
+      "avgEstFee": 50.1,
+      "timeRatio": 0.95,
+      "extraMinutesPerOrder": -0.5,
+      "lateRate": 0.25
+    },
+    {
+      "prefix": "rdfh",
+      "orders": 4,
+      "avgEstMinutes": 15.8,
+      "avgActualMinutes": 14.8,
+      "avgEstFee": 66.4,
+      "timeRatio": 0.94,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0.25
+    },
+    {
+      "prefix": "d4mg",
+      "orders": 3,
+      "avgEstMinutes": 15,
+      "avgActualMinutes": 15.3,
+      "avgEstFee": 66.7,
+      "timeRatio": 1.02,
+      "extraMinutesPerOrder": 0.3,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "gkwn",
+      "orders": 3,
+      "avgEstMinutes": 13.7,
+      "avgActualMinutes": 12.3,
+      "avgEstFee": 55.8,
+      "timeRatio": 0.9,
+      "extraMinutesPerOrder": -1.3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "m519",
+      "orders": 3,
+      "avgEstMinutes": 21,
+      "avgActualMinutes": 20.7,
+      "avgEstFee": 85.8,
+      "timeRatio": 0.98,
+      "extraMinutesPerOrder": -0.3,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "q0zo",
+      "orders": 3,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 13.3,
+      "avgEstFee": 49,
+      "timeRatio": 1.21,
+      "extraMinutesPerOrder": 2.3,
+      "lateRate": 1
+    },
+    {
+      "prefix": "r1aq",
+      "orders": 3,
+      "avgEstMinutes": 15.7,
+      "avgActualMinutes": 16,
+      "avgEstFee": 73.5,
+      "timeRatio": 1.02,
+      "extraMinutesPerOrder": 0.3,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "e5l2",
+      "orders": 3,
+      "avgEstMinutes": 18.7,
+      "avgActualMinutes": 22.3,
+      "avgEstFee": 80.3,
+      "timeRatio": 1.2,
+      "extraMinutesPerOrder": 3.7,
+      "lateRate": 1
+    },
+    {
+      "prefix": "umdn",
+      "orders": 3,
+      "avgEstMinutes": 15.7,
+      "avgActualMinutes": 15.3,
+      "avgEstFee": 76.3,
+      "timeRatio": 0.98,
+      "extraMinutesPerOrder": -0.3,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "s5p9",
+      "orders": 3,
+      "avgEstMinutes": 15.3,
+      "avgActualMinutes": 15.3,
+      "avgEstFee": 64,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0.67
+    },
+    {
+      "prefix": "e4rl",
+      "orders": 3,
+      "avgEstMinutes": 11.3,
+      "avgActualMinutes": 11.3,
+      "avgEstFee": 54.5,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "jyq7",
+      "orders": 3,
+      "avgEstMinutes": 17.7,
+      "avgActualMinutes": 17.3,
+      "avgEstFee": 66.7,
+      "timeRatio": 0.98,
+      "extraMinutesPerOrder": -0.3,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "osnw",
+      "orders": 3,
+      "avgEstMinutes": 18.3,
+      "avgActualMinutes": 17,
+      "avgEstFee": 74.9,
+      "timeRatio": 0.93,
+      "extraMinutesPerOrder": -1.3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "ommk",
+      "orders": 3,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 10.3,
+      "avgEstFee": 58.6,
+      "timeRatio": 0.79,
+      "extraMinutesPerOrder": -2.7,
+      "lateRate": 0
+    },
+    {
+      "prefix": "vsv5",
+      "orders": 3,
+      "avgEstMinutes": 12,
+      "avgActualMinutes": 16.3,
+      "avgEstFee": 53.1,
+      "timeRatio": 1.36,
+      "extraMinutesPerOrder": 4.3,
+      "lateRate": 0.67
+    },
+    {
+      "prefix": "b67i",
+      "orders": 3,
+      "avgEstMinutes": 15.3,
+      "avgActualMinutes": 11.7,
+      "avgEstFee": 49.1,
+      "timeRatio": 0.76,
+      "extraMinutesPerOrder": -3.7,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "v9af",
+      "orders": 3,
+      "avgEstMinutes": 12.3,
+      "avgActualMinutes": 24.3,
+      "avgEstFee": 51.7,
+      "timeRatio": 1.97,
+      "extraMinutesPerOrder": 12,
+      "lateRate": 0.67
+    },
+    {
+      "prefix": "b4wo",
+      "orders": 3,
+      "avgEstMinutes": 8,
+      "avgActualMinutes": 8,
+      "avgEstFee": 45,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "m0yc",
+      "orders": 3,
+      "avgEstMinutes": 12,
+      "avgActualMinutes": 12,
+      "avgEstFee": 53.1,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "pd9s",
+      "orders": 3,
+      "avgEstMinutes": 16,
+      "avgActualMinutes": 10.3,
+      "avgEstFee": 55.8,
+      "timeRatio": 0.65,
+      "extraMinutesPerOrder": -5.7,
+      "lateRate": 0
+    },
+    {
+      "prefix": "e0j3",
+      "orders": 3,
+      "avgEstMinutes": 15.3,
+      "avgActualMinutes": 16,
+      "avgEstFee": 62.6,
+      "timeRatio": 1.04,
+      "extraMinutesPerOrder": 0.7,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "ol1x",
+      "orders": 3,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 9.7,
+      "avgEstFee": 50.4,
+      "timeRatio": 0.69,
+      "extraMinutesPerOrder": -4.3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "iytk",
+      "orders": 3,
+      "avgEstMinutes": 14.7,
+      "avgActualMinutes": 19.7,
+      "avgEstFee": 62.6,
+      "timeRatio": 1.34,
+      "extraMinutesPerOrder": 5,
+      "lateRate": 0.67
+    },
+    {
+      "prefix": "e0so",
+      "orders": 3,
+      "avgEstMinutes": 16.7,
+      "avgActualMinutes": 14.7,
+      "avgEstFee": 62.6,
+      "timeRatio": 0.88,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "pl9j",
+      "orders": 3,
+      "avgEstMinutes": 14.3,
+      "avgActualMinutes": 14,
+      "avgEstFee": 59.9,
+      "timeRatio": 0.98,
+      "extraMinutesPerOrder": -0.3,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "zc7c",
+      "orders": 3,
+      "avgEstMinutes": 16.7,
+      "avgActualMinutes": 13,
+      "avgEstFee": 64,
+      "timeRatio": 0.78,
+      "extraMinutesPerOrder": -3.7,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "j0ao",
+      "orders": 3,
+      "avgEstMinutes": 16,
+      "avgActualMinutes": 17.3,
+      "avgEstFee": 59.9,
+      "timeRatio": 1.08,
+      "extraMinutesPerOrder": 1.3,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "cdho",
+      "orders": 3,
+      "avgEstMinutes": 16.7,
+      "avgActualMinutes": 24.7,
+      "avgEstFee": 68.1,
+      "timeRatio": 1.48,
+      "extraMinutesPerOrder": 8,
+      "lateRate": 1
+    },
+    {
+      "prefix": "be3y",
+      "orders": 3,
+      "avgEstMinutes": 17,
+      "avgActualMinutes": 16,
+      "avgEstFee": 69.4,
+      "timeRatio": 0.94,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "s0ae",
+      "orders": 3,
+      "avgEstMinutes": 15,
+      "avgActualMinutes": 15.3,
+      "avgEstFee": 66.7,
+      "timeRatio": 1.02,
+      "extraMinutesPerOrder": 0.3,
+      "lateRate": 0.33
+    },
+    {
+      "prefix": "d6nn",
+      "orders": 3,
+      "avgEstMinutes": 16.7,
+      "avgActualMinutes": 18.3,
+      "avgEstFee": 70.8,
+      "timeRatio": 1.1,
+      "extraMinutesPerOrder": 1.7,
+      "lateRate": 0.67
+    },
+    {
+      "prefix": "nx3d",
+      "orders": 2,
+      "avgEstMinutes": 20.5,
+      "avgActualMinutes": 17.5,
+      "avgEstFee": 83.7,
+      "timeRatio": 0.85,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "yrkk",
+      "orders": 2,
+      "avgEstMinutes": 13.5,
+      "avgActualMinutes": 13.5,
+      "avgEstFee": 55.1,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "hf71",
+      "orders": 2,
+      "avgEstMinutes": 19,
+      "avgActualMinutes": 16,
+      "avgEstFee": 67.4,
+      "timeRatio": 0.84,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "b2nh",
+      "orders": 2,
+      "avgEstMinutes": 11.5,
+      "avgActualMinutes": 10,
+      "avgEstFee": 47,
+      "timeRatio": 0.87,
+      "extraMinutesPerOrder": -1.5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "thty",
+      "orders": 2,
+      "avgEstMinutes": 18.5,
+      "avgActualMinutes": 13,
+      "avgEstFee": 63.3,
+      "timeRatio": 0.7,
+      "extraMinutesPerOrder": -5.5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "bxlf",
+      "orders": 2,
+      "avgEstMinutes": 9,
+      "avgActualMinutes": 10,
+      "avgEstFee": 45,
+      "timeRatio": 1.11,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "b7zc",
+      "orders": 2,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 18,
+      "avgEstFee": 73.5,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "zj5n",
+      "orders": 2,
+      "avgEstMinutes": 18.5,
+      "avgActualMinutes": 15.5,
+      "avgEstFee": 65.3,
+      "timeRatio": 0.84,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "uypk",
+      "orders": 2,
+      "avgEstMinutes": 14.5,
+      "avgActualMinutes": 12,
+      "avgEstFee": 55.2,
+      "timeRatio": 0.83,
+      "extraMinutesPerOrder": -2.5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "b9pe",
+      "orders": 2,
+      "avgEstMinutes": 18.5,
+      "avgActualMinutes": 13,
+      "avgEstFee": 59.3,
+      "timeRatio": 0.7,
+      "extraMinutesPerOrder": -5.5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "yfbw",
+      "orders": 2,
+      "avgEstMinutes": 9,
+      "avgActualMinutes": 10.5,
+      "avgEstFee": 47,
+      "timeRatio": 1.17,
+      "extraMinutesPerOrder": 1.5,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "gucb",
+      "orders": 2,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 24,
+      "avgEstFee": 63.3,
+      "timeRatio": 1.71,
+      "extraMinutesPerOrder": 10,
+      "lateRate": 1
+    },
+    {
+      "prefix": "o2hc",
+      "orders": 2,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 37,
+      "avgEstFee": 73.5,
+      "timeRatio": 2.06,
+      "extraMinutesPerOrder": 19,
+      "lateRate": 1
+    },
+    {
+      "prefix": "ldlv",
+      "orders": 2,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 12,
+      "avgEstFee": 47,
+      "timeRatio": 1.09,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "r7mh",
+      "orders": 2,
+      "avgEstMinutes": 11.5,
+      "avgActualMinutes": 9.5,
+      "avgEstFee": 49,
+      "timeRatio": 0.83,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "rtsa",
+      "orders": 2,
+      "avgEstMinutes": 11.5,
+      "avgActualMinutes": 11.5,
+      "avgEstFee": 57.2,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "h3w6",
+      "orders": 2,
+      "avgEstMinutes": 12.5,
+      "avgActualMinutes": 38.5,
+      "avgEstFee": 61.3,
+      "timeRatio": 3.08,
+      "extraMinutesPerOrder": 26,
+      "lateRate": 1
+    },
+    {
+      "prefix": "b2mz",
+      "orders": 2,
+      "avgEstMinutes": 7.5,
+      "avgActualMinutes": 6.5,
+      "avgEstFee": 45,
+      "timeRatio": 0.87,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "nkgr",
+      "orders": 2,
+      "avgEstMinutes": 20,
+      "avgActualMinutes": 20,
+      "avgEstFee": 81.7,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "u3uy",
+      "orders": 2,
+      "avgEstMinutes": 14.5,
+      "avgActualMinutes": 21,
+      "avgEstFee": 59.2,
+      "timeRatio": 1.45,
+      "extraMinutesPerOrder": 6.5,
+      "lateRate": 1
+    },
+    {
+      "prefix": "b7iz",
+      "orders": 2,
+      "avgEstMinutes": 12.5,
+      "avgActualMinutes": 9.5,
+      "avgEstFee": 53.1,
+      "timeRatio": 0.76,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "df96",
+      "orders": 2,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 12,
+      "avgEstFee": 53.1,
+      "timeRatio": 0.92,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "urjg",
+      "orders": 2,
+      "avgEstMinutes": 13.5,
+      "avgActualMinutes": 10.5,
+      "avgEstFee": 49,
+      "timeRatio": 0.78,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "s5nm",
+      "orders": 2,
+      "avgEstMinutes": 14.5,
+      "avgActualMinutes": 17,
+      "avgEstFee": 65.4,
+      "timeRatio": 1.17,
+      "extraMinutesPerOrder": 2.5,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "d9nz",
+      "orders": 2,
+      "avgEstMinutes": 17.5,
+      "avgActualMinutes": 19,
+      "avgEstFee": 71.5,
+      "timeRatio": 1.09,
+      "extraMinutesPerOrder": 1.5,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "f4lh",
+      "orders": 2,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 15.5,
+      "avgEstFee": 45,
+      "timeRatio": 1.41,
+      "extraMinutesPerOrder": 4.5,
+      "lateRate": 1
+    },
+    {
+      "prefix": "e3dd",
+      "orders": 2,
+      "avgEstMinutes": 13.5,
+      "avgActualMinutes": 12,
+      "avgEstFee": 55.1,
+      "timeRatio": 0.89,
+      "extraMinutesPerOrder": -1.5,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "ve2d",
+      "orders": 2,
+      "avgEstMinutes": 11.5,
+      "avgActualMinutes": 9.5,
+      "avgEstFee": 47,
+      "timeRatio": 0.83,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "bkrr",
+      "orders": 2,
+      "avgEstMinutes": 14.5,
+      "avgActualMinutes": 13.5,
+      "avgEstFee": 59.2,
+      "timeRatio": 0.93,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "e3uz",
+      "orders": 2,
+      "avgEstMinutes": 10.5,
+      "avgActualMinutes": 11,
+      "avgEstFee": 61.3,
+      "timeRatio": 1.05,
+      "extraMinutesPerOrder": 0.5,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "d0vz",
+      "orders": 2,
+      "avgEstMinutes": 16.5,
+      "avgActualMinutes": 14,
+      "avgEstFee": 67.4,
+      "timeRatio": 0.85,
+      "extraMinutesPerOrder": -2.5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "lvvk",
+      "orders": 2,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 22.5,
+      "avgEstFee": 53.1,
+      "timeRatio": 2.05,
+      "extraMinutesPerOrder": 11.5,
+      "lateRate": 1
+    },
+    {
+      "prefix": "t5oj",
+      "orders": 2,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 13,
+      "avgEstFee": 45,
+      "timeRatio": 1.18,
+      "extraMinutesPerOrder": 2,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "i9qg",
+      "orders": 2,
+      "avgEstMinutes": 15,
+      "avgActualMinutes": 16,
+      "avgEstFee": 61.3,
+      "timeRatio": 1.07,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "dem3",
+      "orders": 2,
+      "avgEstMinutes": 11.5,
+      "avgActualMinutes": 9.5,
+      "avgEstFee": 53.1,
+      "timeRatio": 0.83,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "d0lq",
+      "orders": 2,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 18.5,
+      "avgEstFee": 57.2,
+      "timeRatio": 1.32,
+      "extraMinutesPerOrder": 4.5,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "d6ye",
+      "orders": 2,
+      "avgEstMinutes": 8,
+      "avgActualMinutes": 7,
+      "avgEstFee": 45,
+      "timeRatio": 0.88,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "hslz",
+      "orders": 2,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 9.5,
+      "avgEstFee": 55.2,
+      "timeRatio": 0.73,
+      "extraMinutesPerOrder": -3.5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "kkk9",
+      "orders": 2,
+      "avgEstMinutes": 6,
+      "avgActualMinutes": 7,
+      "avgEstFee": 45,
+      "timeRatio": 1.17,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "yn01",
+      "orders": 2,
+      "avgEstMinutes": 7.5,
+      "avgActualMinutes": 10.5,
+      "avgEstFee": 45,
+      "timeRatio": 1.4,
+      "extraMinutesPerOrder": 3,
+      "lateRate": 1
+    },
+    {
+      "prefix": "mcew",
+      "orders": 2,
+      "avgEstMinutes": 12.5,
+      "avgActualMinutes": 14.5,
+      "avgEstFee": 51,
+      "timeRatio": 1.16,
+      "extraMinutesPerOrder": 2,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "sreu",
+      "orders": 2,
+      "avgEstMinutes": 13.5,
+      "avgActualMinutes": 12,
+      "avgEstFee": 55.1,
+      "timeRatio": 0.89,
+      "extraMinutesPerOrder": -1.5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "e4ca",
+      "orders": 2,
+      "avgEstMinutes": 12.5,
+      "avgActualMinutes": 13.5,
+      "avgEstFee": 51.1,
+      "timeRatio": 1.08,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "i1zq",
+      "orders": 2,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 11.5,
+      "avgEstFee": 45,
+      "timeRatio": 1.15,
+      "extraMinutesPerOrder": 1.5,
+      "lateRate": 1
+    },
+    {
+      "prefix": "k0d0",
+      "orders": 2,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 23,
+      "avgEstFee": 69.5,
+      "timeRatio": 2.3,
+      "extraMinutesPerOrder": 13,
+      "lateRate": 1
+    },
+    {
+      "prefix": "e5ba",
+      "orders": 2,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 13.5,
+      "avgEstFee": 61.3,
+      "timeRatio": 0.96,
+      "extraMinutesPerOrder": -0.5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "b7pf",
+      "orders": 2,
+      "avgEstMinutes": 19,
+      "avgActualMinutes": 13,
+      "avgEstFee": 63.3,
+      "timeRatio": 0.68,
+      "extraMinutesPerOrder": -6,
+      "lateRate": 0
+    },
+    {
+      "prefix": "d8np",
+      "orders": 2,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 23.5,
+      "avgEstFee": 57.2,
+      "timeRatio": 2.35,
+      "extraMinutesPerOrder": 13.5,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "qsoy",
+      "orders": 2,
+      "avgEstMinutes": 32,
+      "avgActualMinutes": 32.5,
+      "avgEstFee": 43.7,
+      "timeRatio": 1.02,
+      "extraMinutesPerOrder": 0.5,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "b4mv",
+      "orders": 2,
+      "avgEstMinutes": 49.3,
+      "avgActualMinutes": 31.5,
+      "avgEstFee": 45.8,
+      "timeRatio": 0.64,
+      "extraMinutesPerOrder": -17.8,
+      "lateRate": 0
+    },
+    {
+      "prefix": "f6ge",
+      "orders": 2,
+      "avgEstMinutes": 18.5,
+      "avgActualMinutes": 10,
+      "avgEstFee": 53.1,
+      "timeRatio": 0.54,
+      "extraMinutesPerOrder": -8.5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "pw3c",
+      "orders": 2,
+      "avgEstMinutes": 21.5,
+      "avgActualMinutes": 22,
+      "avgEstFee": 83.7,
+      "timeRatio": 1.02,
+      "extraMinutesPerOrder": 0.5,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "e4ow",
+      "orders": 2,
+      "avgEstMinutes": 13.5,
+      "avgActualMinutes": 14.5,
+      "avgEstFee": 61.3,
+      "timeRatio": 1.07,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 1
+    },
+    {
+      "prefix": "yq3z",
+      "orders": 2,
+      "avgEstMinutes": 12.5,
+      "avgActualMinutes": 17,
+      "avgEstFee": 81.7,
+      "timeRatio": 1.36,
+      "extraMinutesPerOrder": 4.5,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "eq08",
+      "orders": 2,
+      "avgEstMinutes": 11.5,
+      "avgActualMinutes": 13,
+      "avgEstFee": 61.3,
+      "timeRatio": 1.13,
+      "extraMinutesPerOrder": 1.5,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "izzx",
+      "orders": 2,
+      "avgEstMinutes": 13.5,
+      "avgActualMinutes": 15,
+      "avgEstFee": 55.2,
+      "timeRatio": 1.11,
+      "extraMinutesPerOrder": 1.5,
+      "lateRate": 1
+    },
+    {
+      "prefix": "b6gh",
+      "orders": 2,
+      "avgEstMinutes": 18.5,
+      "avgActualMinutes": 11.5,
+      "avgEstFee": 57.2,
+      "timeRatio": 0.62,
+      "extraMinutesPerOrder": -7,
+      "lateRate": 0
+    },
+    {
+      "prefix": "o41y",
+      "orders": 2,
+      "avgEstMinutes": 16,
+      "avgActualMinutes": 17.5,
+      "avgEstFee": 85.8,
+      "timeRatio": 1.09,
+      "extraMinutesPerOrder": 1.5,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "b2sl",
+      "orders": 2,
+      "avgEstMinutes": 18.5,
+      "avgActualMinutes": 15.5,
+      "avgEstFee": 75.6,
+      "timeRatio": 0.84,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "f7ow",
+      "orders": 2,
+      "avgEstMinutes": 15.5,
+      "avgActualMinutes": 13.5,
+      "avgEstFee": 63.3,
+      "timeRatio": 0.87,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "ng1l",
+      "orders": 2,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 18,
+      "avgEstFee": 45,
+      "timeRatio": 1.8,
+      "extraMinutesPerOrder": 8,
+      "lateRate": 1
+    },
+    {
+      "prefix": "eijj",
+      "orders": 2,
+      "avgEstMinutes": 15.5,
+      "avgActualMinutes": 14.5,
+      "avgEstFee": 63.3,
+      "timeRatio": 0.94,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "djos",
+      "orders": 2,
+      "avgEstMinutes": 8.5,
+      "avgActualMinutes": 6.5,
+      "avgEstFee": 45,
+      "timeRatio": 0.76,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "b7cr",
+      "orders": 2,
+      "avgEstMinutes": 7.5,
+      "avgActualMinutes": 6.5,
+      "avgEstFee": 45,
+      "timeRatio": 0.87,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "b2pe",
+      "orders": 2,
+      "avgEstMinutes": 15,
+      "avgActualMinutes": 17,
+      "avgEstFee": 61.3,
+      "timeRatio": 1.13,
+      "extraMinutesPerOrder": 2,
+      "lateRate": 1
+    },
+    {
+      "prefix": "i9sv",
+      "orders": 2,
+      "avgEstMinutes": 18.5,
+      "avgActualMinutes": 16.5,
+      "avgEstFee": 75.6,
+      "timeRatio": 0.89,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "qezc",
+      "orders": 2,
+      "avgEstMinutes": 12,
+      "avgActualMinutes": 13,
+      "avgEstFee": 49,
+      "timeRatio": 1.08,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "vx55",
+      "orders": 2,
+      "avgEstMinutes": 16,
+      "avgActualMinutes": 21.5,
+      "avgEstFee": 65.3,
+      "timeRatio": 1.34,
+      "extraMinutesPerOrder": 5.5,
+      "lateRate": 1
+    },
+    {
+      "prefix": "wmgb",
+      "orders": 2,
+      "avgEstMinutes": 18.5,
+      "avgActualMinutes": 14,
+      "avgEstFee": 75.6,
+      "timeRatio": 0.76,
+      "extraMinutesPerOrder": -4.5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "rcu7",
+      "orders": 2,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 25.5,
+      "avgEstFee": 47,
+      "timeRatio": 2.55,
+      "extraMinutesPerOrder": 15.5,
+      "lateRate": 1
+    },
+    {
+      "prefix": "i3hp",
+      "orders": 2,
+      "avgEstMinutes": 10.5,
+      "avgActualMinutes": 13,
+      "avgEstFee": 49,
+      "timeRatio": 1.24,
+      "extraMinutesPerOrder": 2.5,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "e7jr",
+      "orders": 2,
+      "avgEstMinutes": 10.5,
+      "avgActualMinutes": 9,
+      "avgEstFee": 51.1,
+      "timeRatio": 0.86,
+      "extraMinutesPerOrder": -1.5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "yeb7",
+      "orders": 2,
+      "avgEstMinutes": 18.5,
+      "avgActualMinutes": 16.5,
+      "avgEstFee": 75.6,
+      "timeRatio": 0.89,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "d9fl",
+      "orders": 2,
+      "avgEstMinutes": 17,
+      "avgActualMinutes": 19.5,
+      "avgEstFee": 77.6,
+      "timeRatio": 1.15,
+      "extraMinutesPerOrder": 2.5,
+      "lateRate": 1
+    },
+    {
+      "prefix": "b4ue",
+      "orders": 2,
+      "avgEstMinutes": 12.5,
+      "avgActualMinutes": 11,
+      "avgEstFee": 53.1,
+      "timeRatio": 0.88,
+      "extraMinutesPerOrder": -1.5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "uphk",
+      "orders": 2,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 14,
+      "avgEstFee": 57.2,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "y9ab",
+      "orders": 2,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 8.5,
+      "avgEstFee": 53.1,
+      "timeRatio": 0.65,
+      "extraMinutesPerOrder": -4.5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "e9hx",
+      "orders": 2,
+      "avgEstMinutes": 15,
+      "avgActualMinutes": 13.5,
+      "avgEstFee": 61.3,
+      "timeRatio": 0.9,
+      "extraMinutesPerOrder": -1.5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "o8q9",
+      "orders": 2,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 9,
+      "avgEstFee": 49,
+      "timeRatio": 0.82,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "t29z",
+      "orders": 2,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 17,
+      "avgEstFee": 59.3,
+      "timeRatio": 1.21,
+      "extraMinutesPerOrder": 3,
+      "lateRate": 0.5
+    },
+    {
+      "prefix": "o2ui",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 18,
+      "avgEstFee": 73.5,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "u2gz",
+      "orders": 1,
+      "avgEstMinutes": 8,
+      "avgActualMinutes": 5,
+      "avgEstFee": 45,
+      "timeRatio": 0.63,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "cv7z",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 7,
+      "avgEstFee": 45,
+      "timeRatio": 0.7,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "i4vp",
+      "orders": 1,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 9,
+      "avgEstFee": 53.1,
+      "timeRatio": 0.69,
+      "extraMinutesPerOrder": -4,
+      "lateRate": 0
+    },
+    {
+      "prefix": "i0j1",
+      "orders": 1,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 13,
+      "avgEstFee": 53.1,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "uivf",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 9,
+      "avgEstFee": 45,
+      "timeRatio": 0.9,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "cy0j",
+      "orders": 1,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 23,
+      "avgEstFee": 53.1,
+      "timeRatio": 1.77,
+      "extraMinutesPerOrder": 10,
+      "lateRate": 1
+    },
+    {
+      "prefix": "pu8n",
+      "orders": 1,
+      "avgEstMinutes": 9,
+      "avgActualMinutes": 6,
+      "avgEstFee": 45,
+      "timeRatio": 0.67,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "habk",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 18,
+      "avgEstFee": 45,
+      "timeRatio": 1.8,
+      "extraMinutesPerOrder": 8,
+      "lateRate": 1
+    },
+    {
+      "prefix": "l07a",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 7,
+      "avgEstFee": 45,
+      "timeRatio": 0.7,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "ha0s",
+      "orders": 1,
+      "avgEstMinutes": 17,
+      "avgActualMinutes": 12,
+      "avgEstFee": 69.4,
+      "timeRatio": 0.71,
+      "extraMinutesPerOrder": -5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "ff7n",
+      "orders": 1,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 13,
+      "avgEstFee": 53.1,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "bru4",
+      "orders": 1,
+      "avgEstMinutes": 17,
+      "avgActualMinutes": 14,
+      "avgEstFee": 69.4,
+      "timeRatio": 0.82,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "b6ev",
+      "orders": 1,
+      "avgEstMinutes": 24,
+      "avgActualMinutes": 36,
+      "avgEstFee": 98,
+      "timeRatio": 1.5,
+      "extraMinutesPerOrder": 12,
+      "lateRate": 1
+    },
+    {
+      "prefix": "b5yp",
+      "orders": 1,
+      "avgEstMinutes": 25,
+      "avgActualMinutes": 24,
+      "avgEstFee": 102.1,
+      "timeRatio": 0.96,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "hsp6",
+      "orders": 1,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 10,
+      "avgEstFee": 57.2,
+      "timeRatio": 0.71,
+      "extraMinutesPerOrder": -4,
+      "lateRate": 0
+    },
+    {
+      "prefix": "ej1r",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 15,
+      "avgEstFee": 73.5,
+      "timeRatio": 0.83,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "cvhm",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 21,
+      "avgEstFee": 73.5,
+      "timeRatio": 1.17,
+      "extraMinutesPerOrder": 3,
+      "lateRate": 1
+    },
+    {
+      "prefix": "zcyh",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 12,
+      "avgEstFee": 45,
+      "timeRatio": 1.2,
+      "extraMinutesPerOrder": 2,
+      "lateRate": 1
+    },
+    {
+      "prefix": "s47e",
+      "orders": 1,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 10,
+      "avgEstFee": 53.1,
+      "timeRatio": 0.77,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "e7sy",
+      "orders": 1,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 10,
+      "avgEstFee": 45,
+      "timeRatio": 0.91,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "c5fh",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 15,
+      "avgEstFee": 73.5,
+      "timeRatio": 0.83,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "p3au",
+      "orders": 1,
+      "avgEstMinutes": 7,
+      "avgActualMinutes": 9,
+      "avgEstFee": 45,
+      "timeRatio": 1.29,
+      "extraMinutesPerOrder": 2,
+      "lateRate": 1
+    },
+    {
+      "prefix": "fe1q",
+      "orders": 1,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 11,
+      "avgEstFee": 57.2,
+      "timeRatio": 0.79,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "b3yp",
+      "orders": 1,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 14,
+      "avgEstFee": 53.1,
+      "timeRatio": 1.08,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 1
+    },
+    {
+      "prefix": "km7g",
+      "orders": 1,
+      "avgEstMinutes": 20,
+      "avgActualMinutes": 14,
+      "avgEstFee": 81.7,
+      "timeRatio": 0.7,
+      "extraMinutesPerOrder": -6,
+      "lateRate": 0
+    },
+    {
+      "prefix": "okvl",
+      "orders": 1,
+      "avgEstMinutes": 20,
+      "avgActualMinutes": 19,
+      "avgEstFee": 81.7,
+      "timeRatio": 0.95,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "hf1v",
+      "orders": 1,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 17,
+      "avgEstFee": 57.2,
+      "timeRatio": 1.21,
+      "extraMinutesPerOrder": 3,
+      "lateRate": 1
+    },
+    {
+      "prefix": "f3fz",
+      "orders": 1,
+      "avgEstMinutes": 23,
+      "avgActualMinutes": 25,
+      "avgEstFee": 93.9,
+      "timeRatio": 1.09,
+      "extraMinutesPerOrder": 2,
+      "lateRate": 1
+    },
+    {
+      "prefix": "bjan",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 9,
+      "avgEstFee": 45,
+      "timeRatio": 0.9,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "imsd",
+      "orders": 1,
+      "avgEstMinutes": 23,
+      "avgActualMinutes": 23,
+      "avgEstFee": 93.9,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "ytng",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 26,
+      "avgEstFee": 73.5,
+      "timeRatio": 1.44,
+      "extraMinutesPerOrder": 8,
+      "lateRate": 1
+    },
+    {
+      "prefix": "b0rq",
+      "orders": 1,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 15,
+      "avgEstFee": 57.2,
+      "timeRatio": 1.07,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 1
+    },
+    {
+      "prefix": "q1mk",
+      "orders": 1,
+      "avgEstMinutes": 22,
+      "avgActualMinutes": 20,
+      "avgEstFee": 89.8,
+      "timeRatio": 0.91,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "lceh",
+      "orders": 1,
+      "avgEstMinutes": 21,
+      "avgActualMinutes": 18,
+      "avgEstFee": 85.8,
+      "timeRatio": 0.86,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "uxij",
+      "orders": 1,
+      "avgEstMinutes": 28,
+      "avgActualMinutes": 26,
+      "avgEstFee": 114.3,
+      "timeRatio": 0.93,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "r3oe",
+      "orders": 1,
+      "avgEstMinutes": 12,
+      "avgActualMinutes": 13,
+      "avgEstFee": 49,
+      "timeRatio": 1.08,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 1
+    },
+    {
+      "prefix": "o0c9",
+      "orders": 1,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 11,
+      "avgEstFee": 57.2,
+      "timeRatio": 0.79,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "fod0",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 12,
+      "avgEstFee": 45,
+      "timeRatio": 1.2,
+      "extraMinutesPerOrder": 2,
+      "lateRate": 1
+    },
+    {
+      "prefix": "khbr",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 9,
+      "avgEstFee": 45,
+      "timeRatio": 0.9,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "d4dv",
+      "orders": 1,
+      "avgEstMinutes": 15,
+      "avgActualMinutes": 14,
+      "avgEstFee": 61.3,
+      "timeRatio": 0.93,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "fzb6",
+      "orders": 1,
+      "avgEstMinutes": 8,
+      "avgActualMinutes": 11,
+      "avgEstFee": 45,
+      "timeRatio": 1.38,
+      "extraMinutesPerOrder": 3,
+      "lateRate": 1
+    },
+    {
+      "prefix": "nrnq",
+      "orders": 1,
+      "avgEstMinutes": 8,
+      "avgActualMinutes": 11,
+      "avgEstFee": 45,
+      "timeRatio": 1.38,
+      "extraMinutesPerOrder": 3,
+      "lateRate": 1
+    },
+    {
+      "prefix": "rtg3",
+      "orders": 1,
+      "avgEstMinutes": 16,
+      "avgActualMinutes": 20,
+      "avgEstFee": 65.3,
+      "timeRatio": 1.25,
+      "extraMinutesPerOrder": 4,
+      "lateRate": 1
+    },
+    {
+      "prefix": "j1wx",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 8,
+      "avgEstFee": 45,
+      "timeRatio": 0.8,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "d6ba",
+      "orders": 1,
+      "avgEstMinutes": 12,
+      "avgActualMinutes": 9,
+      "avgEstFee": 49,
+      "timeRatio": 0.75,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "b1hh",
+      "orders": 1,
+      "avgEstMinutes": 16,
+      "avgActualMinutes": 17,
+      "avgEstFee": 65.3,
+      "timeRatio": 1.06,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 1
+    },
+    {
+      "prefix": "kfwo",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 24,
+      "avgEstFee": 73.5,
+      "timeRatio": 1.33,
+      "extraMinutesPerOrder": 6,
+      "lateRate": 1
+    },
+    {
+      "prefix": "fwwu",
+      "orders": 1,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 11,
+      "avgEstFee": 53.1,
+      "timeRatio": 0.85,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "zn0q",
+      "orders": 1,
+      "avgEstMinutes": 16,
+      "avgActualMinutes": 10,
+      "avgEstFee": 65.3,
+      "timeRatio": 0.63,
+      "extraMinutesPerOrder": -6,
+      "lateRate": 0
+    },
+    {
+      "prefix": "xhzp",
+      "orders": 1,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 9,
+      "avgEstFee": 45,
+      "timeRatio": 0.82,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "zzrh",
+      "orders": 1,
+      "avgEstMinutes": 12,
+      "avgActualMinutes": 8,
+      "avgEstFee": 49,
+      "timeRatio": 0.67,
+      "extraMinutesPerOrder": -4,
+      "lateRate": 0
+    },
+    {
+      "prefix": "lwlt",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 9,
+      "avgEstFee": 45,
+      "timeRatio": 0.9,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "fei7",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 19,
+      "avgEstFee": 73.5,
+      "timeRatio": 1.06,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 1
+    },
+    {
+      "prefix": "d2e7",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 11,
+      "avgEstFee": 45,
+      "timeRatio": 1.1,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 1
+    },
+    {
+      "prefix": "n1pa",
+      "orders": 1,
+      "avgEstMinutes": 17,
+      "avgActualMinutes": 16,
+      "avgEstFee": 69.4,
+      "timeRatio": 0.94,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "xbzw",
+      "orders": 1,
+      "avgEstMinutes": 12,
+      "avgActualMinutes": 11,
+      "avgEstFee": 49,
+      "timeRatio": 0.92,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "jnjk",
+      "orders": 1,
+      "avgEstMinutes": 9,
+      "avgActualMinutes": 7,
+      "avgEstFee": 45,
+      "timeRatio": 0.78,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "hism",
+      "orders": 1,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 9,
+      "avgEstFee": 45,
+      "timeRatio": 0.82,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "si2u",
+      "orders": 1,
+      "avgEstMinutes": 20,
+      "avgActualMinutes": 19,
+      "avgEstFee": 81.7,
+      "timeRatio": 0.95,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "desb",
+      "orders": 1,
+      "avgEstMinutes": 17,
+      "avgActualMinutes": 14,
+      "avgEstFee": 69.4,
+      "timeRatio": 0.82,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "skq1",
+      "orders": 1,
+      "avgEstMinutes": 26,
+      "avgActualMinutes": 28,
+      "avgEstFee": 106.2,
+      "timeRatio": 1.08,
+      "extraMinutesPerOrder": 2,
+      "lateRate": 1
+    },
+    {
+      "prefix": "d0ow",
+      "orders": 1,
+      "avgEstMinutes": 9,
+      "avgActualMinutes": 12,
+      "avgEstFee": 45,
+      "timeRatio": 1.33,
+      "extraMinutesPerOrder": 3,
+      "lateRate": 1
+    },
+    {
+      "prefix": "i4rc",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 16,
+      "avgEstFee": 73.5,
+      "timeRatio": 0.89,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "l058",
+      "orders": 1,
+      "avgEstMinutes": 32,
+      "avgActualMinutes": 19,
+      "avgEstFee": 130.7,
+      "timeRatio": 0.59,
+      "extraMinutesPerOrder": -13,
+      "lateRate": 0
+    },
+    {
+      "prefix": "jyj3",
+      "orders": 1,
+      "avgEstMinutes": 21,
+      "avgActualMinutes": 19,
+      "avgEstFee": 85.8,
+      "timeRatio": 0.9,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "uu8e",
+      "orders": 1,
+      "avgEstMinutes": 19,
+      "avgActualMinutes": 7,
+      "avgEstFee": 45,
+      "timeRatio": 0.37,
+      "extraMinutesPerOrder": -12,
+      "lateRate": 0
+    },
+    {
+      "prefix": "pakb",
+      "orders": 1,
+      "avgEstMinutes": 15,
+      "avgActualMinutes": 13,
+      "avgEstFee": 61.3,
+      "timeRatio": 0.87,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "ugg8",
+      "orders": 1,
+      "avgEstMinutes": 12,
+      "avgActualMinutes": 9,
+      "avgEstFee": 57.2,
+      "timeRatio": 0.75,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "tpbp",
+      "orders": 1,
+      "avgEstMinutes": 3,
+      "avgActualMinutes": 13,
+      "avgEstFee": 0,
+      "timeRatio": 4.33,
+      "extraMinutesPerOrder": 10,
+      "lateRate": 1
+    },
+    {
+      "prefix": "j23a",
+      "orders": 1,
+      "avgEstMinutes": 12,
+      "avgActualMinutes": 17,
+      "avgEstFee": 73.5,
+      "timeRatio": 1.42,
+      "extraMinutesPerOrder": 5,
+      "lateRate": 1
+    },
+    {
+      "prefix": "tcv6",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 11,
+      "avgEstFee": 49,
+      "timeRatio": 0.61,
+      "extraMinutesPerOrder": -7,
+      "lateRate": 0
+    },
+    {
+      "prefix": "pafx",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 26,
+      "avgEstFee": 73.5,
+      "timeRatio": 2.6,
+      "extraMinutesPerOrder": 16,
+      "lateRate": 1
+    },
+    {
+      "prefix": "ovq6",
+      "orders": 1,
+      "avgEstMinutes": 2,
+      "avgActualMinutes": 5,
+      "avgEstFee": 45,
+      "timeRatio": 2.5,
+      "extraMinutesPerOrder": 3,
+      "lateRate": 1
+    },
+    {
+      "prefix": "p2ow",
+      "orders": 1,
+      "avgEstMinutes": 19,
+      "avgActualMinutes": 14,
+      "avgEstFee": 45,
+      "timeRatio": 0.74,
+      "extraMinutesPerOrder": -5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "b1af",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 7,
+      "avgEstFee": 45,
+      "timeRatio": 0.7,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "v8fz",
+      "orders": 1,
+      "avgEstMinutes": 16,
+      "avgActualMinutes": 22,
+      "avgEstFee": 77.6,
+      "timeRatio": 1.38,
+      "extraMinutesPerOrder": 6,
+      "lateRate": 1
+    },
+    {
+      "prefix": "aytl",
+      "orders": 1,
+      "avgEstMinutes": 20,
+      "avgActualMinutes": 5,
+      "avgEstFee": 45,
+      "timeRatio": 0.25,
+      "extraMinutesPerOrder": -15,
+      "lateRate": 0
+    },
+    {
+      "prefix": "z10t",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 14,
+      "avgEstFee": 45,
+      "timeRatio": 1.4,
+      "extraMinutesPerOrder": 4,
+      "lateRate": 1
+    },
+    {
+      "prefix": "cbae",
+      "orders": 1,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 16,
+      "avgEstFee": 57.2,
+      "timeRatio": 1.45,
+      "extraMinutesPerOrder": 5,
+      "lateRate": 1
+    },
+    {
+      "prefix": "j8j5",
+      "orders": 1,
+      "avgEstMinutes": 19,
+      "avgActualMinutes": 20,
+      "avgEstFee": 151.1,
+      "timeRatio": 1.05,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 1
+    },
+    {
+      "prefix": "h8rx",
+      "orders": 1,
+      "avgEstMinutes": 7,
+      "avgActualMinutes": 20,
+      "avgEstFee": 45,
+      "timeRatio": 2.86,
+      "extraMinutesPerOrder": 13,
+      "lateRate": 1
+    },
+    {
+      "prefix": "n9tn",
+      "orders": 1,
+      "avgEstMinutes": 9,
+      "avgActualMinutes": 13,
+      "avgEstFee": 45,
+      "timeRatio": 1.44,
+      "extraMinutesPerOrder": 4,
+      "lateRate": 1
+    },
+    {
+      "prefix": "jdnl",
+      "orders": 1,
+      "avgEstMinutes": 7,
+      "avgActualMinutes": 10,
+      "avgEstFee": 45,
+      "timeRatio": 1.43,
+      "extraMinutesPerOrder": 3,
+      "lateRate": 1
+    },
+    {
+      "prefix": "y7k7",
+      "orders": 1,
+      "avgEstMinutes": 9,
+      "avgActualMinutes": 28,
+      "avgEstFee": 53.1,
+      "timeRatio": 3.11,
+      "extraMinutesPerOrder": 19,
+      "lateRate": 1
+    },
+    {
+      "prefix": "e9wl",
+      "orders": 1,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 18,
+      "avgEstFee": 73.5,
+      "timeRatio": 1.29,
+      "extraMinutesPerOrder": 4,
+      "lateRate": 1
+    },
+    {
+      "prefix": "b6tp",
+      "orders": 1,
+      "avgEstMinutes": 19,
+      "avgActualMinutes": 15,
+      "avgEstFee": 49,
+      "timeRatio": 0.79,
+      "extraMinutesPerOrder": -4,
+      "lateRate": 0
+    },
+    {
+      "prefix": "d1uv",
+      "orders": 1,
+      "avgEstMinutes": 21,
+      "avgActualMinutes": 10,
+      "avgEstFee": 61.3,
+      "timeRatio": 0.48,
+      "extraMinutesPerOrder": -11,
+      "lateRate": 0
+    },
+    {
+      "prefix": "gpk5",
+      "orders": 1,
+      "avgEstMinutes": 23,
+      "avgActualMinutes": 22,
+      "avgEstFee": 85.8,
+      "timeRatio": 0.96,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "r6yz",
+      "orders": 1,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 38,
+      "avgEstFee": 93.9,
+      "timeRatio": 2.92,
+      "extraMinutesPerOrder": 25,
+      "lateRate": 1
+    },
+    {
+      "prefix": "e0ct",
+      "orders": 1,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 21,
+      "avgEstFee": 45,
+      "timeRatio": 1.91,
+      "extraMinutesPerOrder": 10,
+      "lateRate": 1
+    },
+    {
+      "prefix": "m9cl",
+      "orders": 1,
+      "avgEstMinutes": 19,
+      "avgActualMinutes": 9,
+      "avgEstFee": 53.1,
+      "timeRatio": 0.47,
+      "extraMinutesPerOrder": -10,
+      "lateRate": 0
+    },
+    {
+      "prefix": "b0sc",
+      "orders": 1,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 21,
+      "avgEstFee": 85.8,
+      "timeRatio": 1.62,
+      "extraMinutesPerOrder": 8,
+      "lateRate": 1
+    },
+    {
+      "prefix": "mken",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 19,
+      "avgEstFee": 73.5,
+      "timeRatio": 1.9,
+      "extraMinutesPerOrder": 9,
+      "lateRate": 1
+    },
+    {
+      "prefix": "m0gi",
+      "orders": 1,
+      "avgEstMinutes": 20,
+      "avgActualMinutes": 15,
+      "avgEstFee": 65.3,
+      "timeRatio": 0.75,
+      "extraMinutesPerOrder": -5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "v2mf",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 20,
+      "avgEstFee": 93.9,
+      "timeRatio": 1.11,
+      "extraMinutesPerOrder": 2,
+      "lateRate": 1
+    },
+    {
+      "prefix": "z73m",
+      "orders": 1,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 14,
+      "avgEstFee": 73.5,
+      "timeRatio": 1.27,
+      "extraMinutesPerOrder": 3,
+      "lateRate": 1
+    },
+    {
+      "prefix": "e9wu",
+      "orders": 1,
+      "avgEstMinutes": 15,
+      "avgActualMinutes": 6,
+      "avgEstFee": 45,
+      "timeRatio": 0.4,
+      "extraMinutesPerOrder": -9,
+      "lateRate": 0
+    },
+    {
+      "prefix": "b8vx",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 11,
+      "avgEstFee": 69.4,
+      "timeRatio": 0.61,
+      "extraMinutesPerOrder": -7,
+      "lateRate": 0
+    },
+    {
+      "prefix": "u3an",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 12,
+      "avgEstFee": 61.3,
+      "timeRatio": 1.2,
+      "extraMinutesPerOrder": 2,
+      "lateRate": 1
+    },
+    {
+      "prefix": "dvkc",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 15,
+      "avgEstFee": 65.3,
+      "timeRatio": 1.5,
+      "extraMinutesPerOrder": 5,
+      "lateRate": 1
+    },
+    {
+      "prefix": "r7al",
+      "orders": 1,
+      "avgEstMinutes": 15,
+      "avgActualMinutes": 15,
+      "avgEstFee": 89.8,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "dfcj",
+      "orders": 1,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 8,
+      "avgEstFee": 45,
+      "timeRatio": 0.73,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "x2ol",
+      "orders": 1,
+      "avgEstMinutes": 15,
+      "avgActualMinutes": 15,
+      "avgEstFee": 73.5,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "e3jc",
+      "orders": 1,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 8,
+      "avgEstFee": 45,
+      "timeRatio": 0.73,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "f2wb",
+      "orders": 1,
+      "avgEstMinutes": 28,
+      "avgActualMinutes": 28,
+      "avgEstFee": 114.3,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "t1v9",
+      "orders": 1,
+      "avgEstMinutes": 17,
+      "avgActualMinutes": 18,
+      "avgEstFee": 69.4,
+      "timeRatio": 1.06,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 1
+    },
+    {
+      "prefix": "kasv",
+      "orders": 1,
+      "avgEstMinutes": 16,
+      "avgActualMinutes": 18,
+      "avgEstFee": 65.3,
+      "timeRatio": 1.13,
+      "extraMinutesPerOrder": 2,
+      "lateRate": 1
+    },
+    {
+      "prefix": "aojz",
+      "orders": 1,
+      "avgEstMinutes": 15,
+      "avgActualMinutes": 15,
+      "avgEstFee": 61.3,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "t4dz",
+      "orders": 1,
+      "avgEstMinutes": 8,
+      "avgActualMinutes": 8,
+      "avgEstFee": 45,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "b7iy",
+      "orders": 1,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 12,
+      "avgEstFee": 45,
+      "timeRatio": 1.09,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 1
+    },
+    {
+      "prefix": "b3zg",
+      "orders": 1,
+      "avgEstMinutes": 7,
+      "avgActualMinutes": 9,
+      "avgEstFee": 45,
+      "timeRatio": 1.29,
+      "extraMinutesPerOrder": 2,
+      "lateRate": 1
+    },
+    {
+      "prefix": "d7cn",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 18,
+      "avgEstFee": 73.5,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "chbb",
+      "orders": 1,
+      "avgEstMinutes": 22,
+      "avgActualMinutes": 22,
+      "avgEstFee": 89.8,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "u28z",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 5,
+      "avgEstFee": 45,
+      "timeRatio": 0.5,
+      "extraMinutesPerOrder": -5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "d1es",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 16,
+      "avgEstFee": 45,
+      "timeRatio": 1.6,
+      "extraMinutesPerOrder": 6,
+      "lateRate": 1
+    },
+    {
+      "prefix": "cuiq",
+      "orders": 1,
+      "avgEstMinutes": 15,
+      "avgActualMinutes": 19,
+      "avgEstFee": 61.3,
+      "timeRatio": 1.27,
+      "extraMinutesPerOrder": 4,
+      "lateRate": 1
+    },
+    {
+      "prefix": "x032",
+      "orders": 1,
+      "avgEstMinutes": 21,
+      "avgActualMinutes": 20,
+      "avgEstFee": 85.8,
+      "timeRatio": 0.95,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "u9n0",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 15,
+      "avgEstFee": 73.5,
+      "timeRatio": 0.83,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "pa9q",
+      "orders": 1,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 13,
+      "avgEstFee": 57.2,
+      "timeRatio": 0.93,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "f7sy",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 19,
+      "avgEstFee": 73.5,
+      "timeRatio": 1.06,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 1
+    },
+    {
+      "prefix": "iivi",
+      "orders": 1,
+      "avgEstMinutes": 20,
+      "avgActualMinutes": 16,
+      "avgEstFee": 81.7,
+      "timeRatio": 0.8,
+      "extraMinutesPerOrder": -4,
+      "lateRate": 0
+    },
+    {
+      "prefix": "i7x3",
+      "orders": 1,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 9,
+      "avgEstFee": 53.1,
+      "timeRatio": 0.69,
+      "extraMinutesPerOrder": -4,
+      "lateRate": 0
+    },
+    {
+      "prefix": "kvmj",
+      "orders": 1,
+      "avgEstMinutes": 15,
+      "avgActualMinutes": 16,
+      "avgEstFee": 61.3,
+      "timeRatio": 1.07,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 1
+    },
+    {
+      "prefix": "xdev",
+      "orders": 1,
+      "avgEstMinutes": 22,
+      "avgActualMinutes": 18,
+      "avgEstFee": 89.8,
+      "timeRatio": 0.82,
+      "extraMinutesPerOrder": -4,
+      "lateRate": 0
+    },
+    {
+      "prefix": "qfmj",
+      "orders": 1,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 9,
+      "avgEstFee": 57.2,
+      "timeRatio": 0.64,
+      "extraMinutesPerOrder": -5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "lkl1",
+      "orders": 1,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 17,
+      "avgEstFee": 57.2,
+      "timeRatio": 1.21,
+      "extraMinutesPerOrder": 3,
+      "lateRate": 1
+    },
+    {
+      "prefix": "u1er",
+      "orders": 1,
+      "avgEstMinutes": 19,
+      "avgActualMinutes": 27,
+      "avgEstFee": 77.6,
+      "timeRatio": 1.42,
+      "extraMinutesPerOrder": 8,
+      "lateRate": 1
+    },
+    {
+      "prefix": "e1mr",
+      "orders": 1,
+      "avgEstMinutes": 7,
+      "avgActualMinutes": 16,
+      "avgEstFee": 45,
+      "timeRatio": 2.29,
+      "extraMinutesPerOrder": 9,
+      "lateRate": 1
+    },
+    {
+      "prefix": "v2sk",
+      "orders": 1,
+      "avgEstMinutes": 8,
+      "avgActualMinutes": 6,
+      "avgEstFee": 45,
+      "timeRatio": 0.75,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "flde",
+      "orders": 1,
+      "avgEstMinutes": 23,
+      "avgActualMinutes": 21,
+      "avgEstFee": 93.9,
+      "timeRatio": 0.91,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "d4gf",
+      "orders": 1,
+      "avgEstMinutes": 5,
+      "avgActualMinutes": 6,
+      "avgEstFee": 45,
+      "timeRatio": 1.2,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 1
+    },
+    {
+      "prefix": "umiu",
+      "orders": 1,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 10,
+      "avgEstFee": 57.2,
+      "timeRatio": 0.71,
+      "extraMinutesPerOrder": -4,
+      "lateRate": 0
+    },
+    {
+      "prefix": "b4ye",
+      "orders": 1,
+      "avgEstMinutes": 21,
+      "avgActualMinutes": 16,
+      "avgEstFee": 85.8,
+      "timeRatio": 0.76,
+      "extraMinutesPerOrder": -5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "b9ka",
+      "orders": 1,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 8,
+      "avgEstFee": 57.2,
+      "timeRatio": 0.57,
+      "extraMinutesPerOrder": -6,
+      "lateRate": 0
+    },
+    {
+      "prefix": "ow9j",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 10,
+      "avgEstFee": 45,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "b6ij",
+      "orders": 1,
+      "avgEstMinutes": 16,
+      "avgActualMinutes": 11,
+      "avgEstFee": 65.3,
+      "timeRatio": 0.69,
+      "extraMinutesPerOrder": -5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "uivw",
+      "orders": 1,
+      "avgEstMinutes": 16,
+      "avgActualMinutes": 12,
+      "avgEstFee": 65.3,
+      "timeRatio": 0.75,
+      "extraMinutesPerOrder": -4,
+      "lateRate": 0
+    },
+    {
+      "prefix": "f7vl",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 10,
+      "avgEstFee": 45,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "lvc6",
+      "orders": 1,
+      "avgEstMinutes": 12,
+      "avgActualMinutes": 9,
+      "avgEstFee": 49,
+      "timeRatio": 0.75,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "kcx2",
+      "orders": 1,
+      "avgEstMinutes": 24,
+      "avgActualMinutes": 23,
+      "avgEstFee": 98,
+      "timeRatio": 0.96,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "dg3k",
+      "orders": 1,
+      "avgEstMinutes": 19,
+      "avgActualMinutes": 16,
+      "avgEstFee": 77.6,
+      "timeRatio": 0.84,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "nqde",
+      "orders": 1,
+      "avgEstMinutes": 7,
+      "avgActualMinutes": 6,
+      "avgEstFee": 45,
+      "timeRatio": 0.86,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "e5ca",
+      "orders": 1,
+      "avgEstMinutes": 19,
+      "avgActualMinutes": 19,
+      "avgEstFee": 77.6,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "f1yu",
+      "orders": 1,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 13,
+      "avgEstFee": 53.1,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "d3xf",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 7,
+      "avgEstFee": 45,
+      "timeRatio": 0.7,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "rmho",
+      "orders": 1,
+      "avgEstMinutes": 12,
+      "avgActualMinutes": 9,
+      "avgEstFee": 49,
+      "timeRatio": 0.75,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "fygv",
+      "orders": 1,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 8,
+      "avgEstFee": 53.1,
+      "timeRatio": 0.62,
+      "extraMinutesPerOrder": -5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "mhuz",
+      "orders": 1,
+      "avgEstMinutes": 12,
+      "avgActualMinutes": 10,
+      "avgEstFee": 49,
+      "timeRatio": 0.83,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "f8ho",
+      "orders": 1,
+      "avgEstMinutes": 16,
+      "avgActualMinutes": 16,
+      "avgEstFee": 65.3,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "fdim",
+      "orders": 1,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 19,
+      "avgEstFee": 57.2,
+      "timeRatio": 1.36,
+      "extraMinutesPerOrder": 5,
+      "lateRate": 1
+    },
+    {
+      "prefix": "m0di",
+      "orders": 1,
+      "avgEstMinutes": 15,
+      "avgActualMinutes": 12,
+      "avgEstFee": 61.3,
+      "timeRatio": 0.8,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "xx4y",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 17,
+      "avgEstFee": 73.5,
+      "timeRatio": 0.94,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "rbtg",
+      "orders": 1,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 14,
+      "avgEstFee": 57.2,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "jzea",
+      "orders": 1,
+      "avgEstMinutes": 17,
+      "avgActualMinutes": 13,
+      "avgEstFee": 69.4,
+      "timeRatio": 0.76,
+      "extraMinutesPerOrder": -4,
+      "lateRate": 0
+    },
+    {
+      "prefix": "psw5",
+      "orders": 1,
+      "avgEstMinutes": 12,
+      "avgActualMinutes": 8,
+      "avgEstFee": 49,
+      "timeRatio": 0.67,
+      "extraMinutesPerOrder": -4,
+      "lateRate": 0
+    },
+    {
+      "prefix": "le0x",
+      "orders": 1,
+      "avgEstMinutes": 12,
+      "avgActualMinutes": 12,
+      "avgEstFee": 49,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "u2f8",
+      "orders": 1,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 9,
+      "avgEstFee": 45,
+      "timeRatio": 0.82,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "fcjl",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 16,
+      "avgEstFee": 73.5,
+      "timeRatio": 0.89,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "b1ms",
+      "orders": 1,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 22,
+      "avgEstFee": 57.2,
+      "timeRatio": 1.57,
+      "extraMinutesPerOrder": 8,
+      "lateRate": 1
+    },
+    {
+      "prefix": "x71n",
+      "orders": 1,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 15,
+      "avgEstFee": 53.1,
+      "timeRatio": 1.15,
+      "extraMinutesPerOrder": 2,
+      "lateRate": 1
+    },
+    {
+      "prefix": "tvg3",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 10,
+      "avgEstFee": 45,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "rsuv",
+      "orders": 1,
+      "avgEstMinutes": 19,
+      "avgActualMinutes": 21,
+      "avgEstFee": 77.6,
+      "timeRatio": 1.11,
+      "extraMinutesPerOrder": 2,
+      "lateRate": 1
+    },
+    {
+      "prefix": "jwsw",
+      "orders": 1,
+      "avgEstMinutes": 17,
+      "avgActualMinutes": 14,
+      "avgEstFee": 69.4,
+      "timeRatio": 0.82,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "uks1",
+      "orders": 1,
+      "avgEstMinutes": 25,
+      "avgActualMinutes": 19,
+      "avgEstFee": 102.1,
+      "timeRatio": 0.76,
+      "extraMinutesPerOrder": -6,
+      "lateRate": 0
+    },
+    {
+      "prefix": "zavu",
+      "orders": 1,
+      "avgEstMinutes": 16,
+      "avgActualMinutes": 12,
+      "avgEstFee": 65.3,
+      "timeRatio": 0.75,
+      "extraMinutesPerOrder": -4,
+      "lateRate": 0
+    },
+    {
+      "prefix": "u7rn",
+      "orders": 1,
+      "avgEstMinutes": 17,
+      "avgActualMinutes": 22,
+      "avgEstFee": 69.4,
+      "timeRatio": 1.29,
+      "extraMinutesPerOrder": 5,
+      "lateRate": 1
+    },
+    {
+      "prefix": "mdnf",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 10,
+      "avgEstFee": 45,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "g77j",
+      "orders": 1,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 10,
+      "avgEstFee": 53.1,
+      "timeRatio": 0.77,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "d3m9",
+      "orders": 1,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 16,
+      "avgEstFee": 53.1,
+      "timeRatio": 1.23,
+      "extraMinutesPerOrder": 3,
+      "lateRate": 1
+    },
+    {
+      "prefix": "jtdv",
+      "orders": 1,
+      "avgEstMinutes": 12,
+      "avgActualMinutes": 12,
+      "avgEstFee": 49,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "k0li",
+      "orders": 1,
+      "avgEstMinutes": 22,
+      "avgActualMinutes": 20,
+      "avgEstFee": 89.8,
+      "timeRatio": 0.91,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "tzgn",
+      "orders": 1,
+      "avgEstMinutes": 16,
+      "avgActualMinutes": 15,
+      "avgEstFee": 65.3,
+      "timeRatio": 0.94,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "ztuu",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 17,
+      "avgEstFee": 73.5,
+      "timeRatio": 0.94,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "ba8o",
+      "orders": 1,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 8,
+      "avgEstFee": 53.1,
+      "timeRatio": 0.62,
+      "extraMinutesPerOrder": -5,
+      "lateRate": 0
+    },
+    {
+      "prefix": "zyth",
+      "orders": 1,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 9,
+      "avgEstFee": 45,
+      "timeRatio": 0.82,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "zudi",
+      "orders": 1,
+      "avgEstMinutes": 29,
+      "avgActualMinutes": 23,
+      "avgEstFee": 118.4,
+      "timeRatio": 0.79,
+      "extraMinutesPerOrder": -6,
+      "lateRate": 0
+    },
+    {
+      "prefix": "f2vi",
+      "orders": 1,
+      "avgEstMinutes": 12,
+      "avgActualMinutes": 10,
+      "avgEstFee": 49,
+      "timeRatio": 0.83,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "kpxo",
+      "orders": 1,
+      "avgEstMinutes": 7,
+      "avgActualMinutes": 10,
+      "avgEstFee": 45,
+      "timeRatio": 1.43,
+      "extraMinutesPerOrder": 3,
+      "lateRate": 1
+    },
+    {
+      "prefix": "js00",
+      "orders": 1,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 11,
+      "avgEstFee": 57.2,
+      "timeRatio": 0.79,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "d7sa",
+      "orders": 1,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 16,
+      "avgEstFee": 57.2,
+      "timeRatio": 1.14,
+      "extraMinutesPerOrder": 2,
+      "lateRate": 1
+    },
+    {
+      "prefix": "d8dq",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 17,
+      "avgEstFee": 45,
+      "timeRatio": 1.7,
+      "extraMinutesPerOrder": 7,
+      "lateRate": 1
+    },
+    {
+      "prefix": "prjy",
+      "orders": 1,
+      "avgEstMinutes": 5,
+      "avgActualMinutes": 9,
+      "avgEstFee": 45,
+      "timeRatio": 1.8,
+      "extraMinutesPerOrder": 4,
+      "lateRate": 1
+    },
+    {
+      "prefix": "n9c5",
+      "orders": 1,
+      "avgEstMinutes": 16,
+      "avgActualMinutes": 14,
+      "avgEstFee": 65.3,
+      "timeRatio": 0.88,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "izg1",
+      "orders": 1,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 8,
+      "avgEstFee": 45,
+      "timeRatio": 0.73,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "u3x6",
+      "orders": 1,
+      "avgEstMinutes": 8,
+      "avgActualMinutes": 19,
+      "avgEstFee": 45,
+      "timeRatio": 2.38,
+      "extraMinutesPerOrder": 11,
+      "lateRate": 1
+    },
+    {
+      "prefix": "d4fc",
+      "orders": 1,
+      "avgEstMinutes": 14,
+      "avgActualMinutes": 17,
+      "avgEstFee": 57.2,
+      "timeRatio": 1.21,
+      "extraMinutesPerOrder": 3,
+      "lateRate": 1
+    },
+    {
+      "prefix": "b1kl",
+      "orders": 1,
+      "avgEstMinutes": 13,
+      "avgActualMinutes": 14,
+      "avgEstFee": 53.1,
+      "timeRatio": 1.08,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 1
+    },
+    {
+      "prefix": "pp0i",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 16,
+      "avgEstFee": 73.5,
+      "timeRatio": 0.89,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "veqp",
+      "orders": 1,
+      "avgEstMinutes": 8,
+      "avgActualMinutes": 9,
+      "avgEstFee": 45,
+      "timeRatio": 1.13,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 1
+    },
+    {
+      "prefix": "glhr",
+      "orders": 1,
+      "avgEstMinutes": 8,
+      "avgActualMinutes": 12,
+      "avgEstFee": 45,
+      "timeRatio": 1.5,
+      "extraMinutesPerOrder": 4,
+      "lateRate": 1
+    },
+    {
+      "prefix": "cmb2",
+      "orders": 1,
+      "avgEstMinutes": 9,
+      "avgActualMinutes": 6,
+      "avgEstFee": 45,
+      "timeRatio": 0.67,
+      "extraMinutesPerOrder": -3,
+      "lateRate": 0
+    },
+    {
+      "prefix": "b1fo",
+      "orders": 1,
+      "avgEstMinutes": 11,
+      "avgActualMinutes": 10,
+      "avgEstFee": 45,
+      "timeRatio": 0.91,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "b3lc",
+      "orders": 1,
+      "avgEstMinutes": 20,
+      "avgActualMinutes": 16,
+      "avgEstFee": 81.7,
+      "timeRatio": 0.8,
+      "extraMinutesPerOrder": -4,
+      "lateRate": 0
+    },
+    {
+      "prefix": "dfe1",
+      "orders": 1,
+      "avgEstMinutes": 17,
+      "avgActualMinutes": 19,
+      "avgEstFee": 69.4,
+      "timeRatio": 1.12,
+      "extraMinutesPerOrder": 2,
+      "lateRate": 1
+    },
+    {
+      "prefix": "d4vj",
+      "orders": 1,
+      "avgEstMinutes": 5,
+      "avgActualMinutes": 4,
+      "avgEstFee": 45,
+      "timeRatio": 0.8,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "ou2a",
+      "orders": 1,
+      "avgEstMinutes": 12,
+      "avgActualMinutes": 11,
+      "avgEstFee": 49,
+      "timeRatio": 0.92,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "o0vw",
+      "orders": 1,
+      "avgEstMinutes": 18,
+      "avgActualMinutes": 14,
+      "avgEstFee": 73.5,
+      "timeRatio": 0.78,
+      "extraMinutesPerOrder": -4,
+      "lateRate": 0
+    },
+    {
+      "prefix": "ujlm",
+      "orders": 1,
+      "avgEstMinutes": 9,
+      "avgActualMinutes": 10,
+      "avgEstFee": 45,
+      "timeRatio": 1.11,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 1
+    },
+    {
+      "prefix": "m0yp",
+      "orders": 1,
+      "avgEstMinutes": 7,
+      "avgActualMinutes": 6,
+      "avgEstFee": 45,
+      "timeRatio": 0.86,
+      "extraMinutesPerOrder": -1,
+      "lateRate": 0
+    },
+    {
+      "prefix": "l8yf",
+      "orders": 1,
+      "avgEstMinutes": 16,
+      "avgActualMinutes": 16,
+      "avgEstFee": 65.3,
+      "timeRatio": 1,
+      "extraMinutesPerOrder": 0,
+      "lateRate": 0
+    },
+    {
+      "prefix": "e8ak",
+      "orders": 1,
+      "avgEstMinutes": 7,
+      "avgActualMinutes": 5,
+      "avgEstFee": 45,
+      "timeRatio": 0.71,
+      "extraMinutesPerOrder": -2,
+      "lateRate": 0
+    },
+    {
+      "prefix": "h05a",
+      "orders": 1,
+      "avgEstMinutes": 10,
+      "avgActualMinutes": 11,
+      "avgEstFee": 45,
+      "timeRatio": 1.1,
+      "extraMinutesPerOrder": 1,
+      "lateRate": 1
+    }
+  ]
+}
