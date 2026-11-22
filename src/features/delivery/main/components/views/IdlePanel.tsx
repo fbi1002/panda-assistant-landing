@@ -34,6 +34,11 @@ export interface IdlePanelProps {
     perHour: number;
     /** 例：「法定下限 $90 · 已達標」。 */
     legalSummary: string;
+    /** 目標每分鐘收入（元/分）：取代專法下已失效的「倍率」欄。 */
+    targetPerMinute: number;
+    setTargetPerMinute: React.Dispatch<React.SetStateAction<number>>;
+    /** 專法法定每分鐘地板（4.0833）；目標低於它要標紅。 */
+    legalPerMinute: number;
     onStart: () => void;
     onClear: () => void;
 }
@@ -62,11 +67,27 @@ export const IdlePanel = ({
     perMinute,
     perHour,
     legalSummary,
+    targetPerMinute,
+    setTargetPerMinute,
+    legalPerMinute,
     onStart,
     onClear,
 }: IdlePanelProps) => {
     const hasQuote = Number(feeInput || 0) > 0;
     const hasMinutes = Number(estTimeInput || 0) > 0;
+
+    /** 輸入框保留使用者打字的原樣（允許「4.」這種中間狀態），數值另外夾在 0.5–99。 */
+    const [targetDraft, setTargetDraft] = React.useState(() => String(targetPerMinute));
+    const handleTargetChange = (raw: string) => {
+        const cleaned = raw.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1').slice(0, 5);
+        setTargetDraft(cleaned);
+        const parsed = Number(cleaned);
+        if (Number.isFinite(parsed) && parsed >= 0.5 && parsed <= 99) setTargetPerMinute(parsed);
+    };
+
+    const targetBelowFloor = targetPerMinute < legalPerMinute;
+    const gap = perMinute - targetPerMinute;
+    const allowedMinutes = targetPerMinute > 0 ? Number(feeInput || 0) / targetPerMinute : 0;
 
     return (
         <div className="space-y-2.5">
@@ -75,6 +96,36 @@ export const IdlePanel = ({
                     今日 <b className="text-foreground">{dayOrders}</b> 單 · <b className="text-foreground">${dayTotal.toFixed(0)}</b>
                 </span>
                 <span className="truncate">{vehicleName}</span>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-input/70 bg-card/85 px-2.5 py-1.5">
+                <div className="flex shrink-0 items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-muted-foreground">目標</span>
+                    <Input
+                        type="tel"
+                        inputMode="decimal"
+                        aria-label="目標每分鐘收入（元/分）"
+                        className="h-7 w-14 rounded-lg border-input bg-background px-1 text-center text-sm font-black shadow-none"
+                        value={targetDraft}
+                        onChange={(event) => handleTargetChange(event.target.value)}
+                    />
+                    <span className="text-[11px] font-semibold text-muted-foreground">元/分</span>
+                </div>
+                <div className="min-w-0 text-right text-[11px] font-bold leading-tight">
+                    {targetBelowFloor && (
+                        <div className="text-[10px] font-black text-destructive">低於法定 {legalPerMinute.toFixed(2)}</div>
+                    )}
+                    {hasQuote && hasMinutes ? (
+                        <div>
+                            <span className={gap >= 0 ? 'text-foreground' : 'text-destructive'}>{perMinute.toFixed(2)} 元/分</span>
+                            <span className="mx-1 text-muted-foreground">·</span>
+                            <span className={gap >= 0 ? 'text-foreground' : 'text-destructive'}>{allowedMinutes.toFixed(1)} 分內</span>
+                            {gap < 0 && <span className="ml-1 text-destructive">差 {Math.abs(gap).toFixed(2)}</span>}
+                        </div>
+                    ) : (
+                        <span className="text-muted-foreground">{hasQuote ? '待填預估分鐘' : '待輸入金額'}</span>
+                    )}
+                </div>
             </div>
 
             <Card className="border-primary/20 bg-card/95 shadow-[0_16px_36px_rgba(15,23,42,0.10)]">

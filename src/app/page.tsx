@@ -225,6 +225,9 @@ const writeJson = (key: string, value: unknown) => {
   }
 };
 
+/** 目標每分鐘收入（元/分）的儲存鍵；取代專法下已失效的「倍率」。 */
+const TARGET_PER_MINUTE_KEY = 'panda-helper:target-per-minute';
+
 const formatStopwatch = (seconds: number) => {
   const safe = Math.max(0, Math.floor(seconds));
   const mm = String(Math.floor(safe / 60)).padStart(2, '0');
@@ -243,6 +246,11 @@ export default function DeliveryDashboard() {
   const [estTimeInput, setEstTimeInput] = useState('');
   const [batchCount, setBatchCount] = useState(1);
   const [multiplierBaseFeeInput, setMultiplierBaseFeeInput] = useState('');
+  /**
+   * 目標每分鐘收入（元/分）：取代專法下已失效的「倍率」欄。
+   * 預設 4.5 高於法定地板 4.0833，低於地板時 UI 會標紅提醒。
+   */
+  const [targetPerMinute, setTargetPerMinute] = useState(4.5);
   const [blacklistCheckInput, setBlacklistCheckInput] = useState('');
   /** 訊息頁的單號：照原輸入保留前導零與英數字，不做數字正規化。 */
   const [messageOrderNumber, setMessageOrderNumber] = useState('');
@@ -366,6 +374,17 @@ export default function DeliveryDashboard() {
     if (!hydrated) return;
     writeJson(DATA_KEY, data);
   }, [data, hydrated]);
+
+  // 目標每分鐘收入：使用者的個人門檻，單獨存放（不隨資料快照走）
+  useEffect(() => {
+    const stored = readJson<number>(TARGET_PER_MINUTE_KEY);
+    if (typeof stored === 'number' && Number.isFinite(stored) && stored > 0) setTargetPerMinute(stored);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    writeJson(TARGET_PER_MINUTE_KEY, targetPerMinute);
+  }, [targetPerMinute, hydrated]);
 
   // 介面與字體縮放：Tailwind 以 rem 為單位，調整 <html> font-size 就會整體放大縮小
   // （含間距與按鈕高度），避免出現「字變大但按鈕沒變」的破版。
@@ -1416,6 +1435,9 @@ export default function DeliveryDashboard() {
             perMinute={draftCpm}
             perHour={draftCpm * 60}
             legalSummary={legalSummary}
+            targetPerMinute={targetPerMinute}
+            setTargetPerMinute={setTargetPerMinute}
+            legalPerMinute={rules.legalPerMinuteRate}
             onStart={handleStartDelivery}
             onClear={handleClearInputs}
           >
