@@ -64,6 +64,12 @@ public class HudOverlayService extends Service {
     private static final Deque<String> RECENT_ACTIONS = new ArrayDeque<>();
     private static volatile int uiAppliedSeq = 0;
     private static volatile long lastPayloadAt = 0L;
+    /**
+     * 主程式（WebView）超過這個時間沒有送新 payload，就判定「App 被系統凍結／休眠」。
+     * 實測：Android 會把背景 App（含 WebView 的 JS 計時器）凍結，HUD 按了會排隊但沒人處理，
+     * 使用者看到的現象就是「HUD 當機、回主頁才恢復」。
+     */
+    private static final long STALE_PAYLOAD_MS = 20_000L;
 
     public static synchronized JSONObject consumeAction() {
         JSONObject action = ACTIONS.pollFirst();
@@ -104,10 +110,31 @@ public class HudOverlayService extends Service {
             Log.w(TAG, "openMainApp failed", error);
         }
     }
+    /** 主程式是否已經很久沒送 payload（背景被凍結的判斷）。 */
+    private boolean isPayloadStale() {
+        return lastPayloadAt > 0 && System.currentTimeMillis() - lastPayloadAt > STALE_PAYLOAD_MS;
+    }
+    private final android.os.Handler heartbeatHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable heartbeat = new Runnable() {
+        @Override
+        public void run() {
+            // 背景時 WebView 的計時器會被節流；定期廣播讓 JS 有機會被喚起補送 payload。
+            Intent nudge = new Intent(BROADCAST_EVENT).setPackage(getPackageName());
+            nudge.putExtra("type", "heartbeat");
+            sendBroadcast(nudge);
+            heartbeatHandler.postDelayed(this, 10_000L);
+        }
+    };
     private void pushAction(String action) {
         // 診斷用：logcat 可直接看到 HUD 送出什麼、當時認為第幾單／共幾單、是不是最後一單。
         Log.i(TAG, "pushAction action=" + action + " leg=" + optimisticLeg + "/" + optimisticTotal
                 + " lastLeg=" + lastLeg + " orderId=" + activeOrderId);
+        // 休眠偵測：長時間沒收到 payload 就先把主程式叫回前景，
+        // 否則動作只會排在佇列裡、JS 永遠不會被喚醒（使用者感受＝當機）。
+        if (isPayloadStale()) {
+            Log.w(TAG, "pushAction: payload stale, waking main app before queueing");
+            openMainApp();
+        }
         JSONObject item = enqueueAction(action, null, activeOrderId);
         if (item == null) return;
         // A2-lite：先在原生端把「按下去之後應該長什麼樣」畫出來（不等 WebView），
@@ -461,6 +488,14 @@ public class HudOverlayService extends Service {
             if (pendingSync) {
                 line.append(" ｜ 待同步");
             }
+            // 主程式被系統凍結時，明確告訴使用者「不是壞掉，是 App 睡了」，避免誤以為按鈕失效。
+            if (isPayloadStale()) {
+                line.append(" ｜ ⚠ 主程式休眠");
+            }
+            // 動作排隊卻沒人消費 → 直接告知「有 N 筆卡住」，而不是讓使用者以為按鍵壞了。
+            if (!ACTIONS.isEmpty()) {
+                line.append(" ｜ 佇列 ").append(ACTIONS.size()).append(" 筆待處理");
+            }
             efficiencyView.setText(line.toString());
         }
         if (distanceView != null) {
@@ -549,6 +584,10 @@ public class HudOverlayService extends Service {
             attachDrag(overlayView);
             mainHandler.removeCallbacks(overlayHealthCheck);
             mainHandler.postDelayed(overlayHealthCheck, 3000);
+            // 浮窗顯示期間定期叫醒 JS：背景 WebView 的計時器會被節流，
+            // 沒有這個心跳，payload 與動作就可能整個停住（使用者感受＝HUD 當機）。
+            heartbeatHandler.removeCallbacks(heartbeat);
+            heartbeatHandler.postDelayed(heartbeat, 10_000L);
         } catch (Exception error) {
             Log.e(TAG, "addView failed", error);
             removeOverlay();
@@ -570,6 +609,7 @@ public class HudOverlayService extends Service {
             overlayView = null;
         }
         renderedMode = null;
+        heartbeatHandler.removeCallbacks(heartbeat);
         mainHandler.removeCallbacks(overlayHealthCheck);
         renderedState = null;
         removeEditor();

@@ -1143,6 +1143,12 @@ export default function DeliveryDashboard() {
 
   // HUD payload 的序號與共用欄位：seq 每次推送遞增，原生端可據此丟棄過期 payload。
   const hudSeqRef = useRef(0);
+  /**
+   * 回到前景時立刻把最新狀態推給原生端。
+   * 背景期間 Android 會凍結 WebView，原生端因此收不到 payload；
+   * 少了這一步，HUD 會一直顯示「主程式休眠」與舊資料，直到下一次狀態變化。
+   */
+  const forceHudSyncRef = useRef<() => void>(() => {});
   const hudShownRef = useRef(false);
   const hudSeedBase = useMemo<Omit<HudPayloadSeed, 'hudPayloadSeq'>>(
     () => ({
@@ -1284,6 +1290,14 @@ export default function DeliveryDashboard() {
     ]
   );
 
+  forceHudSyncRef.current = () => {
+    hudSeqRef.current += 1;
+    void updateHud(buildHudUpdatePayload(
+      { ...hudSeedBase, hudPayloadSeq: hudSeqRef.current },
+      hudDisplay
+    )).catch(() => {});
+  };
+
   useEffect(() => {
     if (!hydrated || !isAndroidNative()) return;
     // A1（2026-11-16 使用者選定）：HUD 只在「離開主頁」時出現。
@@ -1344,7 +1358,11 @@ export default function DeliveryDashboard() {
     void refreshHudPermission().catch(() => setHudError(true));
     const listener = addAppStateListener(({ isActive }) => {
       setIsBackground(!isActive);
-      if (isActive) void refreshHudPermission().catch(() => setHudError(true));
+      if (isActive) {
+        void refreshHudPermission().catch(() => setHudError(true));
+        // 回前景：補送一次最新 payload，清掉原生端的「主程式休眠」判定。
+        forceHudSyncRef.current();
+      }
     });
     return () => {
       void listener.then((handle) => handle.remove());
