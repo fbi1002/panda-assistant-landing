@@ -27,6 +27,8 @@ export interface HistoryViewProps {
     handleExportCSV: () => void;
     handleNewShift: () => void;
     handleUpdateRun: (runId: string, patch: { fee?: number; durationSeconds?: number; platformPaid?: number }) => void;
+    /** 修正「單筆」金額（連動重算整趟與補足）。 */
+    handleUpdateOrderFee: (runId: string, orderIndex: number, fee: number) => void;
     handleDeleteRun: (runId: string) => void;
     onlineSeconds: number;
     idleSeconds: number;
@@ -54,6 +56,7 @@ export const HistoryView = ({
     handleExportCSV,
     handleNewShift,
     handleUpdateRun,
+    handleUpdateOrderFee,
     handleDeleteRun,
     onlineSeconds,
     idleSeconds,
@@ -128,6 +131,9 @@ export const HistoryView = ({
     const [editFee, setEditFee] = useState('');
     const [editMinutes, setEditMinutes] = useState('');
     const [editPaid, setEditPaid] = useState('');
+    /** 目前正在修正哪一筆單（key = runId#index）與其暫存金額。 */
+    const [editingOrderKey, setEditingOrderKey] = useState<string | null>(null);
+    const [editOrderFee, setEditOrderFee] = useState('');
 
     /** 只允許一個小數點、最多 6 位整數與 2 位小數（避免出現 `150.135` 這種輸入）。 */
     const normalizeEditAmount = (value: string): string => {
@@ -837,6 +843,46 @@ export const HistoryView = ({
                                                                             </div>
                                                                         <div className="mt-0.5 text-[10px] text-muted-foreground">接單 {order.acceptedAt ? formatReconTimestamp(order.acceptedAt).slice(11) : "--"} 完成 {order.completedAt ? formatReconTimestamp(order.completedAt).slice(11) : "--"}</div>
                                                                         </div>
+                                                                        {editingOrderKey === `${run.id}#${index}` ? (
+                                                                            <div className="mt-1 flex items-center gap-1">
+                                                                                <Input
+                                                                                    inputMode="decimal"
+                                                                                    className="h-7 text-xs"
+                                                                                    value={editOrderFee}
+                                                                                    onChange={(event) => setEditOrderFee(normalizeEditAmount(event.target.value))}
+                                                                                    placeholder="正確金額"
+                                                                                />
+                                                                                <Button
+                                                                                    size="sm"
+                                                                                    className="h-7 px-2 text-[11px]"
+                                                                                    onClick={() => {
+                                                                                        handleUpdateOrderFee(run.id, index, Number(editOrderFee));
+                                                                                        setEditingOrderKey(null);
+                                                                                    }}
+                                                                                >
+                                                                                    儲存
+                                                                                </Button>
+                                                                                <Button
+                                                                                    size="sm"
+                                                                                    variant="outline"
+                                                                                    className="h-7 px-2 text-[11px]"
+                                                                                    onClick={() => setEditingOrderKey(null)}
+                                                                                >
+                                                                                    取消
+                                                                                </Button>
+                                                                            </div>
+                                                                        ) : (
+                                                                            <button
+                                                                                type="button"
+                                                                                className="mt-1 text-[10px] font-semibold text-primary underline"
+                                                                                onClick={() => {
+                                                                                    setEditingOrderKey(`${run.id}#${index}`);
+                                                                                    setEditOrderFee(String(Number(order.fee || 0).toFixed(2)));
+                                                                                }}
+                                                                            >
+                                                                                修正金額
+                                                                            </button>
+                                                                        )}
                                                                     </div>
                                                                 ))}
                                                             </div>

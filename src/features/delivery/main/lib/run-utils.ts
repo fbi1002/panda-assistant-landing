@@ -185,17 +185,17 @@ export const HISTORY_CSV_HEADER = [
   '趟次ID',
   '趟次時間',
   '趟次內的第幾單',
-  '單筆收入',
+  '預估報酬',
   '花費時間(秒)',
   '單筆效益(元/分)',
   '服務分鐘',
   '法定下限',
-  '平台報價',
-  '下限差額',
+  '實拿報酬',
+  '平台補足金額',
   '接單時間',
   '完成時間',
   '趟次總單數',
-  '趟次總收入',
+  '趟次實拿合計',
   '趟次總時間(秒)',
   '趟次總效益(元/分)',
   '里程(km)',
@@ -472,3 +472,48 @@ export const buildRunBreakdown = (
       completedAt: order.completedAt,
     };
   });
+/**
+ * 修正「單筆」金額並重算整趟（戰績頁的「修正金額」用）。
+ *
+ * 為什麼需要：實機曾因 HUD 輸入串接把 45 + 53.09 記成 4553.09，
+ * 使用者只能改「整趟收入」，訂單拆分與匯出仍是錯的。這裡以單筆為單位修正，
+ * 並把整趟的 estimatedReward／actualReward／payoutAdjustment／cpm／netProfit 一起重算。
+ */
+export const updateBreakdownOrderFee = (
+  run: Run,
+  orderIndex: number,
+  nextFee: number,
+  rules: RateRules = ACTIVE_RATE_RULES
+): Run => {
+  const breakdown = (run.breakdown ?? []).map((item, index) => {
+    if (index !== orderIndex) return item;
+    const fee = Math.max(0, Math.round((Number(nextFee) || 0) * 100) / 100);
+    const duration = Math.max(0, Math.round(Number(item.duration) || 0));
+    const legalMinimum = minimumBasicRewardForOrder(duration, rules);
+    const payout = calcOrderPayout(fee, duration, rules).payout;
+    return {
+      ...item,
+      fee,
+      cpm: duration > 0 ? payout / (duration / 60) : 0,
+      legalMinimum,
+      payout,
+      shortfall: Math.max(0, Math.round((legalMinimum - fee) * 100) / 100),
+    };
+  });
+  const round2 = (value: number) => Math.round(value * 100) / 100;
+  const totalFee = round2(breakdown.reduce((sum, item) => sum + (Number(item.fee) || 0), 0));
+  const actualReward = round2(
+    breakdown.reduce((sum, item) => sum + (Number(item.payout ?? item.fee) || 0), 0)
+  );
+  const duration = Math.max(0, Math.round(Number(run.duration) || 0));
+  return {
+    ...run,
+    breakdown,
+    fee: totalFee,
+    cpm: duration > 0 ? totalFee / (duration / 60) : 0,
+    estimatedReward: totalFee,
+    actualReward,
+    payoutAdjustment: Math.max(0, round2(actualReward - totalFee)),
+    netProfit: round2(totalFee - (Number(run.variableCostTotal) || 0)),
+  };
+};

@@ -81,6 +81,7 @@ import {
   formatRunTimeLabel,
   normalizeMoneyInputDisplay,
   resolveAddOnModalDefaults,
+  updateBreakdownOrderFee,
   splitFeeAcrossOrders,
 } from '@/features/delivery/main/lib/run-utils';
 import { describeTimeEstimateBasis, estimateMinutesFromFee, estimateP80Minutes, estimateP90Minutes, storeTimeRatio } from '@/features/delivery/main/lib/time-estimate';
@@ -1264,6 +1265,21 @@ export default function DeliveryDashboard() {
     [patchData]
   );
 
+  /**
+   * 修正單筆金額（戰績 → 展開一趟 → 修正金額）。
+   * 會連動重算：該單 cpm／法定下限／補足，以及整趟收入、實拿、補差、cpm、淨利。
+   */
+  const handleUpdateOrderFee = useCallback(
+    (runId: string, orderIndex: number, fee: number) => {
+      patchData((prev) => ({
+        ...prev,
+        history: prev.history.map((run) =>
+          run.id === runId ? updateBreakdownOrderFee(run as Run, orderIndex, fee, rules) : run
+        ),
+      }));
+    },
+    [patchData, rules],
+  );
   const handleDeleteRun = useCallback((runId: string) => {
     setData((prev) => ({ ...prev, history: prev.history.filter((run) => run.id !== runId) }));
   }, []);
@@ -1962,6 +1978,7 @@ export default function DeliveryDashboard() {
             }}
             handleNewShift={handleNewShift}
             handleUpdateRun={handleUpdateRun}
+            handleUpdateOrderFee={handleUpdateOrderFee}
             handleDeleteRun={handleDeleteRun}
             onlineSeconds={data.onlineSeconds}
             idleSeconds={data.idleSeconds}
