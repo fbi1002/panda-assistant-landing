@@ -97,3 +97,26 @@ fs.writeFileSync(path.resolve(out), `${JSON.stringify(payload, null, 2)}\n`, 'ut
 console.log(`已寫入 ${out}：${rows.length} 筆、${payload.dates.length} 天`);
 for (const band of payload.hours) console.log(`  ${band.label}：${band.orders} 筆，平均 ${band.avgMinutes} 分、P80 ${band.p80Minutes} 分`);
 for (const band of payload.feeBands) console.log(`  金額 ${band.label}：${band.orders} 筆，平均 ${band.avgMinutes} 分、P80 ${band.p80Minutes} 分`);
+
+/*
+ * 就緒判準（給「要不要把戰績併進模型」用）：
+ * - 至少跨 5 天（避免同一天的天氣／時段偏差）
+ * - 每個要用的時段至少 20 筆（現在只用「早/午/午後/晚」四個常跑時段）
+ * 兩條都成立才建議併入，並且以權重 0.3 起跳。
+ */
+const READY_DAYS = 5;
+const READY_PER_BAND = 20;
+const activeBands = payload.hours.filter((band) => band.orders >= 3);
+const thinBands = activeBands.filter((band) => band.orders < READY_PER_BAND);
+const daysShort = Math.max(0, READY_DAYS - payload.dates.length);
+const bandsShort = thinBands.map((band) => `${band.label}(還差 ${READY_PER_BAND - band.orders})`);
+
+console.log('\n== 併入模型的就緒度 ==');
+console.log(`  天數：${payload.dates.length} / ${READY_DAYS}${daysShort > 0 ? `（還差 ${daysShort} 天）` : ' ✔'}`);
+if (bandsShort.length === 0) {
+  console.log(`  各時段樣本：都 ≥ ${READY_PER_BAND} 筆 ✔`);
+} else {
+  console.log(`  樣本不足的時段：${bandsShort.join('、')}`);
+}
+const ready = daysShort === 0 && bandsShort.length === 0;
+console.log(ready ? '  → 可以併入模型（權重 0.3 起）' : '  → 還不要併入（繼續累積）');
