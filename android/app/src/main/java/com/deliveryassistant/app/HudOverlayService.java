@@ -1436,11 +1436,13 @@ public class HudOverlayService extends Service {
      */
     /** 本單還剩幾分鐘（用預計分鐘 - 已服務，最少 0）。 */
     private int remainingLegMinutes(long elapsedSeconds) {
-        if (legEstMinutes <= 0) return 0;
+        // 剩餘以「模型預估（P80）」為基準；沒有模型值時才退回平台 ETA。
+        int basisMinutes = legModelMinutes > 0 ? legModelMinutes : legEstMinutes;
+        if (basisMinutes <= 0) return 0;
         long whole = elapsedSeconds / 60L;
         long remainder = elapsedSeconds % 60L;
         long minutesServed = whole + (remainder >= 30 ? 1 : 0);
-        return (int) Math.max(0L, legEstMinutes - minutesServed);
+        return (int) Math.max(0L, basisMinutes - minutesServed);
     }
 
     /**
@@ -1459,7 +1461,7 @@ public class HudOverlayService extends Service {
      */
     private void updateMetricPills(long elapsedSeconds) {
         if (metricsRow != null) {
-            metricsRow.setVisibility(legEstMinutes > 0 ? View.VISIBLE : View.GONE);
+            metricsRow.setVisibility(legEstMinutes > 0 || legModelMinutes > 0 ? View.VISIBLE : View.GONE);
         }
         int remaining = remainingLegMinutes(elapsedSeconds);
         long whole = elapsedSeconds / 60L;

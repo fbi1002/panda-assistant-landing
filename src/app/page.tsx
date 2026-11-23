@@ -1518,12 +1518,17 @@ export default function DeliveryDashboard() {
       legEstimateText: appState === 'running' && activeOrder && activeOrder.fee > 0
         ? `預估 $${activeOrder.fee.toFixed(2)}`
         : '',
-      // 本單預估分鐘與 P80：HUD 直接顯示「剩幾分鐘」「八成會在幾分鐘內」。
+      // 本單預估分鐘（平台）與模型預估。
       legEstMinutes: appState === 'running' && activeOrder ? Math.max(1, activeOrder.estTime) : 0,
-      // 模型預估（金額×費率反推，P50）：HUD 要跟「平台 ETA」分開顯示。
+      /*
+       * 模型預估＝金額帶的實際分鐘 P80（2026-11-23 使用者指定）。
+       * 例：45 元 → 14 分、110 元 → 28 分，直接來自 816 筆報酬明細，
+       * 不是用「金額 ÷ 4.0833」回推的公式值（公式值只是平台地板的換算）。
+       */
       legModelMinutes: appState === 'running' && activeOrder && activeOrder.fee > 0
-        ? Math.max(1, Math.round(estimateMinutesFromFee(activeOrder.fee, rules)))
+        ? estimateP80Minutes(activeOrder.fee)
         : 0,
+      // 同一組 P80 也用來當 HUD 的落後警示門檻。
       legP80Minutes: appState === 'running' && activeOrder && activeOrder.fee > 0
         ? estimateP80Minutes(activeOrder.fee)
         : 0,
@@ -2155,7 +2160,7 @@ export default function DeliveryDashboard() {
                 placeholder="11"
               />
               <p className="text-[11px] text-muted-foreground">
-                自動依金額估算（{describeTimeEstimateBasis(rules)}），可手動改。模型預估 {estimateMinutesFromFee(parseFeeInput(addOnDraft.feeInput, settings.feeInputCents), rules)} 分（依報酬明細與店家係數）。
+                自動依金額估算（{describeTimeEstimateBasis(rules)}），可手動改。模型預估 {estimateP80Minutes(parseFeeInput(addOnDraft.feeInput, settings.feeInputCents))} 分（你 816 筆明細的 P80）。
               </p>
             </div>
 
