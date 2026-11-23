@@ -56,6 +56,8 @@ public class HudOverlayService extends Service {
     public static final String ACTION_HIDE = "com.deliveryassistant.app.HUD_HIDE";
     /** 除錯／自動化用：把 HUD 與按鈕的螢幕座標寫進 logcat（tag=HUD_BOUNDS）。 */
     public static final String ACTION_DUMP_BOUNDS = "com.deliveryassistant.app.HUD_DUMP_BOUNDS";
+    /** 前端取消跑單時通知 HUD：原生狀態已歸零，畫面要回待命。 */
+    public static final String ACTION_ENGINE_RESET = "com.deliveryassistant.app.HUD_ENGINE_RESET";
     public static final String EXTRA_PAYLOAD = "payload";
     public static final String BROADCAST_EVENT = "com.deliveryassistant.app.HUD_EVENT";
 
@@ -535,6 +537,24 @@ public class HudOverlayService extends Service {
             } else if (ACTION_UPDATE.equals(action)) {
                 applyPayload(payload);
                 showOverlay();
+            } else if (ACTION_ENGINE_RESET.equals(action)) {
+                /*
+                 * 取消跑單：引擎已 reset，但 HUD 若還握著舊的 running payload，
+                 * 回桌面就會看到「完成配送」（實機回報要再按一次）。
+                 * 這裡直接把顯示層打回待命並重畫。
+                 */
+                hudState = "idle";
+                nativeLegText = "";
+                legEstMinutes = 0;
+                legModelMinutes = 0;
+                legP80Minutes = 0;
+                legP90Minutes = 0;
+                legAcceptedAtMs = 0;
+                if (engine == null) engine = DeliveryEngine.get(this);
+                broadcastEngineSnapshot(engine.snapshot());
+                if (overlayView != null) {
+                    showOverlay();
+                }
             } else if (ACTION_DUMP_BOUNDS.equals(action)) {
                 dumpBounds();
             } else if (ACTION_HIDE.equals(action)) {

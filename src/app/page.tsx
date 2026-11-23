@@ -1043,6 +1043,12 @@ export default function DeliveryDashboard() {
       hasGpsFixBefore: hasGpsFix,
       distanceResetUsedBefore: distanceResetUsed,
     };
+    /*
+     * 取消＝這一趟不存在：原生引擎也要歸零。
+     * 否則 HUD 每次顯示都會採用引擎的舊快照（running），
+     * 使用者回桌面就看到「完成配送」，得再按一次才回到待命（實機回報）。
+     */
+    void resetEngineState().catch(() => {});
     resetRunState();
     setPendingUndo(snapshot);
   }, [appState, currentLegIndex, distanceResetUsed, hasGpsFix, orders, resetRunState, runDistanceKm, runStartTime]);

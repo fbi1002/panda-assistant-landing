@@ -485,6 +485,13 @@ public class MainActivity extends AppCompatActivity {
             }
             case "resetEngine": {
                 DeliveryEngine.get(this).reset(null);
+                // 通知 HUD 把畫面打回待命（否則會留著舊的「完成配送」）。
+                try {
+                    Intent resetIntent = new Intent(this, HudOverlayService.class);
+                    resetIntent.setAction(HudOverlayService.ACTION_ENGINE_RESET);
+                    startService(resetIntent);
+                } catch (Exception ignored) {
+                }
                 resolveBridge(id, true, DeliveryEngine.get(this).snapshot().toJson().toString());
                 return;
             }
