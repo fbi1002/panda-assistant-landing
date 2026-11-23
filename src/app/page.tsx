@@ -2149,7 +2149,7 @@ export default function DeliveryDashboard() {
                 placeholder="11"
               />
               <p className="text-[11px] text-muted-foreground">
-                自動依金額估算（{describeTimeEstimateBasis(rules)}），可手動改。八成會在 {estimateP80Minutes(parseFeeInput(addOnDraft.feeInput, settings.feeInputCents)) || 0} 分內完成。
+                自動依金額估算（{describeTimeEstimateBasis(rules)}），可手動改。模型預估 {estimateMinutesFromFee(parseFeeInput(addOnDraft.feeInput, settings.feeInputCents), rules)} 分（依報酬明細與店家係數）。
               </p>
             </div>
 

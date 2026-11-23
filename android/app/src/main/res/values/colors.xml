@@ -8,6 +8,7 @@
     <color name="hud_action">#D70F64</color>
     <color name="hud_action_pressed">#B80A53</color>
     <color name="hud_outline_strong">#FF6FA8</color>
+    <color name="hud_pill_model">#3A1020</color>
     <color name="hud_secondary">#262626</color>
     <color name="hud_secondary_pressed">#333333</color>
     <!-- 加單建議的燈號 -->
