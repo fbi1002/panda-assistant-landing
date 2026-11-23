@@ -11,14 +11,13 @@ const buildRun = (overrides: Partial<Run> = {}): Run => ({
   estimatedDuration: 1200,
   estKm: 0,
   distanceKm: 0,
+  distanceSource: 'unavailable' as any,
+  vehicleId: 'vehicle1',
   cpm: 0,
   orderCount: 2,
   variableCostPerKm: 0.6,
   variableCostTotal: 0,
   netProfit: 0,
-  onlineSeconds: 0,
-  idleSeconds: 0,
-  completedAt: Date.now(),
   breakdown: [
     {
       fee: 65.34,
