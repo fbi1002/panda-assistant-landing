@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
 import { Eraser, Rocket } from 'lucide-react';
-import { normalizeMoneyInputDisplay } from '@/features/delivery/main/lib/run-utils';
+import { maskMoneyInput } from '@/features/delivery/main/lib/fee-mask';
 interface IdleEvalConfig {
     title: string;
     subtitle: string;
@@ -31,6 +31,8 @@ export interface IdlePanelProps {
     feeHint?: string;
     /** 解析後的金額（元）；沒給就用 Number(feeInput) 的舊行為。 */
     feeValue?: number;
+    /** 金額輸入遮罩（末兩位為分）：輸入當下就顯示 45.00，不是事後換算。 */
+    centsMask?: boolean;
     estTimeInput: string;
     setEstTimeInput: (value: string) => void;
     lowFeeWarning: boolean;
@@ -73,6 +75,7 @@ export const IdlePanel = ({
     setFeeInput,
     feeHint,
     feeValue,
+    centsMask = false,
     estTimeInput,
     setEstTimeInput,
     lowFeeWarning,
@@ -162,7 +165,7 @@ export const IdlePanel = ({
                                 inputMode="numeric"
                                 className="h-12 rounded-[1.15rem] border-input bg-background pl-8 pr-3 text-[1.5rem] font-black tracking-tight shadow-none outdoor-boost outdoor-kpi"
                                 value={feeInput}
-                                onChange={(event) => setFeeInput(normalizeMoneyInputDisplay(event.target.value))}
+                                onChange={(event) => setFeeInput(maskMoneyInput(event.target.value, centsMask))}
                                 placeholder="預估金額"
                                 autoFocus
                             />

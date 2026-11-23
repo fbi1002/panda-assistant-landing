@@ -29,6 +29,7 @@ import {
 } from '@/features/delivery/main/lib/message-templates';
 import { resolveRestoredRunTiming } from '@/features/delivery/main/lib/run-snapshot';
 import { feeToCentsInput, formatFeeInputHint, parseFeeInput } from '@/features/delivery/main/lib/fee-input';
+import { maskMoneyInput } from '@/features/delivery/main/lib/fee-mask';
 import { buildUndoRestore } from '@/features/delivery/main/lib/undo-restore';
 import {
   calcBaseCost,
@@ -1885,8 +1886,9 @@ export default function DeliveryDashboard() {
             handleBatchCountChange={handleBatchCountChange}
             feeInput={feeInput}
             setFeeInput={handleFeeInputChange}
-            feeHint={formatFeeInputHint(feeValue)}
+            feeHint={settings.feeInputCents ? '' : formatFeeInputHint(feeValue)}
             feeValue={feeValue}
+            centsMask={settings.feeInputCents}
             estTimeInput={estTimeInput}
             setEstTimeInput={setEstTimeInput}
             lowFeeWarning={idleEval.lowFeeWarning}
@@ -2125,7 +2127,7 @@ export default function DeliveryDashboard() {
                 inputMode="numeric"
                 value={addOnDraft.feeInput}
                 onChange={(event) => {
-                  const feeText = normalizeMoneyInputDisplay(event.target.value);
+                  const feeText = maskMoneyInput(event.target.value, settings.feeInputCents);
                   // 夾單金額一改，預估時間就用專法費率自動重算（45 元＝11 分起）。
                   const estimated = estimateMinutesFromFee(parseFeeInput(feeText, settings.feeInputCents), rules);
                   setAddOnDraft((prev) => ({

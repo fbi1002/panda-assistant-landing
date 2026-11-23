@@ -15,4 +15,18 @@
     <color name="hud_ok">#34D399</color>
     <color name="hud_warn">#FBBF24</color>
     <color name="hud_destructive">#F87171</color>
+    <!-- HUD 指標卡：三種來源各自配色（高對比、一眼分辨） -->
+    <color name="hud_metric_platform">#14243D</color>
+    <color name="hud_metric_platform_label">#7FA6D9</color>
+    <color name="hud_metric_platform_value">#BFDBFE</color>
+    <color name="hud_metric_model">#3A1020</color>
+    <color name="hud_metric_model_label">#FFA3CE</color>
+    <color name="hud_metric_model_value">#FF6FAE</color>
+    <color name="hud_metric_remain">#123024</color>
+    <color name="hud_metric_remain_label">#7BE3B0</color>
+    <color name="hud_metric_remain_value">#34D399</color>
+    <color name="hud_metric_warn">#3B2A08</color>
+    <color name="hud_metric_warn_value">#FBBF24</color>
+    <color name="hud_metric_danger">#3A1414</color>
+    <color name="hud_metric_danger_value">#F87171</color>
 </resources>

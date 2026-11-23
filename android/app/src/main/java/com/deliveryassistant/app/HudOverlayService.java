@@ -416,9 +416,9 @@ public class HudOverlayService extends Service {
     private TextView efficiencyView;
     private TextView distanceView;
     /** 三顆指標丸：平台預估 / 模型預估 / 剩餘（用顏色區分來源，避免全部糊成一行）。 */
-    private TextView platformPill;
-    private TextView modelPill;
-    private TextView remainPill;
+    /** 三張指標卡：上排小標籤（平台預估／模型預估／剩餘）、下排大數字，各自配色。 */
+    private LinearLayout platformCard, modelCard, remainCard;
+    private TextView platformValue, modelValue, remainValue;
     /** 待命時整列隱藏（顯示「平台 --／模型 --／剩 0 分」只會顯得粗糙）。 */
     private LinearLayout metricsRow;
     private Button startButton;
@@ -978,10 +978,12 @@ public class HudOverlayService extends Service {
         runTimeView = null;
         efficiencyView = null;
         distanceView = null;
-        platformPill = null;
-        modelPill = null;
-        remainPill = null;
-        metricsRow = null;
+        platformCard = null;
+        modelCard = null;
+        remainCard = null;
+        platformValue = null;
+        modelValue = null;
+        remainValue = null;
         startButton = null;
         completeButton = null;
         addOnButton = null;
@@ -995,9 +997,12 @@ public class HudOverlayService extends Service {
         runTimeView = null;
         efficiencyView = null;
         distanceView = null;
-        platformPill = null;
-        modelPill = null;
-        remainPill = null;
+        platformCard = null;
+        modelCard = null;
+        remainCard = null;
+        platformValue = null;
+        modelValue = null;
+        remainValue = null;
         metricsRow = null;
         startButton = null;
         completeButton = null;
@@ -1051,12 +1056,15 @@ public class HudOverlayService extends Service {
         metricsRow = new LinearLayout(this);
         metricsRow.setOrientation(LinearLayout.HORIZONTAL);
         metricsRow.setPadding(0, dp(6), 0, 0);
-        platformPill = hudPill(getColor(R.color.hud_secondary), getColor(R.color.hud_text_muted));
-        modelPill = hudPill(getColor(R.color.hud_pill_model), getColor(R.color.hud_highlight));
-        remainPill = hudPill(getColor(R.color.hud_secondary), Color.WHITE);
-        metricsRow.addView(platformPill, pillParams(0));
-        metricsRow.addView(modelPill, pillParams(1));
-        metricsRow.addView(remainPill, pillParams(1));
+        platformCard = hudMetricCard("平台預估", getColor(R.color.hud_metric_platform), getColor(R.color.hud_metric_platform_label), getColor(R.color.hud_metric_platform_value));
+        modelCard = hudMetricCard("模型預估", getColor(R.color.hud_metric_model), getColor(R.color.hud_metric_model_label), getColor(R.color.hud_metric_model_value));
+        remainCard = hudMetricCard("剩餘", getColor(R.color.hud_metric_remain), getColor(R.color.hud_metric_remain_label), getColor(R.color.hud_metric_remain_value));
+        platformValue = (TextView) platformCard.getChildAt(1);
+        modelValue = (TextView) modelCard.getChildAt(1);
+        remainValue = (TextView) remainCard.getChildAt(1);
+        metricsRow.addView(platformCard, pillParams(0));
+        metricsRow.addView(modelCard, pillParams(1));
+        metricsRow.addView(remainCard, pillParams(1));
         container.addView(metricsRow);
 
         distanceView = new TextView(this);
@@ -1141,16 +1149,34 @@ public class HudOverlayService extends Service {
         return container;
     }
     /** 指標丸：圓角底色 + 單行粗體（HUD 用來區分「平台／模型／剩餘」三個來源）。 */
-    private TextView hudPill(int background, int textColor) {
-        TextView pill = new TextView(this);
-        pill.setTextColor(textColor);
-        pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        pill.setTypeface(pill.getTypeface(), android.graphics.Typeface.BOLD);
-        pill.setSingleLine(true);
-        pill.setGravity(Gravity.CENTER);
-        pill.setPadding(dp(8), dp(4), dp(8), dp(4));
-        pill.setBackground(rounded(background, 10f, background));
-        return pill;
+    /**
+     * 指標卡：上排小標籤（平台預估／模型預估／剩餘）＋下排大數字，各自底色與字色，
+     * 讓「數字是誰說的」一眼分辨（使用者 2026-11-23 要求：色塊對比鮮明、用不同顏色）。
+     */
+    private LinearLayout hudMetricCard(String label, int background, int labelColor, int valueColor) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER);
+        card.setPadding(dp(6), dp(5), dp(6), dp(5));
+        card.setBackground(rounded(background, 12f, background));
+
+        TextView labelView = new TextView(this);
+        labelView.setText(label);
+        labelView.setTextColor(labelColor);
+        labelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        labelView.setSingleLine(true);
+        labelView.setGravity(Gravity.CENTER);
+        card.addView(labelView);
+
+        TextView valueView = new TextView(this);
+        valueView.setText("--");
+        valueView.setTextColor(valueColor);
+        valueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        valueView.setTypeface(valueView.getTypeface(), android.graphics.Typeface.BOLD);
+        valueView.setSingleLine(true);
+        valueView.setGravity(Gravity.CENTER);
+        card.addView(valueView);
+        return card;
     }
 
     /** 指標丸的排版參數：weight 1 均分，marginLeft 當間距。 */
@@ -1432,7 +1458,6 @@ public class HudOverlayService extends Service {
      * 模型預估是我們用 816 筆明細＋店家係數算出來的，應該跟平台說的分開、用顏色標示。
      */
     private void updateMetricPills(long elapsedSeconds) {
-        // 待命（還沒有這單的預估分鐘）就不顯示整列，避免出現「平台 --／模型 --／剩 0 分」。
         if (metricsRow != null) {
             metricsRow.setVisibility(legEstMinutes > 0 ? View.VISIBLE : View.GONE);
         }
@@ -1440,25 +1465,22 @@ public class HudOverlayService extends Service {
         long whole = elapsedSeconds / 60L;
         long served = whole + (elapsedSeconds % 60L >= 30 ? 1 : 0);
 
-        if (platformPill != null) {
-            platformPill.setVisibility(View.VISIBLE);
-            platformPill.setText("平台 " + legEstMinutes + " 分");
+        if (platformValue != null) {
+            platformValue.setText(legEstMinutes > 0 ? legEstMinutes + " 分" : "--");
         }
-        if (modelPill != null) {
-            // 模型預估是 JS 用明細算的；App 還在前景送 payload 前沒有值，就先不顯示（避免「模型 --」）。
-            modelPill.setVisibility(legModelMinutes > 0 ? View.VISIBLE : View.GONE);
-            if (legModelMinutes > 0) modelPill.setText("模型 " + legModelMinutes + " 分");
+        if (modelValue != null) {
+            modelValue.setText(legModelMinutes > 0 ? legModelMinutes + " 分" : "--");
         }
-        if (remainPill != null) {
+        if (remainValue != null) {
             boolean risky = legP90Minutes > 0 && served >= legP90Minutes;
             boolean behind = legP80Minutes > 0 && served >= legP80Minutes;
-            int background = getColor(risky ? R.color.hud_destructive
-                    : behind ? R.color.hud_warn : R.color.hud_secondary);
-            int textColor = risky || behind ? Color.BLACK : Color.WHITE;
-            remainPill.setText(remaining > 0 ? "剩 " + remaining + " 分"
-                    : (risky ? "已超時" : "剩 0 分"));
-            remainPill.setTextColor(textColor);
-            remainPill.setBackground(rounded(background, 10f, background));
+            int background = getColor(risky ? R.color.hud_metric_danger
+                    : behind ? R.color.hud_metric_warn : R.color.hud_metric_remain);
+            int valueColor = getColor(risky ? R.color.hud_metric_danger_value
+                    : behind ? R.color.hud_metric_warn_value : R.color.hud_metric_remain_value);
+            remainValue.setText(remaining > 0 ? remaining + " 分" : (risky ? "超時" : "0 分"));
+            remainValue.setTextColor(valueColor);
+            if (remainCard != null) remainCard.setBackground(rounded(background, 12f, background));
         }
     }
 
@@ -1656,7 +1678,7 @@ public class HudOverlayService extends Service {
         panel.addView(centsHint);
         final Runnable updateCentsHint = () -> {
             double value = parseFeeText(fee.getText().toString());
-            if (feeInputCents && value > 0) {
+            if (!feeInputCents && value > 0) {
                 centsHint.setText(String.format(java.util.Locale.US, "= $%.2f", value));
                 centsHint.setVisibility(View.VISIBLE);
             } else {
@@ -1747,6 +1769,25 @@ public class HudOverlayService extends Service {
                     // 預填值只是建議：第一次按鍵要直接取代（否則 45 + 53.09 = 4553.09）
                     boolean[] fresh = editingMinutes ? minutesFresh : feeFresh;
                     String current = field.getText().toString();
+                    /*
+                     * 金額「末兩位為分」：欄位直接顯示 x.xx（不是事後在下面提示）。
+                     * 使用者 2026-11-23 要求「輸入當下就要看到 45.00」，看得到才不會打錯。
+                     */
+                    if (!editingMinutes && feeInputCents) {
+                        String digits = fresh[0] ? "" : field.getText().toString().replaceAll("[^0-9]", "");
+                        if ("⌫".equals(keyText)) {
+                            digits = digits.isEmpty() ? "" : digits.substring(0, digits.length() - 1);
+                        } else if (".".equals(keyText)) {
+                            // 遮罩模式下小數點沒有作用（末兩位本來就是分）
+                            return;
+                        } else if (digits.length() < 7) {
+                            digits = digits + keyText;
+                        }
+                        fresh[0] = false;
+                        field.setText(digits.isEmpty() ? "" : String.format(java.util.Locale.US, "%.2f", parseDoubleSafe(digits) / 100d));
+                        field.setSelection(field.getText().length());
+                        return;
+                    }
                     if ("⌫".equals(keyText)) {
                         fresh[0] = false; // 按過退格就進入編輯模式
                         if (!current.isEmpty()) {
