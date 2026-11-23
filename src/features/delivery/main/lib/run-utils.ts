@@ -517,3 +517,44 @@ export const updateBreakdownOrderFee = (
     netProfit: round2(totalFee - (Number(run.variableCostTotal) || 0)),
   };
 };
+/**
+ * 一次修正多筆單的金額（戰績 →「修正各單金額」面板）。
+ * 回寫後會重算每單的法定下限／實拿／短少，以及整趟的合計。
+ */
+export const updateBreakdownOrderFees = (
+  run: Run,
+  feesByIndex: Record<number, number>,
+  rules: RateRules = ACTIVE_RATE_RULES
+): Run => {
+  const breakdown = (run.breakdown ?? []).map((item, index) => {
+    if (!(index in feesByIndex)) return item;
+    const fee = Math.max(0, Math.round((Number(feesByIndex[index]) || 0) * 100) / 100);
+    const duration = Math.max(0, Math.round(Number(item.duration) || 0));
+    const legalMinimum = minimumBasicRewardForOrder(duration, rules);
+    const payout = calcOrderPayout(fee, duration, rules).payout;
+    return {
+      ...item,
+      fee,
+      cpm: duration > 0 ? payout / (duration / 60) : 0,
+      legalMinimum,
+      payout,
+      shortfall: Math.max(0, Math.round((legalMinimum - fee) * 100) / 100),
+    };
+  });
+  const round2 = (value: number) => Math.round(value * 100) / 100;
+  const totalFee = round2(breakdown.reduce((sum, item) => sum + (Number(item.fee) || 0), 0));
+  const actualReward = round2(
+    breakdown.reduce((sum, item) => sum + (Number(item.payout ?? item.fee) || 0), 0)
+  );
+  const duration = Math.max(0, Math.round(Number(run.duration) || 0));
+  return {
+    ...run,
+    breakdown,
+    fee: totalFee,
+    cpm: duration > 0 ? totalFee / (duration / 60) : 0,
+    estimatedReward: totalFee,
+    actualReward,
+    payoutAdjustment: Math.max(0, round2(actualReward - totalFee)),
+    netProfit: round2(totalFee - (Number(run.variableCostTotal) || 0)),
+  };
+};

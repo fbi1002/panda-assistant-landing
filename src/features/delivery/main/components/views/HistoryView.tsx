@@ -29,6 +29,8 @@ export interface HistoryViewProps {
     handleUpdateRun: (runId: string, patch: { fee?: number; durationSeconds?: number; platformPaid?: number }) => void;
     /** 修正「單筆」金額（連動重算整趟與補足）。 */
     handleUpdateOrderFee: (runId: string, orderIndex: number, fee: number) => void;
+    /** 一次修正多筆單（面板）。 */
+    handleUpdateOrdersFee: (runId: string, feesByIndex: Record<number, number>) => void;
     handleDeleteRun: (runId: string) => void;
     onlineSeconds: number;
     idleSeconds: number;
@@ -57,6 +59,7 @@ export const HistoryView = ({
     handleNewShift,
     handleUpdateRun,
     handleUpdateOrderFee,
+    handleUpdateOrdersFee,
     handleDeleteRun,
     onlineSeconds,
     idleSeconds,
@@ -134,6 +137,9 @@ export const HistoryView = ({
     /** 目前正在修正哪一筆單（key = runId#index）與其暫存金額。 */
     const [editingOrderKey, setEditingOrderKey] = useState<string | null>(null);
     const [editOrderFee, setEditOrderFee] = useState('');
+    /** 「修正各單金額」面板：哪一趟、以及各單暫存值。 */
+    const [feePanelRunId, setFeePanelRunId] = useState<string | null>(null);
+    const [feePanelDraft, setFeePanelDraft] = useState<Record<number, string>>({});
 
     /** 只允許一個小數點、最多 6 位整數與 2 位小數（避免出現 `150.135` 這種輸入）。 */
     const normalizeEditAmount = (value: string): string => {
@@ -908,6 +914,56 @@ export const HistoryView = ({
                                                             補差 ${Number((run as any)?.payoutAdjustment || 0).toFixed(2)}
                                                         </div>
                                                     )}
+                                                    {/* 修正各單金額：一次改完這一趟的每一單（不必找小連結） */}
+                                                    {feePanelRunId === run.id && Array.isArray(run.breakdown) && run.breakdown.length > 0 ? (
+                                                        <div className="mt-3 space-y-2 rounded-xl border border-primary/40 bg-background p-3">
+                                                            <p className="text-xs font-bold">修正各單金額</p>
+                                                            <p className="text-[11px] text-muted-foreground">
+                                                                改完按「儲存全部」，整趟收入與統計會一起重算。
+                                                            </p>
+                                                            <div className="space-y-1.5">
+                                                                {run.breakdown.map((order: any, index: number) => (
+                                                                    <div key={index} className="flex items-center gap-2">
+                                                                        <span className="w-14 shrink-0 text-[11px] font-semibold">第 {index + 1} 單</span>
+                                                                        <Input
+                                                                            inputMode="decimal"
+                                                                            className="h-8 text-xs"
+                                                                            value={feePanelDraft[index] ?? String(Number(order.fee || 0).toFixed(2))}
+                                                                            onChange={(event) =>
+                                                                                setFeePanelDraft((prev) => ({
+                                                                                    ...prev,
+                                                                                    [index]: normalizeEditAmount(event.target.value),
+                                                                                }))
+                                                                            }
+                                                                        />
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                            <div className="flex justify-end gap-2">
+                                                                <Button variant="outline" size="sm" onClick={() => setFeePanelRunId(null)}>取消</Button>
+                                                                <Button
+                                                                    size="sm"
+                                                                    onClick={() => {
+                                                                        const patch: Record<number, number> = {};
+                                                                        run.breakdown.forEach((order: any, index: number) => {
+                                                                            const raw = feePanelDraft[index];
+                                                                            if (raw === undefined) return;
+                                                                            const next = Number(raw);
+                                                                            if (!Number.isFinite(next)) return;
+                                                                            if (Math.abs(next - Number(order.fee || 0)) > 0.001) patch[index] = next;
+                                                                        });
+                                                                        if (Object.keys(patch).length > 0) {
+                                                                            handleUpdateOrdersFee(run.id, patch);
+                                                                        }
+                                                                        setFeePanelRunId(null);
+                                                                        setFeePanelDraft({});
+                                                                    }}
+                                                                >
+                                                                    儲存全部
+                                                                </Button>
+                                                            </div>
+                                                        </div>
+                                                    ) : null}
                                                     {editingRunId === run.id ? (
                                                         <div className="mt-3 space-y-2 rounded-xl border border-border bg-background p-3">
                                                             <div className="grid grid-cols-3 gap-2">
@@ -944,6 +1000,16 @@ export const HistoryView = ({
                                                         </div>
                                                     ) : (
                                                     <div className="mt-3 flex justify-end gap-2">
+                                                        <Button
+                                                            variant="default"
+                                                            size="sm"
+                                                            onClick={() => {
+                                                                setFeePanelRunId(run.id);
+                                                                setFeePanelDraft({});
+                                                            }}
+                                                        >
+                                                            修正各單金額
+                                                        </Button>
                                                         <Button
                                                             variant="outline"
                                                             size="sm"

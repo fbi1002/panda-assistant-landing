@@ -82,6 +82,7 @@ import {
   normalizeMoneyInputDisplay,
   resolveAddOnModalDefaults,
   updateBreakdownOrderFee,
+  updateBreakdownOrderFees,
   splitFeeAcrossOrders,
 } from '@/features/delivery/main/lib/run-utils';
 import { describeTimeEstimateBasis, estimateMinutesFromFee, estimateP80Minutes, estimateP90Minutes, storeTimeRatio } from '@/features/delivery/main/lib/time-estimate';
@@ -1280,6 +1281,18 @@ export default function DeliveryDashboard() {
     },
     [patchData, rules],
   );
+  /** 一次修正多筆單（戰績的「修正各單金額」面板）。 */
+  const handleUpdateOrdersFee = useCallback(
+    (runId: string, feesByIndex: Record<number, number>) => {
+      patchData((prev) => ({
+        ...prev,
+        history: prev.history.map((run) =>
+          run.id === runId ? updateBreakdownOrderFees(run as Run, feesByIndex, rules) : run
+        ),
+      }));
+    },
+    [patchData, rules],
+  );
   const handleDeleteRun = useCallback((runId: string) => {
     setData((prev) => ({ ...prev, history: prev.history.filter((run) => run.id !== runId) }));
   }, []);
@@ -1979,6 +1992,7 @@ export default function DeliveryDashboard() {
             handleNewShift={handleNewShift}
             handleUpdateRun={handleUpdateRun}
             handleUpdateOrderFee={handleUpdateOrderFee}
+            handleUpdateOrdersFee={handleUpdateOrdersFee}
             handleDeleteRun={handleDeleteRun}
             onlineSeconds={data.onlineSeconds}
             idleSeconds={data.idleSeconds}
