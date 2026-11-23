@@ -87,7 +87,7 @@ export const STORE_TIME_RATIO: Readonly<Record<string, { ratio: number; orders: 
 export const COMMON_STORES: ReadonlyArray<string> = ${JSON.stringify(chipStores)};
 
 /** 收縮強度與收錄門檻（顯示說明用）。 */
-export const ESTIMATE_MODEL_META = { shrinkageK: ${K}, minOrders: ${MIN_ORDERS}, orders: ${lib.totals.orders}, stores: ${lib.totals.stores} } as const;
+export const ESTIMATE_MODEL_META = { shrinkageK: ${K}, minOrders: ${MIN_ORDERS}, orders: ${lib.totals.orders}, stores: ${lib.totals.stores}, periods: ${JSON.stringify(lib.documents.map((doc) => doc.period))}, generatedAt: "${new Date().toISOString()}" } as const;
 `;
 
 const out = path.resolve('src/features/delivery/main/lib/estimate-model.ts');

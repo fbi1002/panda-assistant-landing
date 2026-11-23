@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ESTIMATE_MODEL_META } from '@/features/delivery/main/lib/estimate-model';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -408,6 +409,29 @@ export const SettingsView = ({
         </CardContent>
       </Card>
 
+      {/* 估時模型來源（唯讀）：讓使用者知道「模型預估」是從哪批資料算的。 */}
+      <Card className="border-border/60 bg-card/80">
+        <CardHeader className="space-y-1 p-4 pb-2">
+          <CardTitle className="text-base font-black">估時模型來源</CardTitle>
+          <CardDescription className="text-xs">
+            「模型預估」＝你的報酬明細算出的 P80（八成訂單會在這時間內完成），不是平台 ETA。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid grid-cols-3 gap-2 p-4 pt-0 text-center">
+          <div className="rounded-xl bg-background/60 px-2 py-1.5">
+            <p className="text-[9px] font-bold text-muted-foreground">明細筆數</p>
+            <p className="text-sm font-black tabular-nums">{ESTIMATE_MODEL_META.orders}</p>
+          </div>
+          <div className="rounded-xl bg-background/60 px-2 py-1.5">
+            <p className="text-[9px] font-bold text-muted-foreground">期數</p>
+            <p className="text-sm font-black tabular-nums">{ESTIMATE_MODEL_META.periods.length}</p>
+          </div>
+          <div className="rounded-xl bg-background/60 px-2 py-1.5">
+            <p className="text-[9px] font-bold text-muted-foreground">最後更新</p>
+            <p className="text-sm font-black tabular-nums">{ESTIMATE_MODEL_META.generatedAt.slice(5, 10)}</p>
+          </div>
+        </CardContent>
+      </Card>
       {/*
         專法已於 2026-07-21 上路，不再提供 legacy 切換（切換器會讓人以為還能用舊制）。
         改成唯讀的費率依據卡，隨時可查目前套用的是哪套規則。

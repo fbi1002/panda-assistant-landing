@@ -2,7 +2,7 @@
  * 由 tools/emit-estimate-model.mjs 自動產生，請勿手改。
  * 來源：816 筆報酬明細（2026-08-31~2026-09-13、2026-08-17~2026-08-30、2026-10-12~2026-10-25、2026-10-26~2026-11-08）
  * 店家 371 家；收錄 88 家（樣本 ≥ 3 筆、貝氏收縮 K=5）
- * 產生時間：2026-11-22T15:32:14.704Z
+ * 產生時間：2026-11-23T15:27:37.973Z
  */
 
 /** 金額帶 → 平台平均估時（僅作顯示與參考，實際估時以費率推導為主）。 */
@@ -520,4 +520,4 @@ export const STORE_TIME_RATIO: Readonly<Record<string, { ratio: number; orders: 
 export const COMMON_STORES: ReadonlyArray<string> = ["b0qj","c0y8","b7nx","j6bb","b9cy","dehd","hmio","fy6m"];
 
 /** 收縮強度與收錄門檻（顯示說明用）。 */
-export const ESTIMATE_MODEL_META = { shrinkageK: 5, minOrders: 3, orders: 816, stores: 371 } as const;
+export const ESTIMATE_MODEL_META = { shrinkageK: 5, minOrders: 3, orders: 816, stores: 371, periods: ["2026-08-31~2026-09-13","2026-08-17~2026-08-30","2026-10-12~2026-10-25","2026-10-26~2026-11-08"], generatedAt: "2026-11-23T15:27:37.974Z" } as const;
