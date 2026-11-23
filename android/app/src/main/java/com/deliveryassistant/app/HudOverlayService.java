@@ -1315,6 +1315,10 @@ public class HudOverlayService extends Service {
         int width = view.getWidth() > 0 ? view.getWidth() : dp(200);
         int maxX = Math.max(0, metrics.widthPixels - width);
         int margin = dp(24);
+        // 使用者刻意推到「出界區」（只留一條邊看地圖）就尊重它，不要吸回全可見。
+        if (params.x < 0 || params.x > maxX) {
+            return;
+        }
         if (params.x <= margin) {
             params.x = 0;
         } else if (params.x >= maxX - margin) {
@@ -1327,14 +1331,24 @@ public class HudOverlayService extends Service {
         } catch (Exception ignored) {
         }
     }
+    /**
+     * 允許把 HUD 拖到「部分出界」：只要還留 SLIVER dp 在畫面上就點得到。
+     *
+     * 為什麼改：使用者 2026-11-23 問「為什麼不能移到視窗外」——原本整塊被夾在螢幕內，
+     * 想看地圖時只能拖到邊邊，還是擋住內容。現在可以推到只剩一條邊，
+     * 兼顧「不擋畫面」與「不會叫不回來」。
+     */
     private void clampToScreen(View view, WindowManager.LayoutParams params) {
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
         int width = view.getWidth() > 0 ? view.getWidth() : dp(200);
         int height = view.getHeight() > 0 ? view.getHeight() : dp(120);
-        int maxX = Math.max(0, metrics.widthPixels - width);
-        int maxY = Math.max(0, metrics.heightPixels - height);
-        params.x = Math.max(0, Math.min(maxX, params.x));
-        params.y = Math.max(0, Math.min(maxY, params.y));
+        int keep = Math.min(dp(52), Math.max(dp(28), width / 4));
+        int minX = -(width - keep);
+        int maxX = metrics.widthPixels - keep;
+        int minY = -(height - keep);
+        int maxY = metrics.heightPixels - keep;
+        params.x = Math.max(minX, Math.min(maxX, params.x));
+        params.y = Math.max(minY, Math.min(maxY, params.y));
     }
 
     /** 螢幕開啟 / 解鎖 / 旋轉後把 HUD 重新掛回最上層（避免被其他懸浮窗或系統 UI 壓住）。 */
