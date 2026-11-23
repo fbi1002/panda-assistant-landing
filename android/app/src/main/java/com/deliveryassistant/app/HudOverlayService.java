@@ -452,6 +452,8 @@ public class HudOverlayService extends Service {
     private boolean feeInputCents = true;
     /** 使用者在遮罩模式下按了小數點 → 這一筆改用一般小數輸入。 */
     private boolean feeDecimalMode = false;
+    /** 程式化改寫文字（預填）時不要觸發遮罩，否則 45 → 0.45。 */
+    private boolean feeLock = false;
     /** 目前加單面板選的店家前綴（沒有就空字串）。 */
     private String addOnStorePrefix = "";
     private String nativeLegText = "";
@@ -1619,7 +1621,13 @@ public class HudOverlayService extends Service {
         boolean isAddOn = "add_on".equals(kind);
         String defaultFee = isAddOn ? "45" : "";
         String defaultMinutes = isAddOn ? "11" : "";
-        fee.setText(isAddOn ? defaultFee : (editorPrefillAmount.isEmpty() ? defaultFee : editorPrefillAmount));
+        String prefillFee = isAddOn ? defaultFee : (editorPrefillAmount.isEmpty() ? defaultFee : editorPrefillAmount);
+        if (feeInputCents && !prefillFee.isEmpty() && !prefillFee.contains(".")) {
+            prefillFee = String.format(java.util.Locale.US, "%.2f", parseDoubleSafe(prefillFee));
+        }
+        feeLock = true;
+        fee.setText(prefillFee);
+        feeLock = false;
         fee.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         fee.setTextColor(Color.WHITE);
         fee.setHintTextColor(getColor(R.color.hud_text_muted));
@@ -1689,10 +1697,32 @@ public class HudOverlayService extends Service {
                 centsHint.setVisibility(View.GONE);
             }
         };
+        /*
+         * 遮罩要在「任何輸入來源」都成立：HUD 自帶數字鍵、系統輸入法、貼上都算。
+         * 之前在數字鍵的分支裡做遮罩，用系統鍵盤打字就會顯示 4500（使用者回報）。
+         */
         fee.addTextChangedListener(new android.text.TextWatcher() {
+            private boolean formatting = false;
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override public void afterTextChanged(android.text.Editable s) { updateCentsHint.run(); }
+            @Override public void afterTextChanged(android.text.Editable s) {
+                if (formatting || feeLock) return;
+                String text = s == null ? "" : s.toString();
+                // 不因為「文字含小數點」就關閉遮罩：那會把我們自己產生的 45.00 當成使用者輸入。
+                // 小數點由數字鍵的「.」明確設定 feeDecimalMode（系統鍵盤打的 . 會被遮罩清掉）。
+                if (feeInputCents && !feeDecimalMode) {
+                    String digits = text.replaceAll("[^0-9]", "");
+                    String formatted = digits.isEmpty() ? ""
+                            : String.format(java.util.Locale.US, "%.2f", parseDoubleSafe(digits) / 100d);
+                    if (!formatted.equals(text)) {
+                        formatting = true;
+                        s.replace(0, s.length(), formatted);
+                        fee.setSelection(s.length());
+                        formatting = false;
+                    }
+                }
+                updateCentsHint.run();
+            }
         });
         updateCentsHint.run();
         TextView adviceView = null;
