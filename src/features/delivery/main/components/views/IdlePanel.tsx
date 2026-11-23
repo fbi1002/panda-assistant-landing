@@ -24,6 +24,13 @@ export interface IdlePanelProps {
     handleBatchCountChange: (value: string) => void;
     feeInput: string;
     setFeeInput: React.Dispatch<React.SetStateAction<string>>;
+    /**
+     * 「末兩位為分」開啟時的即時提示（例：= $45.00）。
+     * 為什麼要有：打 4500 代表 45.00 元，若不提示很容易誤以為是 4500 元。
+     */
+    feeHint?: string;
+    /** 解析後的金額（元）；沒給就用 Number(feeInput) 的舊行為。 */
+    feeValue?: number;
     estTimeInput: string;
     setEstTimeInput: (value: string) => void;
     lowFeeWarning: boolean;
@@ -64,6 +71,8 @@ export const IdlePanel = ({
     handleBatchCountChange,
     feeInput,
     setFeeInput,
+    feeHint,
+    feeValue,
     estTimeInput,
     setEstTimeInput,
     lowFeeWarning,
@@ -79,7 +88,9 @@ export const IdlePanel = ({
     onStart,
     onClear,
 }: IdlePanelProps) => {
-    const hasQuote = Number(feeInput || 0) > 0;
+    // feeValue 由 page 以「末兩位為分」規則解析後傳入；沒有就沿用舊行為。
+    const parsedFee = typeof feeValue === 'number' && Number.isFinite(feeValue) ? feeValue : Number(feeInput || 0);
+    const hasQuote = parsedFee > 0;
     const hasMinutes = Number(estTimeInput || 0) > 0;
 
     /** 輸入框保留使用者打字的原樣（允許「4.」這種中間狀態），數值另外夾在 0.5–99。 */
@@ -93,7 +104,7 @@ export const IdlePanel = ({
 
     const targetBelowFloor = targetPerMinute < legalPerMinute;
     const gap = perMinute - targetPerMinute;
-    const allowedMinutes = targetPerMinute > 0 ? Number(feeInput || 0) / targetPerMinute : 0;
+    const allowedMinutes = targetPerMinute > 0 ? parsedFee / targetPerMinute : 0;
 
     return (
         <div className="flex h-full min-h-0 flex-col gap-1.5">
@@ -170,6 +181,9 @@ export const IdlePanel = ({
                             <span className="text-[10px] font-semibold text-muted-foreground">分</span>
                         </div>
                     </div>
+                    {feeHint ? (
+                        <p className="mt-1 text-right text-[11px] font-semibold text-brand">{feeHint}</p>
+                    ) : null}
 
                     <div className="grid grid-cols-2 gap-1.5">
                         <div className="rounded-xl bg-emerald-500/15 px-2.5 py-1.5">

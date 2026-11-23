@@ -28,6 +28,7 @@ import {
   resolveMessageTemplates,
 } from '@/features/delivery/main/lib/message-templates';
 import { resolveRestoredRunTiming } from '@/features/delivery/main/lib/run-snapshot';
+import { feeToCentsInput, formatFeeInputHint, parseFeeInput } from '@/features/delivery/main/lib/fee-input';
 import { buildUndoRestore } from '@/features/delivery/main/lib/undo-restore';
 import {
   calcBaseCost,
@@ -140,6 +141,10 @@ interface AppSettings {
   addOnTargetPerMinute: number;
   /** 加單建議可容許的稀釋百分比（15 = 15%）。 */
   addOnDilutionPercent: number;
+  /**
+   * 金額輸入「末兩位為分」：4500 → 45.00、10050 → 100.50（1–2 位數仍視為元）。
+   */
+  feeInputCents: boolean;
   /** HUD 不透明度（40–100）；100 = 完全不透明。 */
   hudOpacityPercent: number;
   gpsRecordEnabled: boolean;
@@ -195,6 +200,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   acceptOffsetSeconds: 30,
   addOnTargetPerMinute: 4.1,
   addOnDilutionPercent: 15,
+  feeInputCents: true,
   hudOpacityPercent: 100,
   gpsRecordEnabled: true,
   distanceCorrectionEnabled: true,
@@ -537,7 +543,7 @@ export default function DeliveryDashboard() {
   // 這裡不再啟動 watchPosition；距離固定 0，舊紀錄的 distanceKm 欄位仍保留相容。
 
   // ------------------------------------------------------------------ derived
-  const feeValue = Number(feeInput || 0);
+  const feeValue = parseFeeInput(feeInput, settings.feeInputCents);
   const estMinutes = Number(estTimeInput || 0);
   const multiplierBaseFee = Number(multiplierBaseFeeInput || 0);
   const orderType = resolveOrderType(batchCount);
@@ -898,11 +904,11 @@ export default function DeliveryDashboard() {
 
   const handleStartDelivery = useCallback(() => {
     startDeliveryWith({
-      fee: feeInput,
+      fee: String(feeValue),
       count: batchCount,
       minutes: Number(estTimeInput || 0),
     });
-  }, [batchCount, estTimeInput, feeInput, startDeliveryWith]);
+  }, [batchCount, estTimeInput, feeValue, startDeliveryWith]);
 
   const finishRun = useCallback(
     (finalOrders: Order[], distanceKm: number) => {
@@ -1049,7 +1055,7 @@ export default function DeliveryDashboard() {
     (next) => {
       setFeeInput((prev) => {
         const value = typeof next === 'function' ? next(prev) : next;
-        const fee = Number(value);
+        const fee = parseFeeInput(value, settings.feeInputCents);
         const estimated = estimateMinutesFromFee(fee, rules);
         /*
          * 金額一改就自動帶出預估時間。
@@ -1068,7 +1074,7 @@ export default function DeliveryDashboard() {
         return value;
       });
     },
-    [rules],
+    [rules, settings.feeInputCents],
   );
   /**
    * 採用原生 DeliveryEngine 的快照（引擎是唯一真相）。
@@ -1121,7 +1127,7 @@ export default function DeliveryDashboard() {
         baseFee: totalPlannedFee,
         plannedMinutes,
         elapsedMinutes: runElapsedSeconds / 60,
-        addFee: Number(addOnDraft.feeInput),
+        addFee: parseFeeInput(addOnDraft.feeInput, settings.feeInputCents),
         addMinutes: Number(addOnDraft.minutes),
         route: addOnRoute,
         targetPerMinute: settings.addOnTargetPerMinute,
@@ -1405,6 +1411,8 @@ export default function DeliveryDashboard() {
       storeSamples: Object.fromEntries(
         COMMON_STORES.map((prefix) => [prefix, STORE_TIME_RATIO[prefix]?.orders ?? 0]),
       ),
+      // 金額輸入規則：末兩位為分（HUD 數字鍵要跟主頁同一條規則）。
+      feeInputCents: settings.feeInputCents,
       // HUD 加單建議的門檻（使用者指定 4.1 元/分）。
       targetPerMinute,
       addOnTargetPerMinute: settings.addOnTargetPerMinute,
@@ -1878,6 +1886,8 @@ export default function DeliveryDashboard() {
             handleBatchCountChange={handleBatchCountChange}
             feeInput={feeInput}
             setFeeInput={handleFeeInputChange}
+            feeHint={formatFeeInputHint(feeValue)}
+            feeValue={feeValue}
             estTimeInput={estTimeInput}
             setEstTimeInput={setEstTimeInput}
             lowFeeWarning={idleEval.lowFeeWarning}
@@ -2140,7 +2150,7 @@ export default function DeliveryDashboard() {
                 placeholder="11"
               />
               <p className="text-[11px] text-muted-foreground">
-                自動依金額估算（{describeTimeEstimateBasis(rules)}），可手動改。八成會在 {estimateP80Minutes(Number(addOnDraft.feeInput), addOnStorePrefix) || 0} 分內完成。
+                自動依金額估算（{describeTimeEstimateBasis(rules)}），可手動改。八成會在 {estimateP80Minutes(parseFeeInput(addOnDraft.feeInput, settings.feeInputCents), addOnStorePrefix) || 0} 分內完成。
               </p>
             </div>
 
@@ -2153,7 +2163,7 @@ export default function DeliveryDashboard() {
                   className="h-8 rounded-lg px-2.5 text-[11px] font-bold"
                   onClick={() => {
                     setAddOnStorePrefix('');
-                    const estimated = estimateMinutesFromFee(Number(addOnDraft.feeInput), rules);
+                    const estimated = estimateMinutesFromFee(parseFeeInput(addOnDraft.feeInput, settings.feeInputCents), rules);
                     setAddOnDraft((prev) => ({ ...prev, minutes: String(estimated || 11) }));
                   }}
                 >
@@ -2166,7 +2176,7 @@ export default function DeliveryDashboard() {
                     className="h-8 rounded-lg px-2.5 font-mono text-[11px] font-bold"
                     onClick={() => {
                       setAddOnStorePrefix(prefix);
-                      const estimated = estimateMinutesFromFee(Number(addOnDraft.feeInput), rules, prefix);
+                      const estimated = estimateMinutesFromFee(parseFeeInput(addOnDraft.feeInput, settings.feeInputCents), rules, prefix);
                       setAddOnDraft((prev) => ({ ...prev, minutes: String(estimated || 11) }));
                     }}
                   >

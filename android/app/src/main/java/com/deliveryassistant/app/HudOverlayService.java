@@ -442,6 +442,8 @@ public class HudOverlayService extends Service {
     private org.json.JSONObject storeRatios = new org.json.JSONObject();
     private org.json.JSONObject storeSamples = new org.json.JSONObject();
     private double addOnStoreRatio = 1d;
+    /** 金額輸入「末兩位為分」（4500 → 45.00）；由設定頁經 payload 帶進來。 */
+    private boolean feeInputCents = true;
     /** 目前加單面板選的店家前綴（沒有就空字串）。 */
     private String addOnStorePrefix = "";
     private String nativeLegText = "";
@@ -647,6 +649,7 @@ public class HudOverlayService extends Service {
             hudOpacity = Math.max(0.4f, Math.min(1f, opacityPercent / 100f));
             legP80Minutes = json.optInt("legP80Minutes", legP80Minutes);
             legP90Minutes = json.optInt("legP90Minutes", legP90Minutes);
+            feeInputCents = json.optBoolean("feeInputCents", feeInputCents);
             currentMode = nextMode;
             hudState = json.optString("hudState", hudState);
             sizePercent = json.optInt("hudSizePercent", sizePercent);
@@ -1442,6 +1445,20 @@ public class HudOverlayService extends Service {
         }
     }
 
+    /**
+     * 解析 HUD 輸入的金額（與前端 parseFeeInput 同一條規則）。
+     * 含小數點照一般小數；不含且 ≥3 位數時末兩位視為「分」（4500 → 45.00）。
+     */
+    private double parseFeeText(String text) {
+        String cleaned = text == null ? "" : text.replaceAll("[^0-9.]", "");
+        if (cleaned.isEmpty()) return 0d;
+        if (cleaned.contains(".")) return parseDoubleSafe(cleaned);
+        String digits = cleaned.replaceFirst("^0+(?=\\d)", "");
+        if (digits.isEmpty()) return 0d;
+        if (!feeInputCents || digits.length() < 3) return parseDoubleSafe(digits);
+        return parseDoubleSafe(digits) / 100d;
+    }
+
     /** 依金額推估分鐘（與前端 estimateMinutesFromFee 同一條公式）。 */
     private int estimateMinutesNative(double fee) {
         if (fee <= 0) return 0;
@@ -1593,6 +1610,31 @@ public class HudOverlayService extends Service {
         fieldHint.setTextColor(getColor(R.color.hud_text_muted));
         fieldHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         panel.addView(fieldHint);
+        /*
+         * 「末兩位為分」的即時換算提示（打 4500 → = $45.00）。
+         * 沒有這個提示，使用者會以為自己打了 4500 元（實際是 45 元），是本功能最大的誤打來源。
+         */
+        final TextView centsHint = new TextView(this);
+        centsHint.setTextColor(getColor(R.color.hud_highlight));
+        centsHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        centsHint.setTypeface(centsHint.getTypeface(), android.graphics.Typeface.BOLD);
+        centsHint.setVisibility(View.GONE);
+        panel.addView(centsHint);
+        final Runnable updateCentsHint = () -> {
+            double value = parseFeeText(fee.getText().toString());
+            if (feeInputCents && value > 0) {
+                centsHint.setText(String.format(java.util.Locale.US, "= $%.2f", value));
+                centsHint.setVisibility(View.VISIBLE);
+            } else {
+                centsHint.setVisibility(View.GONE);
+            }
+        };
+        fee.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable s) { updateCentsHint.run(); }
+        });
+        updateCentsHint.run();
         TextView adviceView = null;
         if (isAddOn) {
             // 稍後指派成真正的建議重算（店家切換時要一起更新）。
@@ -1644,7 +1686,7 @@ public class HudOverlayService extends Service {
                         for (int k = 0; k < storeButtons.length; k += 1) {
                             storeButtons[k].setSelected(k == selectedIndex.get());
                         }
-                        double feeValue = parseDoubleSafe(fee.getText().toString());
+                        double feeValue = parseFeeText(fee.getText().toString());
                         int base = estimateMinutesNative(feeValue);
                         if (base > 0) {
                             int minutesValue = Math.max(1, (int) Math.round(base * addOnStoreRatio));
@@ -1677,7 +1719,7 @@ public class HudOverlayService extends Service {
                 if (adviceRef == null) return;
                 try {
                     AddOnAdvice advice = computeAddOnAdvice(
-                            parseDoubleSafe(fee.getText().toString()),
+                            parseFeeText(fee.getText().toString()),
                             parseDoubleSafe(minutes.getText().toString()),
                             detour[0]);
                     String sampleInfo = "";

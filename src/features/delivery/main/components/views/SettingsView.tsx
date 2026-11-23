@@ -32,6 +32,8 @@ export interface SettingsViewSettings {
   /** 加單建議容許稀釋（%）。 */
   addOnDilutionPercent: number;
   hudOpacityPercent: number;
+  /** 金額輸入「末兩位為分」（4500 → 45.00）；預設開。 */
+  feeInputCents: boolean;
 }
 
 export interface SettingsViewProps {
@@ -338,6 +340,23 @@ export const SettingsView = ({
               {percent}%
             </Button>
           ))}
+        </CardContent>
+      </Card>
+      {/* 金額輸入「末兩位為分」：POS 式輸入，打 4500 就是 45.00 元。 */}
+      <Card className="border-border/60 bg-card/80">
+        <CardHeader className="space-y-1 p-4 pb-2">
+          <CardTitle className="text-base font-black">金額以分為單位</CardTitle>
+          <CardDescription className="text-xs">
+            開啟後打 4500＝$45.00、10050＝$100.50（1～2 位數仍照元計算，例：45＝$45.00）。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-4 pt-0">
+          <ToggleRow
+            label="末兩位視為「分」"
+            hint="主頁金額欄、加單面板與 HUD 數字鍵都適用；輸入時會顯示＝多少元。"
+            checked={settings.feeInputCents}
+            onCheckedChange={(checked) => onUpdateSettings({ feeInputCents: checked })}
+          />
         </CardContent>
       </Card>
       {/* 預設接單秒數（10/20/30）：影響從接單起算的服務時間。 */}
