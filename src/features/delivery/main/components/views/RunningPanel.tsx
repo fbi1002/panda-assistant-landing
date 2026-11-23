@@ -3,6 +3,7 @@
 import React from 'react';
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Clock, ClipboardList, Pencil, Trash2 } from 'lucide-react';
 import type { Order } from "@/features/delivery/main/types";
@@ -34,6 +35,11 @@ export interface RunningPanelProps {
     isLastLeg: boolean;
     handleLegCompleteWithUndo: () => void;
     handleLegComplete: () => void;
+    /** 小費與獎金：接單後才看得到，所以放在跑單頁填（不計入專法報酬）。 */
+    tipInput: string;
+    onTipChange: (value: string) => void;
+    bonusInput: string;
+    onBonusChange: (value: string) => void;
 }
 
 const formatMmSs = (seconds: number) => {
@@ -67,6 +73,10 @@ export const RunningPanel = ({
     isLastLeg,
     handleLegCompleteWithUndo,
     handleLegComplete,
+    tipInput,
+    onTipChange,
+    bonusInput,
+    onBonusChange,
 }: RunningPanelProps) => {
     const evalToneClass =
         globalEvalLevel === 'good'
@@ -155,6 +165,35 @@ export const RunningPanel = ({
                             <p className="text-[9px] font-semibold text-muted-foreground">剩餘</p>
                             {/* 剩餘＝這一單還剩多少與後面待送的較大者（疊單時間重疊，不能相加）。 */}
                             <p className="text-sm font-black tabular-nums">{remainingMinutes} 分</p>
+                        </div>
+
+                    </div>
+                    {/*
+                        小費／獎金：接單前看不到，接單後才填（2026-11-23 使用者要求搬到此頁）。
+                        小費依專法不計入報酬，只記錄實拿；獎金亦同。
+                    */}
+                    <div className="grid w-full grid-cols-2 gap-1.5">
+                        <div className="rounded-xl border border-border/50 bg-background/50 px-2 py-1.5">
+                            <Label htmlFor="run-tip" className="text-[10px] font-semibold text-muted-foreground">小費</Label>
+                            <Input
+                                id="run-tip"
+                                inputMode="decimal"
+                                className="h-7 border-0 bg-transparent px-0 text-sm font-black tabular-nums shadow-none focus-visible:ring-0"
+                                placeholder="0"
+                                value={tipInput}
+                                onChange={(event) => onTipChange(event.target.value.replace(/[^0-9.]/g, ""))}
+                            />
+                        </div>
+                        <div className="rounded-xl border border-border/50 bg-background/50 px-2 py-1.5">
+                            <Label htmlFor="run-bonus" className="text-[10px] font-semibold text-muted-foreground">獎金（選填）</Label>
+                            <Input
+                                id="run-bonus"
+                                inputMode="decimal"
+                                className="h-7 border-0 bg-transparent px-0 text-sm font-black tabular-nums shadow-none focus-visible:ring-0"
+                                placeholder="0"
+                                value={bonusInput}
+                                onChange={(event) => onBonusChange(event.target.value.replace(/[^0-9.]/g, ""))}
+                            />
                         </div>
                     </div>
 

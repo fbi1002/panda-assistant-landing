@@ -73,18 +73,13 @@ export function OfferSummary({
         )}
 
         {legalMode && (
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1">
-              <Label htmlFor="offer-tip" className="text-[11px] text-muted-foreground">報價內含的小費</Label>
-              <Input id="offer-tip" inputMode="decimal" value={tipInput} className="h-9"
-                onChange={(event) => onTipChange(normalizeDecimalInput(event.target.value))} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="offer-bonus" className="text-[11px] text-muted-foreground">報價內含的獎金</Label>
-              <Input id="offer-bonus" inputMode="decimal" value={bonusInput} placeholder="無獎金請填 0" className="h-9"
-                onChange={(event) => onBonusChange(normalizeDecimalInput(event.target.value))} />
-            </div>
-          </div>
+          /*
+           * 小費／獎金移到「跑單中」填寫（2026-11-23 使用者要求）：
+           * 接單前根本看不到小費，先填只是猜；接單後才知道，這裡只留一句說明。
+           */
+          <p className="text-[11px] text-muted-foreground">
+            小費／獎金接單後才看得到，請到「跑單中」頁面填寫（小費不計入專法報酬）。
+          </p>
         )}
 
         {legalMode && batchCount > 1 && (

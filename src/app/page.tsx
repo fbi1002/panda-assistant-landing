@@ -1954,6 +1954,10 @@ export default function DeliveryDashboard() {
               )
             }
             isLastLeg={isLastLeg}
+            tipInput={tipInput}
+            onTipChange={setTipInput}
+            bonusInput={bonusInput}
+            onBonusChange={setBonusInput}
             handleLegCompleteWithUndo={handleLegCompleteWithUndo}
             handleLegComplete={handleLegComplete}
           />
