@@ -1619,8 +1619,8 @@ public class HudOverlayService extends Service {
          * 45 元正好是專法地板（11 分內都是 45），所以預設 11 分＝不低估也不高估。
          */
         boolean isAddOn = "add_on".equals(kind);
-        String defaultFee = isAddOn ? "45" : "";
-        String defaultMinutes = isAddOn ? "11" : "";
+        String defaultFee = "";
+        String defaultMinutes = "";
         String prefillFee = isAddOn ? defaultFee : (editorPrefillAmount.isEmpty() ? defaultFee : editorPrefillAmount);
         if (feeInputCents && !prefillFee.isEmpty() && !prefillFee.contains(".")) {
             prefillFee = String.format(java.util.Locale.US, "%.2f", parseDoubleSafe(prefillFee));
@@ -1719,6 +1719,14 @@ public class HudOverlayService extends Service {
                         s.replace(0, s.length(), formatted);
                         fee.setSelection(s.length());
                         formatting = false;
+                    }
+                }
+                // 金額打好、分鐘還空著 → 自動帶入預估分鐘（省一步；使用者可再改）。
+                if (!feeDecimalMode && minutes.getText().toString().isEmpty()) {
+                    double feeValue = parseFeeText(s == null ? "" : s.toString());
+                    int estimated = estimateMinutesNative(feeValue);
+                    if (estimated > 0) {
+                        minutes.setText(String.valueOf(estimated));
                     }
                 }
                 updateCentsHint.run();
