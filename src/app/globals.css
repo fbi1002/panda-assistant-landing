@@ -11,27 +11,29 @@
      * 全部中性化成 0 飽和度，只讓品牌粉紅留在 primary / action / ring；
      * 層次改用明度差（0 / 5 / 10 / 13 / 17%），在純黑底上才不會出現「髒紫灰」。
      */
-    --background: 0 0% 0%;
+    --background: 240 6% 4%;
     --foreground: 0 0% 98%;
-    --card: 0 0% 5%;
+    --card: 240 6% 7.5%;
     --card-foreground: var(--foreground);
-    --popover: 0 0% 7%;
+      /* 卡片標題層次：內文 98%、次要 72%、標籤 60%（三階對比，不再是同一種灰） */
+      --foreground-subtle: 240 5% 60%;
+    --popover: 240 6% 10%;
     --popover-foreground: var(--foreground);
     --primary: 337.84 100% 78.24%;
     --primary-foreground: 324.83 61.70% 9.22%;
     --action: 334.50 86.96% 45.10%;
     --action-foreground: 0 0% 100%;
     --action-hover: 334.83 89.69% 38.04%;
-    --secondary: 0 0% 13%;
+    --secondary: 240 5% 15%;
     --secondary-foreground: var(--foreground);
-    --muted: 0 0% 10%;
-    --muted-foreground: 0 0% 66%;
-    --accent: 0 0% 17%;
+    --muted: 240 5% 12%;
+    --muted-foreground: 240 5% 72%;
+    --accent: 240 5% 19%;
     --accent-foreground: var(--foreground);
     --destructive: 0 84% 68%;
     --destructive-foreground: 0 0% 10%;
-    --border: 0 0% 20%;
-    --input: 0 0% 22%;
+    --border: 240 5% 26%;
+    --input: 240 5% 28%;
     --ring: 336.33 100% 78.63%;
     --radius: 0.75rem;
 
