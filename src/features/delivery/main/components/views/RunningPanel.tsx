@@ -113,15 +113,15 @@ export const RunningPanel = ({
               並把四塊資訊整併成「2 大 + 3 小」的節奏，視覺更整齊。
             */}
             <Card className="border-border/60 bg-card/80 shadow-[0_10px_28px_rgba(0,0,0,0.45)]">
-                <CardHeader className="p-3 pb-2">
+                <CardHeader className="border-b border-white/10 p-3 pb-2.5">
                     <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
-                            <p className="text-[10px] font-bold uppercase tracking-[0.28em] text-primary/70">Running</p>
-                            <p className="mt-0.5 truncate text-xl font-black leading-tight text-foreground">
+                            <p className="text-[10px] font-bold uppercase tracking-[0.32em] text-primary/80">Running</p>
+                            <p className="mt-1 truncate text-2xl font-black leading-none tracking-tight text-foreground">
                                 第 {currentLegIndex + 1} / {orders.length} 單
                             </p>
                         </div>
-                        <div className="flex items-center gap-1.5 rounded-2xl border border-primary/25 bg-primary/10 px-3 py-1.5">
+                        <div className="flex items-center gap-1.5 rounded-2xl border border-primary/30 bg-primary/15 px-3 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
                             <Clock className="h-4 w-4 text-primary" />
                             <span className="text-lg font-black tabular-nums text-primary">{formatMmSs(activeElapsedTime)}</span>
                         </div>
@@ -130,7 +130,7 @@ export const RunningPanel = ({
 
                 <CardContent className="space-y-2 p-3 pt-0">
                     <div className="grid grid-cols-2 gap-2">
-                        <div className="rounded-2xl border border-border/60 bg-background/70 p-2.5">
+                        <div className="rounded-2xl border border-border/60 border-l-[3px] border-l-primary/70 bg-background/70 p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
                             <p className="text-[10px] font-semibold text-muted-foreground">整體效率</p>
                             <p className={`mt-0.5 text-2xl font-black leading-none tabular-nums ${evalToneClass}`}>
                                 {globalCpm > 0 ? globalCpm.toFixed(1) : '--'}
@@ -138,7 +138,7 @@ export const RunningPanel = ({
                             </p>
                             <p className="mt-1 text-[10px] text-muted-foreground">總預估 ${totalPlannedFee.toFixed(2)}</p>
                         </div>
-                        <div className="rounded-2xl border border-border/60 bg-background/70 p-2.5">
+                        <div className="rounded-2xl border border-border/60 border-l-[3px] border-l-emerald-400/70 bg-background/70 p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
                             <p className="text-[10px] font-semibold text-muted-foreground">本單實領</p>
                             <p className="mt-0.5 text-2xl font-black leading-none tabular-nums text-primary">
                                 ${payoutNow.payout.toFixed(0)}
@@ -153,15 +153,15 @@ export const RunningPanel = ({
                     </div>
 
                     <div className="grid grid-cols-3 gap-1.5 text-center">
-                        <div className="rounded-xl border border-border/50 bg-background/50 px-1 py-1.5">
+                        <div className="rounded-xl border border-border/50 bg-background/50 px-1 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
                             <p className="text-[9px] font-semibold text-muted-foreground">元 / 時</p>
                             <p className="text-sm font-black tabular-nums">{globalCpm > 0 ? Math.round(globalCpm * 60) : '--'}</p>
                         </div>
-                        <div className="rounded-xl border border-border/50 bg-background/50 px-1 py-1.5">
+                        <div className="rounded-xl border border-border/50 bg-background/50 px-1 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
                             <p className="text-[9px] font-semibold text-muted-foreground">已跑</p>
                             <p className="text-sm font-black tabular-nums">{formatMmSs(sharedRunElapsedSeconds)}</p>
                         </div>
-                        <div className="rounded-xl border border-border/50 bg-background/50 px-1 py-1.5">
+                        <div className="rounded-xl border border-border/50 bg-background/50 px-1 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
                             <p className="text-[9px] font-semibold text-muted-foreground">剩餘</p>
                             {/* 剩餘＝這一單還剩多少與後面待送的較大者（疊單時間重疊，不能相加）。 */}
                             <p className="text-sm font-black tabular-nums">{remainingMinutes} 分</p>

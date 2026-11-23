@@ -2101,7 +2101,7 @@ export default function DeliveryDashboard() {
       />
 
       {(
-        <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 gap-1 border-t border-border/70 bg-background/95 px-2 pb-[calc(0.4rem+env(safe-area-inset-bottom))] pt-1 backdrop-blur">
+        <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 gap-1 border-t border-white/10 bg-[hsl(240_6%_6%/0.96)] px-2 pb-[calc(0.4rem+env(safe-area-inset-bottom))] pt-1 backdrop-blur">
           {(
             [
               { key: 'calculator' as TabKey, label: '算單', icon: Calculator },
@@ -2115,8 +2115,10 @@ export default function DeliveryDashboard() {
               key={key}
               type="button"
               onClick={() => setTab(key)}
-              className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition ${
-                tab === key ? 'bg-primary/10 text-primary' : 'text-muted-foreground'
+              className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition-all duration-150 ${
+                tab === key
+                  ? 'bg-primary/15 text-primary ring-1 ring-primary/40 shadow-[0_0_18px_-6px_hsl(var(--primary))]'
+                  : 'text-muted-foreground/80'
               }`}
             >
               <Icon className="h-4 w-4" />
