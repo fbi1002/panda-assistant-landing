@@ -1671,6 +1671,12 @@ public class HudOverlayService extends Service {
         // 逐單金額：夾單／疊單常是不同金額（53.09、61.26），所以要能一單一單輸入。
 
         // 懸浮窗叫不出系統鍵盤（實測 mInputShown=false），所以輸入只能靠這組最小數字鍵。
+        /*
+         * 預填值是「建議值」不是「已輸入」：使用者第一次按數字鍵時要直接取代，
+         * 否則「預填 45」+「按 5 3 . 0 9」會變成 4553.09（實機發生過，還被寫進戰績）。
+         */
+        final boolean[] feeFresh = {true};
+        final boolean[] minutesFresh = {true};
         String[][] keypad = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {".", "0", "⌫"}};
         for (String[] rowKeys : keypad) {
             LinearLayout keyRow = new LinearLayout(this);
@@ -1684,21 +1690,31 @@ public class HudOverlayService extends Service {
                 keyButton.setOnClickListener(v -> {
                     EditText field = target[0];
                     boolean editingMinutes = field == minutes;
+                    // 預填值只是建議：第一次按鍵要直接取代（否則 45 + 53.09 = 4553.09）
+                    boolean[] fresh = editingMinutes ? minutesFresh : feeFresh;
                     String current = field.getText().toString();
                     if ("⌫".equals(keyText)) {
+                        fresh[0] = false; // 按過退格就進入編輯模式
                         if (!current.isEmpty()) {
                             field.setText(current.substring(0, current.length() - 1));
                         }
                     } else if (".".equals(keyText)) {
                         // 分鐘只收整數
-                        if (!editingMinutes && !current.contains(".")) {
+                        if (editingMinutes) {
+                            return;
+                        }
+                        if (fresh[0]) {
+                            field.setText("0.");
+                            fresh[0] = false;
+                        } else if (!current.contains(".")) {
                             field.setText(current + ".");
                         }
                     } else {
-                        if (editingMinutes && current.length() >= 3) {
+                        if (editingMinutes && current.length() >= 3 && !fresh[0]) {
                             return;
                         }
-                        field.setText(current + keyText);
+                        field.setText(fresh[0] ? keyText : current + keyText);
+                        fresh[0] = false;
                     }
                     field.setSelection(field.getText().length());
                 });
@@ -1712,6 +1728,14 @@ public class HudOverlayService extends Service {
         confirmRow.setOrientation(LinearLayout.HORIZONTAL);
         confirmRow.setPadding(0, dp(6), 0, 0);
         Button confirm = hudButton("確認", getColor(R.color.hud_action));
+        // 金額過大要按第二次確認（實機曾把 4553.09 直接寫進戰績，整份統計失真）
+        final boolean[] largeAmountConfirmed = {false};
+        // 金額一改就重新要求二次確認（避免「先打 600 警告、改成 700 卻直接送出」）
+        fee.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(android.text.Editable s) { largeAmountConfirmed[0] = false; }
+        });
         confirm.setOnClickListener(view -> {
             String amount = fee.getText().toString().trim();
             double parsedAmount = 0;
@@ -1724,6 +1748,12 @@ public class HudOverlayService extends Service {
                 label.setText("請先輸入大於 0 的金額");
                 label.setTextColor(getColor(R.color.hud_highlight));
                 fee.requestFocus();
+                return;
+            }
+            if (parsedAmount > 500 && !largeAmountConfirmed[0]) {
+                largeAmountConfirmed[0] = true;
+                label.setText(String.format(Locale.US, "金額 $%.0f 看起來過大，請再按一次「確認」", parsedAmount));
+                label.setTextColor(getColor(R.color.hud_destructive));
                 return;
             }
             String minutesText = minutes.getText().toString().trim();
