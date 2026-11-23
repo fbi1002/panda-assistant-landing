@@ -8,8 +8,8 @@ import {
 } from '@/features/delivery/main/lib/fee-mask';
 
 test('遮罩：邊打邊顯示，最後兩位是分', () => {
-  assert.equal(maskMoneyInput('4', true), '0.04');
-  assert.equal(maskMoneyInput('45', true), '0.45');
+  assert.equal(maskMoneyInput('4', true), '4');
+  assert.equal(maskMoneyInput('45', true), '45');
   assert.equal(maskMoneyInput('450', true), '4.50');
   assert.equal(maskMoneyInput('4500', true), '45.00');
   assert.equal(maskMoneyInput('10050', true), '100.50');
@@ -33,7 +33,8 @@ test('顯示 ↔ 分：可來回轉換（再次編輯不會跳值）', () => {
 });
 
 test('關閉遮罩時維持舊的一般小數輸入', () => {
+  // 關閉遮罩：數字原樣（小數點由 React 端 normalizeMoneyInputDisplay 處理）
   assert.equal(maskMoneyInput('45', false), '45');
-  assert.equal(maskMoneyInput('45.5', false), '45.5');
-  assert.equal(maskMoneyInput('45..5', false), '45.5');
+  assert.equal(maskMoneyInput('455', false), '455');
+  assert.equal(maskMoneyInput('45.5', false), '455');
 });

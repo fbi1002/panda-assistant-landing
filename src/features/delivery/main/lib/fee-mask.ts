@@ -34,9 +34,17 @@ export const displayToDigits = (display: string): string => {
 
 /** 輸入事件 → 遮罩後的顯示值（centsMode 關閉時等同舊行為）。 */
 export const maskMoneyInput = (raw: string, centsMode: boolean): string => {
-  // 使用者主動打了小數點 → 這一筆改用一般小數（不再套遮罩），才能輸入 53.09。
   const text = raw ?? '';
-  if (text.includes('.')) return text.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
-  if (!centsMode) return text.replace(/[^\d.]/g, '');
-  return formatCentsDigits(extractDigits(raw));
+  /*
+   * 只有「3 位數以上」才遮罩成 x.xx：
+   * - 打 45   → 顯示 45（搭配提示「= $45.00」），不會變成 0.45 或 0.045
+   * - 打 4500 → 顯示 45.00
+   * - 打 10050 → 顯示 100.50
+   * 為什麼：每次按鍵都重新格式化的話，游標會把新數字接在「.00」後面，
+   * 實測打 45 會變成 0.045（回報的 BUG）。
+   */
+  const digits = extractDigits(text);
+  if (digits.length <= 2) return digits;
+  if (!centsMode) return digits;
+  return formatCentsDigits(digits);
 };

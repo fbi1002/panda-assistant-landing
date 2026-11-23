@@ -1897,7 +1897,7 @@ export default function DeliveryDashboard() {
             handleBatchCountChange={handleBatchCountChange}
             feeInput={feeInput}
             setFeeInput={handleFeeInputChange}
-            feeHint={settings.feeInputCents ? '' : formatFeeInputHint(feeValue)}
+            feeHint={feeInput.includes('.') ? '' : formatFeeInputHint(feeValue)}
             feeValue={feeValue}
             centsMask={settings.feeInputCents}
             estTimeInput={estTimeInput}
