@@ -729,7 +729,7 @@ public class HudOverlayService extends Service {
         if (orderView != null) {
             String headText = displayPayload.optString("legText", nativeLegText.isEmpty() ? displayPayload.optString("orderText", "--") : nativeLegText);
             StringBuilder line = new StringBuilder(headText);
-            line.append("　已服務 ").append(clock);
+                line.append(" · 已服務 ").append(clock);
             CharSequence secondLine = legSecondLine(elapsedSec);
             if (secondLine.length() > 0) {
                 line.append("\n").append(secondLine);
@@ -770,7 +770,7 @@ public class HudOverlayService extends Service {
             String head = legText.isEmpty() ? json.optString("orderText", "--") : legText;
             StringBuilder line = new StringBuilder(head);
             if (!legTime.isEmpty() && !"--".equals(legTime)) {
-                line.append("　已服務 ").append(legTime);
+                line.append(" · 已服務 ").append(legTime);
             }
             CharSequence secondLine = legSecondLine(Math.max(0L, displayPayload.optLong("runElapsedSeconds", 0L)));
             if (secondLine.length() > 0) {
@@ -786,9 +786,9 @@ public class HudOverlayService extends Service {
             String distance = json.optString("distanceEfficiency", "--");
             StringBuilder line = new StringBuilder();
             if (!runTotal.isEmpty()) {
-                line.append(runTotal).append(" ｜ 整趟 ").append(json.optString("runTime", "00:00")).append(" ｜ ");
+                line.append(runTotal).append(" · ");
             }
-            line.append("每分 $").append(time).append(" ｜ 每時 $").append(distance);
+            line.append("每時 $").append(distance);
             if (pendingSync) {
                 line.append(" ｜ 待同步");
             }
@@ -1382,47 +1382,31 @@ public class HudOverlayService extends Service {
      * - 已服務 ≥ P90：紅色並加「⚠ 超時風險」
      */
     private CharSequence legSecondLine(long elapsedSeconds) {
+        /*
+         * 2026-11-23 使用者回報「HUD 很醜」：原本這行塞了預估金額＋平台 ETA＋模型 ETA＋剩餘＋P80，
+         * 在手機上會折成兩行還看不清楚。改成只留一個動作需要的資訊：還剩幾分鐘，以及八成何時完成。
+         */
         android.text.SpannableStringBuilder line = new android.text.SpannableStringBuilder();
-        if (!nativeLegEstimateText.isEmpty()) line.append(nativeLegEstimateText);
         if (legEstMinutes <= 0) return line;
 
         long whole = elapsedSeconds / 60L;
         long remainder = elapsedSeconds % 60L;
         long servedMinutes = whole + (remainder >= 30 ? 1 : 0);
         int remaining = remainingLegMinutes(elapsedSeconds);
-        if (line.length() > 0) line.append(" ｜ ");
-
-        /*
-         * #2：把「平台 ETA」與「模型預估」分開標示，避免使用者搞混哪個是誰說的。
-         * 平台 ETA＝下單時平台顯示（或你輸入）的分鐘；模型＝本程式用金額×費率＋店家係數推的 P50。
-         */
-        int platformStart = line.length();
-        line.append("平台 ").append(String.valueOf(legEstMinutes)).append(" 分");
-        line.setSpan(new android.text.style.ForegroundColorSpan(getColor(R.color.hud_text_muted)),
-                platformStart, line.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-
-        if (legModelMinutes > 0) {
-            line.append(" ｜ ");
-            int modelStart = line.length();
-            line.append("模型 ").append(String.valueOf(legModelMinutes)).append(" 分");
-            line.setSpan(new android.text.style.ForegroundColorSpan(getColor(R.color.hud_highlight)),
-                    modelStart, line.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            if (legP80Minutes > 0) {
-                line.append("（八成 ").append(String.valueOf(legP80Minutes)).append("）");
-            }
-        }
-
-        line.append(" ｜ ");
-        int remainStart = line.length();
-        line.append("剩 ").append(String.valueOf(remaining)).append(" 分");
         boolean risky = legP90Minutes > 0 && servedMinutes >= legP90Minutes;
         boolean behind = legP80Minutes > 0 && servedMinutes >= legP80Minutes;
+
+        int start = line.length();
+        line.append("剩 ").append(String.valueOf(remaining)).append(" 分");
+        if (legP80Minutes > 0) {
+            line.append(" · 八成 ").append(String.valueOf(legP80Minutes)).append(" 分內完成");
+        }
         if (risky) {
-            line.append("　⚠ 超時風險");
+            line.append(" · 超時風險");
         }
         if (behind) {
             int color = getColor(risky ? R.color.hud_destructive : R.color.hud_warn);
-            line.setSpan(new android.text.style.ForegroundColorSpan(color), remainStart, line.length(),
+            line.setSpan(new android.text.style.ForegroundColorSpan(color), start, line.length(),
                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return line;
@@ -1637,78 +1621,8 @@ public class HudOverlayService extends Service {
         updateCentsHint.run();
         TextView adviceView = null;
         if (isAddOn) {
-            // 稍後指派成真正的建議重算（店家切換時要一起更新）。
-            final Runnable[] refreshAdviceForStore = {() -> {}};
-            /*
-             * 店家（選填）：套用該店的時間係數，估時與建議會一起重算。
-             * 為什麼拿掉「不限」：不選就是預設，多一顆按鈕只是擠掉店名（實機被截字）。
-             * 取消方式：再點一次同一家店即恢復「不指定」。
-             */
-            if (commonStores.length > 0) {
-                int chipCount = Math.min(6, commonStores.length);
-                final Button[] storeButtons = new Button[chipCount];
-                final java.util.concurrent.atomic.AtomicInteger selectedIndex =
-                        new java.util.concurrent.atomic.AtomicInteger(-1);
-                LinearLayout storeRow = null;
-                for (int i = 0; i < chipCount; i += 1) {
-                    if (i % 3 == 0) {
-                        storeRow = new LinearLayout(this);
-                        storeRow.setOrientation(LinearLayout.HORIZONTAL);
-                        storeRow.setPadding(0, dp(6), 0, 0);
-                        panel.addView(storeRow);
-                    }
-                    final String prefix = commonStores[i];
-                    final int index = i;
-                    Button storeButton = hudButton(prefix, getColor(R.color.hud_secondary));
-                    // 店名只有 4 碼，字級與留白要夠，否則會被截成「b0…」（實機回報）。
-                    storeButton.setTextSize(12f);
-                    storeButton.setSingleLine(true);
-                    storeButton.setMaxLines(1);
-                    storeButton.setEllipsize(null);
-                    storeButton.setPadding(dp(4), storeButton.getPaddingTop(), dp(4), storeButton.getPaddingBottom());
-                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
-                            LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                    params.setMargins(dp(2), 0, dp(2), 0);
-                    storeButton.setLayoutParams(params);
-                    storeButtons[i] = storeButton;
-                    storeRow.addView(storeButton);
-                    storeButton.setOnClickListener(v -> {
-                        boolean deselect = selectedIndex.get() == index;
-                        if (deselect) {
-                            addOnStoreRatio = 1d;
-                            addOnStorePrefix = "";
-                            selectedIndex.set(-1);
-                        } else {
-                            addOnStorePrefix = prefix;
-                            addOnStoreRatio = mergedRatioOf(prefix);
-                            selectedIndex.set(index);
-                        }
-                        for (int k = 0; k < storeButtons.length; k += 1) {
-                            storeButtons[k].setSelected(k == selectedIndex.get());
-                        }
-                        double feeValue = parseFeeText(fee.getText().toString());
-                        int base = estimateMinutesNative(feeValue);
-                        if (base > 0) {
-                            int minutesValue = Math.max(1, (int) Math.round(base * addOnStoreRatio));
-                            minutes.setText(String.valueOf(minutesValue));
-                        }
-                        refreshAdviceForStore[0].run();
-                    });
-                }
-            }
-
-            /* 使用者指定：預設順路，另一個選項是繞路（時間會整段加上去）。 */
-            final boolean[] detour = {false};
-            LinearLayout routeRow = new LinearLayout(this);
-            routeRow.setOrientation(LinearLayout.HORIZONTAL);
-            routeRow.setPadding(0, dp(6), 0, 0);
-            Button straightButton = hudButton("順路", getColor(R.color.hud_secondary));
-            Button detourButton = hudButton("繞路", getColor(R.color.hud_secondary));
-            straightButton.setSelected(true);
-            routeRow.addView(straightButton);
-            routeRow.addView(detourButton);
-            panel.addView(routeRow);
-
+            // 店家 chip 與順路/繞路介面已於 2026-11-23 依使用者要求移除（實際用不到，只是擠版面）。
+            // 建議固定以「順路」計算：對使用者最保守（不會把新單時間整段加上去）。
             adviceView = new TextView(this);
             adviceView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             adviceView.setPadding(0, dp(6), 0, 0);
@@ -1721,18 +1635,8 @@ public class HudOverlayService extends Service {
                     AddOnAdvice advice = computeAddOnAdvice(
                             parseFeeText(fee.getText().toString()),
                             parseDoubleSafe(minutes.getText().toString()),
-                            detour[0]);
-                    String sampleInfo = "";
-                if (!addOnStorePrefix.isEmpty()) {
-                    if (engine == null) engine = DeliveryEngine.get(this);
-                    org.json.JSONObject localStats = engine.storeStats(addOnStorePrefix);
-                    int localSamples = localStats.optInt("samples", 0);
-                    int seedSamples = storeSamples.optInt(addOnStorePrefix, 0);
-                    if (localSamples > 0 || seedSamples > 0) {
-                        sampleInfo = "\n樣本：明細 " + seedSamples + " 筆 ＋ 你 " + localSamples + " 筆";
-                    }
-                }
-                adviceRef.setText(advice.text + sampleInfo);
+                            false);
+                    adviceRef.setText(advice.text);
                     adviceRef.setTextColor(advice.color);
                 } catch (Exception error) {
                     // 建議只是輔助，算錯也絕不能讓 HUD 服務崩潰。
@@ -1740,19 +1644,6 @@ public class HudOverlayService extends Service {
                     adviceRef.setText("建議暫時無法計算");
                 }
             };
-            refreshAdviceForStore[0] = refreshAdvice;
-            straightButton.setOnClickListener(v -> {
-                detour[0] = false;
-                straightButton.setSelected(true);
-                detourButton.setSelected(false);
-                refreshAdvice.run();
-            });
-            detourButton.setOnClickListener(v -> {
-                detour[0] = true;
-                detourButton.setSelected(true);
-                straightButton.setSelected(false);
-                refreshAdvice.run();
-            });
             android.text.TextWatcher watcher = new android.text.TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
                 @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }

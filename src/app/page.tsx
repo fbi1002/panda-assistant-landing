@@ -295,9 +295,8 @@ export default function DeliveryDashboard() {
     // 使用者指定：夾單預設 1 單、45 元、11 分（45 元＝專法地板，11 分內都是 45）。
     feeInput: '45',
     count: 1,
-    minutes: '11',  });    /** 加單是順路（時間重疊）還是繞路（整段加上去）；預設順路。 */   const [addOnRoute, setAddOnRoute] = useState<AddOnRoute>('straight');
-  /** 加單的店家前綴（訂單編號前 4 碼）；有填才會套用該店的時間係數。 */
-  const [addOnStorePrefix, setAddOnStorePrefix] = useState('');
+    minutes: '11',  });    /** 加單是順路（時間重疊）還是繞路（整段加上去）；預設順路。 */   // 2026-11-23 使用者要求移除「路線」選項：一律視為順路（最保守，不會把新單時間整段加上去）。
+  const addOnRoute: AddOnRoute = 'straight';
   /** HUD 夾單帶入的逐單金額（多筆時使用，沒有就依總額平均拆分）。 */
   const [addOnFees, setAddOnFees] = useState<number[] | null>(null);
   const [hudAutoSimplified, setHudAutoSimplified] = useState(false);
@@ -2128,7 +2127,7 @@ export default function DeliveryDashboard() {
                 onChange={(event) => {
                   const feeText = normalizeMoneyInputDisplay(event.target.value);
                   // 夾單金額一改，預估時間就用專法費率自動重算（45 元＝11 分起）。
-                  const estimated = estimateMinutesFromFee(Number(feeText), rules, addOnStorePrefix);
+                  const estimated = estimateMinutesFromFee(parseFeeInput(feeText, settings.feeInputCents), rules);
                   setAddOnDraft((prev) => ({
                     ...prev,
                     feeInput: feeText,
@@ -2150,66 +2149,8 @@ export default function DeliveryDashboard() {
                 placeholder="11"
               />
               <p className="text-[11px] text-muted-foreground">
-                自動依金額估算（{describeTimeEstimateBasis(rules)}），可手動改。八成會在 {estimateP80Minutes(parseFeeInput(addOnDraft.feeInput, settings.feeInputCents), addOnStorePrefix) || 0} 分內完成。
+                自動依金額估算（{describeTimeEstimateBasis(rules)}），可手動改。八成會在 {estimateP80Minutes(parseFeeInput(addOnDraft.feeInput, settings.feeInputCents)) || 0} 分內完成。
               </p>
-            </div>
-
-            {/* 店家前綴：只影響估時（同一家店長期慢就多給時間），不是必要欄位 */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">店家（選填）</Label>
-              <div className="flex flex-wrap gap-1.5">
-                <Button
-                  variant={addOnStorePrefix === '' ? 'default' : 'outline'}
-                  className="h-8 rounded-lg px-2.5 text-[11px] font-bold"
-                  onClick={() => {
-                    setAddOnStorePrefix('');
-                    const estimated = estimateMinutesFromFee(parseFeeInput(addOnDraft.feeInput, settings.feeInputCents), rules);
-                    setAddOnDraft((prev) => ({ ...prev, minutes: String(estimated || 11) }));
-                  }}
-                >
-                  不指定
-                </Button>
-                {COMMON_STORES.map((prefix) => (
-                  <Button
-                    key={prefix}
-                    variant={addOnStorePrefix === prefix ? 'default' : 'outline'}
-                    className="h-8 rounded-lg px-2.5 font-mono text-[11px] font-bold"
-                    onClick={() => {
-                      setAddOnStorePrefix(prefix);
-                      const estimated = estimateMinutesFromFee(parseFeeInput(addOnDraft.feeInput, settings.feeInputCents), rules, prefix);
-                      setAddOnDraft((prev) => ({ ...prev, minutes: String(estimated || 11) }));
-                    }}
-                  >
-                    {prefix}
-                  </Button>
-                ))}
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                {addOnStorePrefix
-                  ? `這家店的歷史係數 ×${storeTimeRatio(addOnStorePrefix).toFixed(2)}（實際時間 ÷ 平台估時，已收縮）`
-                  : '不指定就用平台基準估時；指定後會依這家店的真實速度修正'}
-              </p>
-            </div>
-
-            {/* 順路／繞路 */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">路線</Label>
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  variant={addOnRoute === 'straight' ? 'default' : 'outline'}
-                  className="h-10 rounded-xl text-xs font-bold"
-                  onClick={() => setAddOnRoute('straight')}
-                >
-                  順路（預設）
-                </Button>
-                <Button
-                  variant={addOnRoute === 'detour' ? 'default' : 'outline'}
-                  className="h-10 rounded-xl text-xs font-bold"
-                  onClick={() => setAddOnRoute('detour')}
-                >
-                  繞路
-                </Button>
-              </div>
             </div>
 
             {/* 加單建議 */}
