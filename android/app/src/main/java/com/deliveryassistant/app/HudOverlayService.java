@@ -450,6 +450,8 @@ public class HudOverlayService extends Service {
     private double addOnStoreRatio = 1d;
     /** 金額輸入「末兩位為分」（4500 → 45.00）；由設定頁經 payload 帶進來。 */
     private boolean feeInputCents = true;
+    /** 使用者在遮罩模式下按了小數點 → 這一筆改用一般小數輸入。 */
+    private boolean feeDecimalMode = false;
     /** 目前加單面板選的店家前綴（沒有就空字串）。 */
     private String addOnStorePrefix = "";
     private String nativeLegText = "";
@@ -1753,6 +1755,7 @@ public class HudOverlayService extends Service {
          * 預填值是「建議值」不是「已輸入」：使用者第一次按數字鍵時要直接取代，
          * 否則「預填 45」+「按 5 3 . 0 9」會變成 4553.09（實機發生過，還被寫進戰績）。
          */
+        feeDecimalMode = false;
         final boolean[] feeFresh = {true};
         final boolean[] minutesFresh = {true};
         String[][] keypad = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {".", "0", "⌫"}};
@@ -1775,12 +1778,19 @@ public class HudOverlayService extends Service {
                      * 金額「末兩位為分」：欄位直接顯示 x.xx（不是事後在下面提示）。
                      * 使用者 2026-11-23 要求「輸入當下就要看到 45.00」，看得到才不會打錯。
                      */
-                    if (!editingMinutes && feeInputCents) {
+                    if (!editingMinutes && feeInputCents && !feeDecimalMode) {
                         String digits = fresh[0] ? "" : field.getText().toString().replaceAll("[^0-9]", "");
                         if ("⌫".equals(keyText)) {
                             digits = digits.isEmpty() ? "" : digits.substring(0, digits.length() - 1);
                         } else if (".".equals(keyText)) {
-                            // 遮罩模式下小數點沒有作用（末兩位本來就是分）
+                            // 按小數點＝我要自己打小數（例如 53.09）：切回一般輸入，保留整數部分。
+                            feeDecimalMode = true;
+                            String display = field.getText().toString();
+                            String integerPart = display.contains(".")
+                                    ? display.substring(0, display.indexOf('.')) : display;
+                            field.setText(integerPart + ".");
+                            field.setSelection(field.getText().length());
+                            fresh[0] = false;
                             return;
                         } else if (digits.length() < 7) {
                             digits = digits + keyText;

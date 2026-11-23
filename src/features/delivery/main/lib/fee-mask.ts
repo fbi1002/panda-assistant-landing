@@ -34,6 +34,9 @@ export const displayToDigits = (display: string): string => {
 
 /** 輸入事件 → 遮罩後的顯示值（centsMode 關閉時等同舊行為）。 */
 export const maskMoneyInput = (raw: string, centsMode: boolean): string => {
-  if (!centsMode) return (raw ?? '').replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
+  // 使用者主動打了小數點 → 這一筆改用一般小數（不再套遮罩），才能輸入 53.09。
+  const text = raw ?? '';
+  if (text.includes('.')) return text.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
+  if (!centsMode) return text.replace(/[^\d.]/g, '');
   return formatCentsDigits(extractDigits(raw));
 };
