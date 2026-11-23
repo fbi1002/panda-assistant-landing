@@ -140,6 +140,8 @@ interface AppSettings {
   addOnTargetPerMinute: number;
   /** 加單建議可容許的稀釋百分比（15 = 15%）。 */
   addOnDilutionPercent: number;
+  /** HUD 不透明度（40–100）；100 = 完全不透明。 */
+  hudOpacityPercent: number;
   gpsRecordEnabled: boolean;
   distanceCorrectionEnabled: boolean;
   takeRateEnabled: boolean;
@@ -193,6 +195,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   acceptOffsetSeconds: 30,
   addOnTargetPerMinute: 4.1,
   addOnDilutionPercent: 15,
+  hudOpacityPercent: 100,
   gpsRecordEnabled: true,
   distanceCorrectionEnabled: true,
   takeRateEnabled: true,
@@ -903,11 +906,21 @@ export default function DeliveryDashboard() {
 
   const finishRun = useCallback(
     (finalOrders: Order[], distanceKm: number) => {
+      /*
+       * 冪等：HUD 的「完成」在背景可能被按兩次（或 JS 收到兩筆 complete），
+       * 原本會 commit 兩次 → 戰績出現重複趟次。以「這趟的開始時間」當鍵，只結算一次。
+       */
+      const key = runStartTime > 0 ? runStartTime : finalOrders[0]?.acceptedAt ?? 0;
+      if (key > 0 && finishedRunKeyRef.current === key) {
+        setAppState('summary');
+        return;
+      }
+      finishedRunKeyRef.current = key;
       commitRunToHistory(finalOrders, distanceKm);
       setAppState('summary');
       resetRunStateKeepSummary();
     },
-    [commitRunToHistory]
+    [commitRunToHistory, runStartTime]
   );
 
   function resetRunStateKeepSummary() {
@@ -935,6 +948,8 @@ export default function DeliveryDashboard() {
   }
 
   const completeCurrentLeg = useCallback(() => {
+    // 已經不在跑單中（例如剛完成、summary）就不要再結算一次。
+    if (appState !== 'running') return;
     if (!activeOrder) return;
     const completedAt = Date.now();
     const stamped: Order = activeOrder.status === 'completed' ? activeOrder : {
@@ -954,7 +969,7 @@ export default function DeliveryDashboard() {
     }
     setOrders(nextOrders);
     setCurrentLegIndex(currentLegIndex + 1);
-  }, [activeOrder, currentLegIndex, finishRun, isLastLeg, orders, runDistanceKm, runStartTime]);
+  }, [activeOrder, appState, currentLegIndex, finishRun, isLastLeg, orders, runDistanceKm, runStartTime]);
 
   const handleLegComplete = useCallback(() => {
     if (!activeOrder) return;
@@ -1353,6 +1368,8 @@ export default function DeliveryDashboard() {
   const autoEstimateMinutesRef = useRef<string>('');
   /** 跑單結束後的「回到待機」計時器；開始新趟時要取消它。 */
   const resetRunTimerRef = useRef<number | null>(null);
+  /** 已結算過的趟次鍵（runStartTime）：防止同一趟被重複寫入戰績。 */
+  const finishedRunKeyRef = useRef<number>(0);
   /**
    * 回到前景時立刻把最新狀態推給原生端。
    * 背景期間 Android 會凍結 WebView，原生端因此收不到 payload；
@@ -1391,6 +1408,7 @@ export default function DeliveryDashboard() {
       // HUD 加單建議的門檻（使用者指定 4.1 元/分）。
       targetPerMinute,
       addOnTargetPerMinute: settings.addOnTargetPerMinute,
+      hudOpacityPercent: settings.hudOpacityPercent,
       dilutionTolerance: settings.addOnDilutionPercent / 100,
       // JS 被凍結時，原生靠這三個值自己更新「本單已服務時間」與「本單法定金額」。
       legAcceptedAt: appState === 'running' && activeOrder
@@ -1494,6 +1512,10 @@ export default function DeliveryDashboard() {
         : '',
       // 本單預估分鐘與 P80：HUD 直接顯示「剩幾分鐘」「八成會在幾分鐘內」。
       legEstMinutes: appState === 'running' && activeOrder ? Math.max(1, activeOrder.estTime) : 0,
+      // 模型預估（金額×費率反推，P50）：HUD 要跟「平台 ETA」分開顯示。
+      legModelMinutes: appState === 'running' && activeOrder && activeOrder.fee > 0
+        ? Math.max(1, Math.round(estimateMinutesFromFee(activeOrder.fee, rules)))
+        : 0,
       legP80Minutes: appState === 'running' && activeOrder && activeOrder.fee > 0
         ? estimateP80Minutes(activeOrder.fee)
         : 0,

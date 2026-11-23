@@ -448,6 +448,10 @@ public class HudOverlayService extends Service {
     private String nativeLegEstimateText = "";
     /** 本單預估分鐘與 P80 保守分鐘（HUD 顯示「還剩幾分鐘／八成幾分鐘」用）。 */
     private int legEstMinutes = 0;
+    /** 模型預估分鐘（P50，金額×費率反推）；要與「平台 ETA」分開顯示。 */
+    private int legModelMinutes = 0;
+    /** HUD 不透明度（0.4–1.0）。 */
+    private float hudOpacity = 1f;
     private int legP80Minutes = 0;
     private int legP90Minutes = 0;
     private final android.os.Handler tickHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -638,6 +642,9 @@ public class HudOverlayService extends Service {
             nativeLegText = json.optString("legText", nativeLegText);
             nativeLegEstimateText = json.optString("legEstimateText", nativeLegEstimateText);
             legEstMinutes = json.optInt("legEstMinutes", legEstMinutes);
+            legModelMinutes = json.optInt("legModelMinutes", legModelMinutes);
+            int opacityPercent = json.optInt("hudOpacityPercent", Math.round(hudOpacity * 100f));
+            hudOpacity = Math.max(0.4f, Math.min(1f, opacityPercent / 100f));
             legP80Minutes = json.optInt("legP80Minutes", legP80Minutes);
             legP90Minutes = json.optInt("legP90Minutes", legP90Minutes);
             currentMode = nextMode;
@@ -835,6 +842,8 @@ public class HudOverlayService extends Service {
                 PixelFormat.TRANSLUCENT
         );
         params.gravity = Gravity.TOP | Gravity.START;
+        // #3 透明度：套在整個浮窗（含文字），由設定頁的「HUD 不透明度」控制。
+        params.alpha = hudOpacity;
         android.content.SharedPreferences prefs = getSharedPreferences(HUD_PREFS, MODE_PRIVATE);
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
         int maxX = Math.max(0, metrics.widthPixels - Math.max(1, widthPx));
@@ -1054,9 +1063,16 @@ public class HudOverlayService extends Service {
                     android.widget.Toast.makeText(this, "長按「完成配送」才會完成", android.widget.Toast.LENGTH_SHORT).show();
                     return;
                 }
+                if (completeButton != null && !completeButton.isEnabled()) {
+                    return;
+                }
                 view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
                 if (engineFirst) {
                     // 原生優先：直接送進狀態機，不等 WebView。
+                    if (lastLeg && completeButton != null) {
+                        completeButton.setEnabled(false);
+                        completeButton.setText("已完成…");
+                    }
                     runEngineCommand(lastLeg ? DeliveryEngine.ACTION_COMPLETE : DeliveryEngine.ACTION_NEXT, null);
                 } else {
                     pushAction(lastLeg ? "complete_delivery" : "next_leg");
@@ -1066,8 +1082,25 @@ public class HudOverlayService extends Service {
                 if (!lastLeg) {
                     return false;
                 }
+                if (completeButton != null && !completeButton.isEnabled()) {
+                    // 已經送出過就不再送（實機連按會重複結算）。
+                    return true;
+                }
                 view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
-                pushAction("complete_delivery");
+                /*
+                 * 這裡原本無條件 pushAction，但 engineFirst 模式下 HUD 是直連狀態機的：
+                 * 只排給 JS 會讓引擎仍停在 running → HUD 不會跳回待命，
+                 * 而且 JS 若連續收到兩筆 complete 就會重複寫入戰績（實機問題）。
+                 */
+                if (engineFirst) {
+                    runEngineCommand(DeliveryEngine.ACTION_COMPLETE, null);
+                } else {
+                    pushAction("complete_delivery");
+                }
+                if (completeButton != null) {
+                    completeButton.setEnabled(false);
+                    completeButton.setText("已完成…");
+                }
                 return true;
             });
             actions.addView(completeButton);
@@ -1161,6 +1194,8 @@ public class HudOverlayService extends Service {
                         return false;
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
+                        // #4：放開時若靠邊就吸附（像其他懸浮視窗一樣貼齊左右邊緣）。
+                        snapToEdge(v, params);
                         getSharedPreferences(HUD_PREFS, MODE_PRIVATE).edit()
                                 .putInt(PREF_X, params.x)
                                 .putInt(PREF_Y, params.y)
@@ -1177,6 +1212,24 @@ public class HudOverlayService extends Service {
     /* ---------------------------------------------------------------- */
 
     /** HUD 只能待在螢幕內，避免被拖出去就再也點不到。 */
+    /** #4：把浮窗吸附到最近的左右邊界（距離 < 24dp 才算）。 */
+    private void snapToEdge(View view, WindowManager.LayoutParams params) {
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        int width = view.getWidth() > 0 ? view.getWidth() : dp(200);
+        int maxX = Math.max(0, metrics.widthPixels - width);
+        int margin = dp(24);
+        if (params.x <= margin) {
+            params.x = 0;
+        } else if (params.x >= maxX - margin) {
+            params.x = maxX;
+        } else {
+            return;
+        }
+        try {
+            windowManager.updateViewLayout(view, params);
+        } catch (Exception ignored) {
+        }
+    }
     private void clampToScreen(View view, WindowManager.LayoutParams params) {
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
         int width = view.getWidth() > 0 ? view.getWidth() : dp(200);
@@ -1336,11 +1389,29 @@ public class HudOverlayService extends Service {
         int remaining = remainingLegMinutes(elapsedSeconds);
         if (line.length() > 0) line.append(" ｜ ");
 
-        int start = line.length();
-        line.append("剩 ").append(String.valueOf(remaining)).append(" 分");
-        if (legP80Minutes > 0) {
-            line.append("（八成 ").append(String.valueOf(legP80Minutes)).append(" 分內完成）");
+        /*
+         * #2：把「平台 ETA」與「模型預估」分開標示，避免使用者搞混哪個是誰說的。
+         * 平台 ETA＝下單時平台顯示（或你輸入）的分鐘；模型＝本程式用金額×費率＋店家係數推的 P50。
+         */
+        int platformStart = line.length();
+        line.append("平台 ").append(String.valueOf(legEstMinutes)).append(" 分");
+        line.setSpan(new android.text.style.ForegroundColorSpan(getColor(R.color.hud_text_muted)),
+                platformStart, line.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+
+        if (legModelMinutes > 0) {
+            line.append(" ｜ ");
+            int modelStart = line.length();
+            line.append("模型 ").append(String.valueOf(legModelMinutes)).append(" 分");
+            line.setSpan(new android.text.style.ForegroundColorSpan(getColor(R.color.hud_highlight)),
+                    modelStart, line.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            if (legP80Minutes > 0) {
+                line.append("（八成 ").append(String.valueOf(legP80Minutes)).append("）");
+            }
         }
+
+        line.append(" ｜ ");
+        int remainStart = line.length();
+        line.append("剩 ").append(String.valueOf(remaining)).append(" 分");
         boolean risky = legP90Minutes > 0 && servedMinutes >= legP90Minutes;
         boolean behind = legP80Minutes > 0 && servedMinutes >= legP80Minutes;
         if (risky) {
@@ -1348,7 +1419,7 @@ public class HudOverlayService extends Service {
         }
         if (behind) {
             int color = getColor(risky ? R.color.hud_destructive : R.color.hud_warn);
-            line.setSpan(new android.text.style.ForegroundColorSpan(color), start, line.length(),
+            line.setSpan(new android.text.style.ForegroundColorSpan(color), remainStart, line.length(),
                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return line;

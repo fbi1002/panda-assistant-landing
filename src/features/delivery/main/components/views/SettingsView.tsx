@@ -31,6 +31,7 @@ export interface SettingsViewSettings {
   addOnTargetPerMinute: number;
   /** 加單建議容許稀釋（%）。 */
   addOnDilutionPercent: number;
+  hudOpacityPercent: number;
 }
 
 export interface SettingsViewProps {
@@ -316,6 +317,27 @@ export const SettingsView = ({
               ))}
             </div>
           </div>
+        </CardContent>
+      </Card>
+      {/* HUD 不透明度（#3）：太透明看不到、太不透明擋畫面，讓使用者自己調。 */}
+      <Card className="border-border/60 bg-card/80">
+        <CardHeader className="space-y-1 p-4 pb-2">
+          <CardTitle className="text-base font-black">HUD 不透明度</CardTitle>
+          <CardDescription className="text-xs">
+            浮窗越透明越好看到後方地圖；太低會看不清楚數字。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid grid-cols-4 gap-2 p-4 pt-0">
+          {[70, 85, 100, 60].map((percent) => (
+            <Button
+              key={percent}
+              variant={settings.hudOpacityPercent === percent ? 'default' : 'outline'}
+              className="h-9 rounded-xl text-xs font-bold"
+              onClick={() => onUpdateSettings({ hudOpacityPercent: percent })}
+            >
+              {percent}%
+            </Button>
+          ))}
         </CardContent>
       </Card>
       {/* 預設接單秒數（10/20/30）：影響從接單起算的服務時間。 */}

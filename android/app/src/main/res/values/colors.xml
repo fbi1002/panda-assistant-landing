@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="app_surface">#171318</color>
-    <color name="hud_surface">#0B0B0B</color>
-    <color name="hud_outline">#4A4A4A</color>
+    <color name="hud_surface">#171717</color>
+    <color name="hud_outline">#4F4F4F</color>
     <color name="hud_text_muted">#B0B0B0</color>
     <color name="hud_highlight">#FF7AB6</color>
     <color name="hud_action">#D70F64</color>
