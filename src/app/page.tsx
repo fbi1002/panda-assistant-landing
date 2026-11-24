@@ -1111,6 +1111,32 @@ export default function DeliveryDashboard() {
     if (!snap || !Array.isArray(snap.orders)) return;
     if (snap.appState === 'idle' && snap.orders.length === 0) return;
 
+    /*
+     * P0（2026-11-24）：HUD 按「送達」時走的是原生引擎，React 只會「收下」快照，
+     * 不會經過 finishRun，所以戰績從來沒被寫入（HUD 完成後戰績 0 筆）。
+     * 這裡補「先存後重置」：用引擎快照當唯一真相寫戰績，成功才清掉本趟狀態，
+     * 並以 runStartedAt 當幂等鍵，避免重複記錄。
+     */
+    if (snap.appState === 'summary') {
+      const finishedKey = snap.runStartedAt > 0 ? snap.runStartedAt : snap.orders[0]?.acceptedAt ?? 0;
+      if (finishedKey > 0 && finishedRunKeyRef.current !== finishedKey) {
+        const engineOrders: Order[] = snap.orders.map((order) => ({
+          id: order.id,
+          fee: order.fee,
+          estTime: order.estMinutes,
+          status: order.status,
+          startTime: order.acceptedAt,
+          acceptedAt: order.acceptedAt,
+          actualDuration: order.actualSeconds,
+        }));
+        finishedRunKeyRef.current = finishedKey;
+        commitRunToHistory(engineOrders, runDistanceKm);
+        // 先存後重置：寫入完成後才清狀態，並通知原生引擎歸零（HUD 回待命）。
+        resetRunStateKeepSummary();
+        return;
+      }
+    }
+
     setOrders(
       snap.orders.map((order) => ({
         id: order.id,
