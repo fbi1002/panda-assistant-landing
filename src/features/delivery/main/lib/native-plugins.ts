@@ -204,6 +204,8 @@ export interface HudOverlayPlugin {
   requestBatteryExemption: () => Promise<{ ignoring: boolean }>;
   /** 讀取原生配送狀態機快照（唯一真相）。 */
   getEngineSnapshot: () => Promise<unknown>;
+  /** 測試可觀測性：把事件寫進 logcat（tag=JsEvent）。 */
+  reportEvent: (args: { name: string; detail?: string }) => Promise<unknown>;
   /** 送命令進原生狀態機（action + payload + commandId）。 */
   runEngineCommand: (args: { action: string; commandId?: string; payload?: string }) => Promise<unknown>;
   /** 重置原生狀態機（回到待機）。 */
@@ -225,6 +227,7 @@ const browserHudOverlay: HudOverlayPlugin = {
   requestOverlayPermission: () => Promise.resolve({ granted: false }),
   requestBatteryExemption: () => Promise.resolve({ ignoring: false }),
   getEngineSnapshot: () => Promise.resolve(null),
+  reportEvent: () => Promise.resolve(null),
   runEngineCommand: () => Promise.resolve(null),
   resetEngine: () => Promise.resolve(null),
   checkPermission: () => Promise.resolve({ granted: false }),
@@ -280,6 +283,14 @@ export const runEngineCommand = async (args: {
     return await getHudOverlay().runEngineCommand(args);
   } catch {
     return null;
+  }
+};
+
+export const reportEvent = async (name: string, detail?: string): Promise<void> => {
+  try {
+    await getHudOverlay().reportEvent({ name, detail });
+  } catch {
+    // 測試用，失敗不影響功能。
   }
 };
 

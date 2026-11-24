@@ -495,6 +495,14 @@ public class MainActivity extends AppCompatActivity {
                 resolveBridge(id, true, DeliveryEngine.get(this).snapshot().toJson().toString());
                 return;
             }
+            case "reportEvent": {
+                // 測試可觀測性：JS 把關鍵事件寫進 logcat（tag=JsEvent），
+                // 讓自動化測試不必靠座標點擊就能判斷流程有沒有走到。
+                String eventText = argsJson == null ? "" : argsJson;
+                android.util.Log.i("JsEvent", eventText);
+                resolveBridge(id, true, "{\"ok\":true}");
+                return;
+            }
             case "checkPermission":
                 resolveBridge(id, true, "{\"granted\":" + canDrawOverlay() + "}");
                 return;

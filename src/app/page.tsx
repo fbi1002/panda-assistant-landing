@@ -98,6 +98,7 @@ import {
   requestBatteryExemption,
   getEngineSnapshot,
   runEngineCommand,
+  reportEvent,
   resetEngineState,
   buildHudUpdatePayload,
   consumeHudAction,
@@ -1130,7 +1131,9 @@ export default function DeliveryDashboard() {
           actualDuration: order.actualSeconds,
         }));
         finishedRunKeyRef.current = finishedKey;
+        void reportEvent('adoptSummary', `key=${finishedKey} orders=${engineOrders.length}`);
         commitRunToHistory(engineOrders, runDistanceKm);
+        void reportEvent('historyCommitted', `key=${finishedKey} fee=${engineOrders.reduce((sum, order) => sum + order.fee, 0)}`);
         // 先存後重置：寫入完成後才清狀態，並通知原生引擎歸零（HUD 回待命）。
         resetRunStateKeepSummary();
         return;
