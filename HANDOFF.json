@@ -23,7 +23,7 @@
                                   "passed":  147
                               },
                     "apkSizeMB":  5.0,
-                    "headCommit":  "dfa1831 fix(sync): HUD 完成後浮層不重置、夾單看不到第 2 單、HUD/主介面/引擎三方不同步（V1.2.1.13）",
+                    "headCommit":  "以 git log --oneline -5 為準（本輪：程式修正 dfa1831、交接文件 b8fab00）",
                     "appVersionName":  "1.2.1.13",
                     "apkSha16":  "4A862FF03834FA47",
                     "generatedAt":  "2026-11-27T01:05:00+08:00"
