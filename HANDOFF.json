@@ -1,0 +1,77 @@
+{
+    "handoff":  {
+                    "documents":  [
+                                      "HANDOFF.md",
+                                      "HANDOFF.json",
+                                      "README-HANDOFF.txt"
+                                  ],
+                    "mirror":  "K:\\CODE\\panda-helper",
+                    "generatedBy":  "DSH agent",
+                    "apkFile":  "android/app/build/outputs/apk/debug/app-debug.apk",
+                    "apkSha256":  "E1A3EEBB7FB2CE5EE9E9956D57AA67F2AEFA42963C0E5E6AA29D1BF9A14C6978",
+                    "sdk":  {
+                                "compile":  35,
+                                "min":  24,
+                                "target":  35
+                            },
+                    "repo":  "C:\\dev\\panda-helper",
+                    "tests":  {
+                                  "command":  "npm.cmd run test:hud",
+                                  "failed":  0,
+                                  "passed":  136
+                              },
+                    "apkSizeMB":  5.2,
+                    "headCommit":  "b24446f67616fdc8eb4117f1575434d8e41c3913",
+                    "appVersionName":  "1.2.1.11",
+                    "apkSha16":  "E1A3EEBB7FB2CE5E",
+                    "generatedAt":  "2026-11-26T22:20:18+08:00"
+                },
+    "verified":  [
+                     {
+                         "evidence":  "reports/V-3-45-fixed.png, reports/V-4-4500.png",
+                         "item":  "金額輸入遮罩（45→45、4500→45.00）"
+                     },
+                     {
+                         "evidence":  "reports/U-5-offscreet.png",
+                         "item":  "HUD 可拖出邊界（保留 52dp）"
+                     },
+                     {
+                         "evidence":  "logcat HUD_ENGINE_RESET + HUD_BOUNDS state=idle",
+                         "item":  "取消跑單→HUD 回待命"
+                     },
+                     {
+                         "evidence":  "npm.cmd run test:hud",
+                         "item":  "單元測試 136 項"
+                     }
+                 ],
+    "pending":  [
+                    {
+                        "status":  "code done (6bff4c4), e2e unverified",
+                        "item":  "P0 HUD 完成→戰績寫入",
+                        "how":  "adb logcat -s JsEvent 期待 adoptSummary→historyCommitted"
+                    },
+                    {
+                        "item":  "T05 寫入失敗保留資料",
+                        "status":  "not implemented"
+                    },
+                    {
+                        "item":  "P1 預估時間自動帶入+人工鎖定",
+                        "status":  "not implemented"
+                    },
+                    {
+                        "item":  "時段模型",
+                        "status":  "blocked: 明細無接單時間，需戰績跨5天/每時段20筆（目前1天38筆）"
+                    },
+                    {
+                        "item":  "versionName 同步 1.2.1.12",
+                        "status":  "not done"
+                    }
+                ],
+    "landmines":  [
+                      "PowerShell 5.1 無 pwsh；Set-Content -Encoding UTF8 會寫 BOM",
+                      "HUD 20 秒自動精簡會讓 adb 點擊打空，測試前先關閉",
+                      "完成需長按（longPressConfirmEnabled 預設 true），adb 用 input swipe 同點 1200ms",
+                      "HUD 預填用 feeLock 跳過 watcher，否則 45 會變 0.45",
+                      "同 repo 可能有其他代理，改 page.tsx / HudOverlayService.java 前先看 git log"
+                  ]
+}
