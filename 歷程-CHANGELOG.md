@@ -199,3 +199,59 @@
 4. **版本號單一來源**：`versionName` 從 git tag 或常數產生
 5. **時段模型**：等戰績達標（跨 5 天、每時段 20 筆）再併入，權重 0.3 起
 6. **店家係數接回 HUD**：目前只存在引擎與主頁，HUD 已無入口（可依需求恢復）
+---
+
+---
+
+## 七、第二輪修正（2026-11-26 晚間）｜V1.2.1.12
+
+> 來源：使用者實機回報「HUD 與主頁不同步／HUD 按完成後數字沒重置／夾單看不到第二單」。
+> 完整根因與驗證見 `修正報告-20261126-HUD同步.md`。
+
+**一句話**：把「兩個真相來源」真正收斂成一個 —— 新增 `sync_state` 全量同步命令。
+
+| 類別 | 內容 |
+|---|---|
+| 架構 | `DeliveryEngine` 新增 `sync_state`（整份 orders + currentLeg 覆蓋）；前端所有改動（送達／復原／刪單／重排／改金額／加單／開始）一律走它 |
+| HUD | `complete_delivery` 立刻回待命；`displayPayload = json` 移到套用引擎快照之前；非 running 時清掉 per-leg 金額；`engineIdleSinceMs` 讓剛完成的 5 秒內以引擎為準，擋掉遲到的舊 payload；命令被拒會還原按鈕 |
+| 前端 | 站點推進抽成 `leg-progress.ts`（純函式 + 11 條測試）；`isLastLeg` / `pendingQueueCount` 改語意判斷；修掉 `adoptEngineSnapshot` 空依賴造成的「工時 0／里程 0／成本 0」 |
+| UI | `RunningPanel` 新增逐單狀態列表（可先完成任一單）；送達鈕 disabled；佇列不再顯示已完成卡片；`IdlePanel` 門檻與輸入同步 |
+| 工具 | `publish-apk.mjs` 版本改讀 `package.json`；`verify-version.mjs` 加一條「不得寫死版本」的守門 |
+| 驗證 | tsc 0 error、147/147 測試、Java 編譯、APK 打包、`check:version`、`check:encoding` 全過 |
+
+**解決的既有待辦**：待辦第 1 項（APK 檔名與 versionName 不一致）已完成 ——
+現在 `package.json` / `app-version.ts` / `build.gradle` / `manifest.json` / `sw.js` / APK 檔名全部是 `1.2.1.12`。
+
+**新增的未驗證項**：`HudOverlayService` 的行為沒有自動測試，需真機驗收（見修正報告第五節 6 項）。
+---
+
+## 八、第三輪：模擬器端到端驗收（2026-11-27 凌晨）｜V1.2.1.13
+
+> 為什麼會有這一版：V1.2.1.12 打包後、在上模擬器實跑驗收時，又抓到 2 個 bug。
+> 因為 V1.2.1.12 的 APK 已經產出過（內容含 bug），為避免「檔名一樣、內容不一樣」，
+> 版本號直接跳 `1.2.1.13`（`1202113`）重新打包。
+
+**這一版修的（延續第二輪沒抓到的）**
+
+| # | 問題 | 根因 | 修法 |
+|---|---|---|---|
+| 1 | HUD 按「完成配送」收工後，主頁沒有「復原」可按 | HUD 的 `complete_leg` 走 `completeCurrentLeg()`（只推站點），繞過 `handleLegComplete()`，`pendingUndo` 沒建立 | 改走 `handleLegComplete()`；`adoptEngineSnapshot` 的 summary 分支補建 `pendingUndo` 快照 |
+| 2 | 復原後再完成一次，整趟戰績消失（比重複計趟更糟） | `finishedRunKeyRef`（runStartTime 幂等鍵）在復原時沒清，第二次完成被誤判「已結算」直接跳過 | `handleUndo` 清 `finishedRunKeyRef`；型別改 `useRef<number | null>(null)` |
+
+**模擬器驗收（Pixel_6_API_35）**：5 個情境、45 項斷言全綠
+
+- A 單筆跑單→HUD 完成（浮層回待命、金額歸零）8/8
+- B 夾單 2 單→算單面先按第 2 單完成（站點不推走、引擎同步）13/13
+- C 3 單→下一站→先完成第 3 單→收工（浮層清零、戰績 1 趟 3 單）13/13
+- D 完成→8 秒內復原→再完成（戰績 1→0→1）6/6
+- E 2 單完成→復原→再完成兩次（只記 1 趟）5/5
+
+**其他檢查**：`tsc` 0 error、`npm run test:hud` **147/147**、Java 編譯、`assembleDebug`、
+`check:version`（`V1.2.1.13 / 1202113` 全部一致）、`check:encoding` 全過。
+
+**交接包更新**：`交接-20261126\熊貓跑單輔助-latest.apk` 已換成 V1.2.1.13
+（`sha256 4A862FF0…`，舊的 11-24 建置已淘汰）；同時保留一份檔名帶版本的副本。
+
+**測試方法沈澱**：模擬器怎麼操作 WebView、adb 的 `|` 吃字、`pm clear` 才算重置、
+`uiautomator dump` 會因畫面重畫失敗、復原 8 秒窗口的取捨、點列要比對「前綴＋最短」 ——
+全部寫進 `修正報告-20261126-HUD同步.md` 第 7.4 節，下次直接照抄。

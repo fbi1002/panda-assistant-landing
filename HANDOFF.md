@@ -1,21 +1,21 @@
 # 接單輔助程式｜代理交接文件（HANDOFF）
 
-> 產生時間：2026-11-26｜產生者：DSH 代理
+> 產生時間：2026-11-27｜產生者：DSH 代理
 > 這份文件的目的是讓**下一個代理（人或 AI）不用問任何人就能接手**。內容以「已驗證／未驗證」分開標記，沒有實測過的項目不會寫成已完成。
 
 ---
 
 ## 0. 一句話現況
 
-Android 側載 App（原生 Java 殼 + Next.js 15 靜態頁面跑在 WebView），已完成「原生配送狀態機（DeliveryEngine）＋懸浮窗 HUD 直連引擎＋金額遮罩輸入＋資料驅動估時模型」。**最後一項 P0（HUD 完成後補寫戰績）程式已寫好、build 通過，但端到端驗證尚未完成**（原因見 §6）。
+Android 側載 App（原生 Java 殼 + Next.js 15 靜態頁面跑在 WebView），已完成「原生配送狀態機（DeliveryEngine）＋懸浮窗 HUD 直連引擎＋金額遮罩輸入＋資料驅動估時模型」，並且**HUD／算單面／佇列頁三方同步已在 Android 模擬器上端到端驗完**（5 情境 45 項斷言全綠，見 `修正報告-20261126-HUD同步.md` 第七節）。
 
 | 項目 | 值 |
 |---|---|
 | Repo | `C:\dev\panda-helper`（鏡像 `K:\CODE\panda-helper`） |
-| HEAD commit | `b24446f` |
-| App versionName | `1.2.1.11`（**注意：程式內顯示的版本號落後於檔名，見 §8 待辦 1**） |
-| APK | `android/app/build/outputs/apk/debug/app-debug.apk`（5.2 MB, sha256 前16 `E1A3EEBB7FB2CE5E`） |
-| 測試 | `npm.cmd run test:hud` → **136 / 136 通過** |
+| HEAD commit | `dfa1831` |
+| App versionName | `1.2.1.13`（`1202113`，`npm run check:version` 守門，已無版本落後問題） |
+| APK | `share\熊貓跑單輔助-latest.apk`（5.0 MB, sha256 前16 `4A862FF03834FA47`） |
+| 測試 | `npm.cmd run test:hud` → **147 / 147 通過**；模擬器回歸 45 / 45 |
 | SDK | compileSdk 35 / targetSdk 35 / minSdk 24（Android 7+） |
 
 ---
@@ -95,6 +95,7 @@ Node 執行檔（DSH 內建，勿另裝）：
 | **P0：HUD 完成 → 補寫戰績 → 才重置** | `6bff4c4` | `page.tsx`（`adoptEngineSnapshot`） |
 | 測試可觀測性（`JsEvent` logcat） | `1d7b812` | `MainActivity.java`、`native-plugins.ts`、`page.tsx` |
 | APK 發佈工具（latest 別名） | `b24446f` | `tools/publish-apk.mjs` |
+| **HUD／算單面／佇列頁三方同步**（V1.2.1.13） | `dfa1831` | `page.tsx`、`leg-progress.ts`、`DeliveryEngine.java`、`HudOverlayService.java`、`RunningPanel.tsx` |
 
 ---
 
@@ -102,34 +103,28 @@ Node 執行檔（DSH 內建，勿另裝）：
 
 | 編號 | 項目 | 狀態 |
 |---|---|---|
-| T01 | 正常完成 → 戰績 +1 | ⚠️ **未驗證**（程式已改，見 §6） |
-| T02 | 寫入成功後 HUD 回初始 | ⚠️ 未驗證 |
-| T03 | 連續三筆不同訂單，數量正確 | ⚠️ 未驗證 |
-| T04 | 快速連點不重複 | ⚠️ 未驗證（幂等鍵已實作：`finishedRunKeyRef`＝`runStartedAt`） |
+| T01 | 正常完成 → 戰績 +1 | ✅ 模擬器情境 A/D/E（`report11/9/10.json`） |
+| T02 | 寫入成功後 HUD 回初始 | ✅ 模擬器情境 A/C（浮層回待機、金額歸零） |
+| T03 | 連續三筆不同訂單，數量正確 | ✅ 模擬器情境 C（戰績 1 趟 3 單、明細 3 筆） |
+| T04 | 快速連點不重複 | ✅ 模擬器情境 E（復原後再完成兩次仍只記 1 趟；`finishedRunKeyRef`＝`runStartedAt`） |
 | T05 | 寫入失敗保留資料 | ⚠️ 未實作失敗注入 |
-| T06 | 重啟後戰績仍在 | ✅ 既有持久化（歷史已存在）；本次改動未破壞 |
+| T06 | 重啟後戰績仍在 | ✅ 既有持久化；多次 `pm clear` 前的反覆重啟未見掉資料 |
 | T07–T11 | 預估時間自動帶入／人工優先／新單恢復 | ❌ **未實作（P1）** |
-| T12 | HUD 與主畫面狀態一致 | ✅ 部分驗證（取消、完成事件同步）；完整矩陣未跑 |
-| T13 | WebView 背景時的完成流程 | ⚠️ 未驗證 |
-| T14 | 報酬公式與歷史格式未破壞 | ✅ 136 項單元測試＋未動 `rate-rules`/`calcOrderPayout` |
+| T12 | HUD 與主畫面狀態一致 | ✅ 模擬器情境 B/C（引擎快照、主頁、浮層三方比對都一致） |
+| T13 | WebView 背景時的完成流程 | ✅ 情境 A/C 即以 `am start` 送 `complete_delivery`（App 不在前景）驗證 |
+| T14 | 報酬公式與歷史格式未破壞 | ✅ 147 項單元測試＋未動 `rate-rules`/`calcOrderPayout` |
 
 ---
 
-## 6. 上一輪為何停在「程式完成、驗證未完成」
+## 6. 上一輪「驗證未完成」後來怎麼解的
 
-`Samsung_S25_Plus_API35` AVD 冷開機後 `adb shell` 無回應（`adb install` 也掛住），已嘗試 `adb kill-server`、強制結束 qemu、加 `-no-snapshot-load` 重啟，仍在 `adb shell echo ready` 卡死。
+上一輪卡在 `Samsung_S25_Plus_API35` 冷開機後 `adb shell` 無回應。**本輪改用 `Pixel_6_API_35` 就正常**，並且不再靠點座標，改成三條可重現的路線：
 
-**已加入的可觀測性就是為了繞過這個問題**：不用點 HUD 座標，改看 logcat。
+1. **WebView DevTools 協定**（`adb forward` → `localabstract:webview_devtools_remote_<pid>` → `Runtime.evaluate`）直接讀／點 React 頁面；
+2. **`uiautomator dump`** 讀 HUD 浮層文字（判斷「待機／配送中／金額是否歸零」）；
+3. **`am start --ez engineDump true`** 讓引擎把快照印到 `logcat -s DeliveryEngineDump`。
 
-```
-adb logcat -s JsEvent DeliveryEngine
-期待：adoptSummary → historyCommitted → command complete_delivery committed
-```
-
-建議接手者：
-1. 用 `Pixel_6_API_35`（先前穩定）或重建 AVD；
-2. `adb shell input keyevent` 前先確認 `adb shell echo ok` 有回應；
-3. HUD 點擊前先到設定關閉「完整版幾秒後自動切精簡」（否則 20 秒後點空）。
+腳本放 `%TEMP%`：`hudlib.py`、`runall.py`（一鍵回歸，自動 `pm clear`、模擬器掛掉會自己重開）、`t4/t9/t10/t11/t12.py`。
 
 ---
 
@@ -144,18 +139,24 @@ adb logcat -s JsEvent DeliveryEngine
 | HUD | 20 秒自動精簡 → adb 點擊打空 | 測試前關閉自動精簡 |
 | HUD | 完成需長按（設定 `longPressConfirmEnabled` 預設 true） | 測試用 `input swipe x y x y 1200` 模擬長按 |
 | 多代理 | 同 repo 可能有多個代理（Codex/DSH） | 動 `page.tsx`／`HudOverlayService.java` 前先 `git log --oneline -5` 與 `git status` |
+| adb | `adb shell` 會吃掉 `\|`：`dispatchAction "start_delivery:60\|2"` 到 App 只剩 `start_delivery:60` | 寫成 `"'start_delivery:60\|2'"`，或用 `execFile`／subprocess 陣列不經 shell |
+| 測試重置 | `localStorage.clear()` 不算重置，React 會把記憶體 state 寫回來與引擎狀態疊加 | 一律 `adb shell pm clear com.deliveryassistant.app` |
+| 測試時序 | `pm clear` 後立刻 dispatch 會被吃掉（WebView 還沒掛載） | 先輪詢 `document.readyState === 'complete'` |
+| DevTools | `/proc/net/unix` 有多個 `webview_devtools_remote_*`（Google App 也會開） | 用 `adb shell pidof <pkg>` 對到自己那個 pid |
+| uiautomator | 畫面每秒重畫時 dump 會失敗並回空清單 | 空清單 ≠ 浮層消失；要重試，並用「沒有配送中／沒有舊金額」佐證 |
+| 復原 | 復原窗口只有 8 秒，一次 dump 就吃掉 | 驗復原的腳本要先按復原再做其他檢查 |
 
 ---
 
 ## 8. 下一步建議（依風險排序）
 
-1. **版本號同步**：`build.gradle` `versionName` 仍是 `1.2.1.11`，但 APK 檔名已到 `V1.2.1.12`。改成從 git tag 或單一常數產生，避免使用者混淆。
-2. **完成 T01–T06**（P0 驗收）：用 §6 的 `JsEvent` 路線，在穩定 AVD 上跑完並記錄 logcat。
-3. **P1：預估時間自動帶入＋人工鎖定**（使用者已列為 P1）：
+1. **T05 失敗注入**：在 `patchData` 寫入路徑加 debug 開關（`--ez failHistoryWrite true`）驗證「失敗不清資料」。
+2. **P1：預估時間自動帶入＋人工鎖定**（使用者已列為 P1）：
    - 自動值來源＝`estimateP80Minutes(fee)`；UI 標「參考」
    - 使用者一改就標「手動」，其他欄位變動不得覆蓋
    - 新訂單恢復自動
-4. **T05 失敗注入**：在 `patchData` 寫入路徑加 debug 開關（`--ez failHistoryWrite true`）驗證「失敗不清資料」。
+3. **`HudOverlayService` 自動測試**：目前浮層只靠模擬器腳本驗（`t12.py` 等），沒有單元／instrumentation 測試；浮層是最常壞的一塊，值得補 Robolectric 或把判斷邏輯抽成純函式。
+4. **版控衛生**：`data/payslip-library.json`、`tsconfig.tsbuildinfo` 會被執行期／建置改寫（刻意不提交）；`npm run lint` 缺 ESLint 設定檔。
 5. **時段模型**：明細只有日期、沒有接單時間 → 只能靠 `data/battle-library.json`（App 戰績）。判準已寫在工具裡：**跨 5 天、每時段 ≥20 筆**，目前 1 天 38 筆，尚未達標。
 
 ---
@@ -165,9 +166,10 @@ adb logcat -s JsEvent DeliveryEngine
 ```powershell
 cd C:\dev\panda-helper
 git log --oneline -5
-git status --porcelain          # 應該只有 share/APK 之類的雜項
-npm.cmd run test:hud            # 期待 136 / 136
+git status --porcelain          # 應該只有 data/payslip-library.json、tsconfig.tsbuildinfo
+npm.cmd run test:hud            # 期待 147 / 147
 node node_modules\typescript\bin\tsc --noEmit
+node scripts\verify-version.mjs # 版本號到處一致
 ```
 四項都對再開始改。改完照 §3 建置，並用 `node tools/publish-apk.mjs --tag "說明"` 發版。
 
