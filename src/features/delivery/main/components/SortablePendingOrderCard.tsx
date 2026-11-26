@@ -125,12 +125,21 @@ export const SortablePendingOrderCard = ({
                 </div>
 
                 <div className="grid grid-cols-3 gap-2">
+                    {/*
+                      已完成的單不給再按：佇列的卡片在完成後還會留在畫面上（等上層刷新），
+                      可重複點擊會讓同一單被重複結算／把 currentLegIndex 又往前推一次。
+                      disabled 之外再壓低對比，讓「這顆按不動」一眼看得出來。
+                    */}
                     <Button
                         type="button"
                         variant="default"
-                        className="h-10 px-2 text-[13px] font-bold"
+                        className={cn(
+                            "h-10 px-2 text-[13px] font-bold",
+                            order.status === 'completed' && "opacity-45 saturate-50"
+                        )}
+                        disabled={order.status === 'completed'}
                         onClick={() => onDeliverOrder(index)}
-                        title="標記送達（目前站點會一併推進）"
+                        title={order.status === 'completed' ? '這一單已送達' : '標記送達（目前站點會一併推進）'}
                     >
                         送達
                     </Button>

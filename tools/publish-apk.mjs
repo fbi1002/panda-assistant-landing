@@ -18,7 +18,13 @@ import crypto from 'node:crypto';
 const DEFAULT_DIR = 'G:\\我的雲端硬碟\\接單輔助程式\\1.3版\\20261122-目標元分版';
 const DEFAULT_APK = 'android/app/build/outputs/apk/debug/app-debug.apk';
 const BASE_NAME = '熊貓跑單輔助';
-const VERSION = 'V1.2.1.12';
+/*
+ * 版本一律從 package.json 讀，不要在這裡寫死。
+ * 這裡原本硬寫 'V1.2.1.12'，而 App 實際是 V1.2.1.11，
+ * 導致產出的檔名「看起來」是新版、裝上去卻是舊版（verify-version 也查不到，
+ * 因為它只比對 package.json / app-version.ts / build.gradle 三處）。
+ */
+const VERSION = `V${JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).appVersion}`;
 
 const args = process.argv.slice(2);
 const arg = (name, fallback) => {

@@ -105,6 +105,18 @@ export const IdlePanel = ({
         if (Number.isFinite(parsed) && parsed >= 0.5 && parsed <= 99) setTargetPerMinute(parsed);
     };
 
+    /*
+     * targetDraft 原本只在 mount 初始化一次，外部 targetPerMinute 變動（例如讀回上一筆設定、
+     * 或別處改成預設值）時輸入框就會顯示舊值、跟實際採用的值不一致。
+     * 用「數值不同」比較而非直接覆寫，才不會把使用者打到一半的「4.」洗掉；
+     * 空字串是使用者清空的中間態，一樣不主動蓋回去。
+     */
+    React.useEffect(() => {
+        if (targetDraft !== '' && Number(targetDraft) !== targetPerMinute) {
+            setTargetDraft(String(targetPerMinute));
+        }
+    }, [targetPerMinute, targetDraft]);
+
     const targetBelowFloor = targetPerMinute < legalPerMinute;
     const gap = perMinute - targetPerMinute;
     const allowedMinutes = targetPerMinute > 0 ? parsedFee / targetPerMinute : 0;
@@ -193,10 +205,15 @@ export const IdlePanel = ({
                             <p className="text-[9px] font-bold text-emerald-300/80">法定下限</p>
                             <p className="text-sm font-black leading-tight text-emerald-300">
                                 {legalMinimum === null ? '待填時間' : `$${legalMinimum.toFixed(0)}`}
-                                {legalMinimum !== null && legalShortfall > 0.5 && (
-                                    <span className="ml-1 text-[10px] text-amber-300">少 ${legalShortfall.toFixed(0)}</span>
+                                {/*
+                                  門檻與顯示精度要一致：原本用 > 0.5 判斷卻用 toFixed(0) 顯示，
+                                  差額 0.4 元時既不會顯示差額、也說不上「已達標」，兩邊都空著看起來像沒算。
+                                  改成以 > 0 為界（互斥且窮盡），差額用 2 位小數才不會被四捨五入成 0。
+                                */}
+                                {legalMinimum !== null && legalShortfall > 0 && (
+                                    <span className="ml-1 text-[10px] text-amber-300">少 ${legalShortfall.toFixed(2)}</span>
                                 )}
-                                {legalMinimum !== null && legalShortfall <= 0.5 && (
+                                {legalMinimum !== null && legalShortfall <= 0 && (
                                     <span className="ml-1 text-[10px] opacity-80">已達標</span>
                                 )}
                             </p>

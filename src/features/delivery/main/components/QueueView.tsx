@@ -115,7 +115,13 @@ export const QueueView = ({
     };
 
     const completedOrders = orders.filter((order) => order.status === 'completed');
-    const activeOrder = orders[currentLegIndex];
+    const currentOrder = orders[currentLegIndex];
+    /*
+     * 完成最後一單後 currentLegIndex 會停在那一單上，若不擋掉，
+     * 已完成的卡片仍會被當成「配送中」渲染（還帶著可再按的送達鈕），
+     * 看起來像沒送達成功。已完成的單一律交給下方「已完成」收合區。
+     */
+    const activeOrder = currentOrder && currentOrder.status === 'completed' ? null : currentOrder;
 
     return (
         <div className="page-content select-none">

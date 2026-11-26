@@ -32,6 +32,14 @@ import { feeToCentsInput, formatFeeInputHint, parseFeeInput } from '@/features/d
 import { maskMoneyInput } from '@/features/delivery/main/lib/fee-mask';
 import { buildUndoRestore } from '@/features/delivery/main/lib/undo-restore';
 import {
+  advanceLeg,
+  buildSyncStatePayload,
+  countPendingAfter,
+  isLastUnfinishedLeg,
+  markOrderCompleted,
+  normalizeLegIndex,
+} from '@/features/delivery/main/lib/leg-progress';
+import {
   calcBaseCost,
   calcMinExpectedFee,
   calcMultiplier,
@@ -274,6 +282,12 @@ export default function DeliveryDashboard() {
 
   const [feeInput, setFeeInput] = useState('');
   const [estTimeInput, setEstTimeInput] = useState('');
+  /**
+   * 編輯中的訂單索引。
+   * 舊版編輯框只記金額/時間，存檔時寫死 currentLegIndex ——
+   * 從佇列點第 2 單的「編輯」，改到的其實是第 1 單（金額被別人的數字覆蓋）。
+   */
+  const [editingOrderIndex, setEditingOrderIndex] = useState<number | null>(null);
   const [batchCount, setBatchCount] = useState(1);
   const [multiplierBaseFeeInput, setMultiplierBaseFeeInput] = useState('');
   /**
@@ -607,7 +621,16 @@ export default function DeliveryDashboard() {
 
   const activeOrder = orders[currentLegIndex] ?? null;
   const completedOrders = useMemo(() => orders.filter((order) => order.status === 'completed'), [orders]);
-  const isLastLeg = orders.length > 0 && currentLegIndex >= orders.length - 1;
+  /**
+   * 「最後一單」不能用索引判斷。
+   *
+   * 夾單時使用者可能先在佇列（或新的逐單列表）把「後面那一單」標成已送達，
+   * 舊寫法 `currentLegIndex >= orders.length - 1` 會讓這一趟永遠結束不了：
+   * 最後一單明明已經完成，卻還要再按一次「完成配送」才會進 summary；
+   * 而且按下去時 `activeOrder` 已經是 completed，結算金額是 0（實機回報）。
+   * 改成語意判斷：後面還有沒有「未完成」的單。
+   */
+  const isLastLeg = isLastUnfinishedLeg(orders, currentLegIndex);
   const totalPlannedFee = useMemo(() => calcPlannedFee(orders), [orders]);
   const plannedMinutes = useMemo(() => calcPlannedMinutes(orders), [orders]);
   const globalCpm = useMemo(() => calcGlobalCpm(totalPlannedFee, plannedMinutes), [totalPlannedFee, plannedMinutes]);
@@ -623,7 +646,12 @@ export default function DeliveryDashboard() {
 
   const projectedRemainingSeconds = useMemo(() => calcRemainingSeconds(orders, currentLegIndex), [orders, currentLegIndex]);
   // 專法報酬只看時間，不再計算「每公里淨利」（距離僅作 GPS 記錄）。
-  const pendingQueueCount = Math.max(0, orders.length - currentLegIndex - 1);
+  /*
+   * 「待送佇列」的數量要用「還沒完成」來算，不是「索引差」。
+   * 舊寫法 orders.length - currentLegIndex - 1 在「先完成後面那單」之後會多算，
+   * 畫面會說「還有 1 單」但其實只剩目前這一單，使用者會以為卡住。
+   */
+  const pendingQueueCount = countPendingAfter(orders, currentLegIndex);
 
   const takeRatePercent = calcTakeRatePercent(data.acceptedOfferCount, data.appearedOfferCount);
 
@@ -720,6 +748,48 @@ export default function DeliveryDashboard() {
     }
   }, [updateSettings]);
 
+  /**
+   * 引擎回呼（adoptEngineSnapshot / commitRunToHistory）的 useCallback 依賴是空陣列，
+   * 直接讀 state 會拿到「第一次 render」的舊值。實機症狀：
+   * 從 HUD 泡泡按「完成」結束的每一趟，戰績的工時＝0、里程＝0、變動成本＝0，淨利等於收入。
+   * 用 ref 讓回呼永遠拿到最新值，又不必重建函式（重建會讓事件監聽反覆解綁）。
+   */
+  const latestRunRef = useRef({
+    runStartTime,
+    runDistanceKm,
+    hasGpsFix,
+    rules,
+    variableCostPerKm,
+    activeVehicleId: data.activeVehicleId,
+    orders,
+    currentLegIndex,
+    appState,
+    distanceResetUsed,
+  });
+  latestRunRef.current = {
+    runStartTime,
+    runDistanceKm,
+    hasGpsFix,
+    rules,
+    variableCostPerKm,
+    activeVehicleId: data.activeVehicleId,
+    orders,
+    currentLegIndex,
+    appState,
+    distanceResetUsed,
+  };
+
+  // 已套用過的引擎 revision：比它舊的快照一律丟掉（避免亂序快照把畫面拉回去）。
+  const engineRevisionRef = useRef(0);
+
+  // 最後一次寫進歷史的趟次：復原時要能撤回，否則「完成 → 復原 → 再完成」會重複計一趟（營收翻倍）。
+  const lastCommittedRunRef = useRef<{
+    id: string;
+    orderCount: number;
+    fee: number;
+    durationSeconds: number;
+  } | null>(null);
+
   const resetRunState = useCallback(() => {
     setOrders([]);
     setCurrentLegIndex(0);
@@ -750,33 +820,40 @@ export default function DeliveryDashboard() {
   }, []);
 
   const commitRunToHistory = useCallback(
-    (finalOrders: Order[], distanceKm: number) => {
+    (finalOrders: Order[], distanceKm: number, options?: { startedAt?: number }) => {
+      // 一律取「最新值」，不要用閉包裡的值：HUD 觸發的結算曾因此把工時／里程／成本寫成 0。
+      const latest = latestRunRef.current;
+      const effectiveRules = latest.rules;
+      const startedAt =
+        typeof options?.startedAt === 'number' && options.startedAt > 0
+          ? options.startedAt
+          : latest.runStartTime;
       // 平台結算：最終發放 = max(預估報酬, 實際報酬)（逐單）。
       // 依 foodpanda 2026-10-26～11-08 明細驗證：跑得比預估久會補差額，跑得短不扣。
       const payouts = finalOrders.map((order) =>
-        calcOrderPayout(order.fee, Math.max(0, order.actualDuration), rules)
+        calcOrderPayout(order.fee, Math.max(0, order.actualDuration), effectiveRules)
       );
       const estimatedRewardTotal = payouts.reduce((sum, item) => sum + item.estimatedReward, 0);
       const actualRewardTotal = payouts.reduce((sum, item) => sum + item.actualReward, 0);
       const payoutAdjustment = payouts.reduce((sum, item) => sum + item.adjustment, 0);
       const fee = payouts.reduce((sum, item) => sum + item.payout, 0);
       const endedAt = Date.now();
-      const duration = runStartTime > 0 ? Math.max(0, (endedAt - runStartTime) / 1000) : 0;
+      const duration = startedAt > 0 ? Math.max(0, (endedAt - startedAt) / 1000) : 0;
       const estimated = finalOrders.reduce((sum, order) => sum + Math.max(0, order.estTime) * 60, 0);
-      const variableCostTotal = distanceKm * variableCostPerKm;
+      const variableCostTotal = distanceKm * latest.variableCostPerKm;
       const run: Run = {
         id: `run-${endedAt}`,
-        startedAt: runStartTime > 0 ? runStartTime : undefined,
+        startedAt: startedAt > 0 ? startedAt : undefined,
         endedAt,
-        time: formatRunTimeLabel(new Date(runStartTime || Date.now())),
+        time: formatRunTimeLabel(new Date(startedAt || Date.now())),
         fee,
         duration: Math.round(duration),
         estimatedDuration: Math.round(estimated),
         estKm: 0,
         distanceKm,
-        distanceSource: hasGpsFix ? 'gps' : 'unavailable',
-        vehicleId: String(data.activeVehicleId),
-        variableCostPerKm,
+        distanceSource: latest.hasGpsFix ? 'gps' : 'unavailable',
+        vehicleId: String(latest.activeVehicleId),
+        variableCostPerKm: latest.variableCostPerKm,
         variableCostTotal,
         netProfit: fee - variableCostTotal,
         orderCount: finalOrders.length,
@@ -792,7 +869,7 @@ export default function DeliveryDashboard() {
                 ? order.acceptedAt + Math.max(0, order.actualDuration) * 1000
                 : undefined,
           })),
-          rules
+          effectiveRules
         ),
         estimatedReward: Number(estimatedRewardTotal.toFixed(2)),
         actualReward: Number(actualRewardTotal.toFixed(2)),
@@ -804,8 +881,15 @@ export default function DeliveryDashboard() {
         dayTotal: prev.dayTotal + fee,
         deliverySeconds: prev.deliverySeconds + Math.round(duration),
       }));
+      // 記下來給「復原」用：使用者按下完成後 8 秒內反悔，要把這一趟整個撤掉。
+      lastCommittedRunRef.current = {
+        id: run.id,
+        orderCount: finalOrders.length,
+        fee,
+        durationSeconds: Math.round(duration),
+      };
     },
-    [data.activeVehicleId, hasGpsFix, patchData, runStartTime, rules, variableCostPerKm]
+    [patchData]
   );
   /**
    * React 的操作也要寫進原生狀態機。
@@ -824,6 +908,36 @@ export default function DeliveryDashboard() {
       }).catch(() => {});
     },
     [],
+  );
+
+  /**
+   * 把「整份訂單狀態」一次推給原生引擎（sync_state）。
+   *
+   * 為什麼需要它：前端有一堆操作沒有對應的原生 action ——
+   * 佇列先標「已送達」、復原、刪單、重排、改金額、加單。
+   * 舊版這些操作只改 React state，引擎還記著舊的一份，
+   * 於是下一次引擎快照（HUD 任何一顆按鈕）就把畫面拉回去 —— 這就是「HUD 與主頁不同步」。
+   * 改成「前端改完就整份覆蓋引擎」，兩邊永遠一致；而且 id 沿用前端的，
+   * 不會像 add_order 那樣由原生產生新 UUID 導致同一單出現兩筆。
+   */
+  const syncEngineOrders = useCallback(
+    (
+      nextOrders: Order[],
+      nextLeg: number,
+      nextAppState: 'running' | 'idle' = 'running',
+      runStartedAtOverride?: number
+    ) => {
+      const payload = buildSyncStatePayload(
+        nextOrders,
+        nextLeg,
+        nextAppState,
+        typeof runStartedAtOverride === 'number' && runStartedAtOverride > 0
+          ? runStartedAtOverride
+          : latestRunRef.current.runStartTime
+      );
+      sendEngineCommand('sync_state', payload);
+    },
+    [sendEngineCommand]
   );
 
   const startDeliveryWith = useCallback(
@@ -886,13 +1000,9 @@ export default function DeliveryDashboard() {
       setAppState('running');
       setTab('calculator');
       // 同步寫進原生狀態機（HUD 與主頁共用同一份真相）。
-      sendEngineCommand('start_delivery', {
-        fee: fees.reduce((sum, item) => sum + item, 0),
-        count: fees.length,
-        minutes: Math.max(1, Number(params.minutes) || 20),
-        acceptOffsetSeconds,
-        fees,
-      });
+      // 這裡刻意用 sync_state 而不是 start_delivery：start_delivery 會由原生自己產生 UUID，
+      // 前端與引擎就是兩組不同 id，之後任何快照合併都會對不上（feeSplit 等前端欄位也會掉）。
+      syncEngineOrders(started, 0, 'running', acceptedAt);
       patchData((prev) => ({
         onlineSeconds: prev.onlineSeconds,
         acceptedOfferCount: prev.acceptedOfferCount + 1,
@@ -900,7 +1010,7 @@ export default function DeliveryDashboard() {
       }));
     },
     // settings.acceptOffsetSeconds 一定要進依賴，否則讀到的是第一次 render 的舊值（永遠 30 秒）。
-    [patchData, settings.acceptOffsetSeconds]
+    [patchData, settings.acceptOffsetSeconds, syncEngineOrders]
   );
 
   const handleStartDelivery = useCallback(() => {
@@ -917,7 +1027,9 @@ export default function DeliveryDashboard() {
        * 冪等：HUD 的「完成」在背景可能被按兩次（或 JS 收到兩筆 complete），
        * 原本會 commit 兩次 → 戰績出現重複趟次。以「這趟的開始時間」當鍵，只結算一次。
        */
-      const key = runStartTime > 0 ? runStartTime : finalOrders[0]?.acceptedAt ?? 0;
+      const key = latestRunRef.current.runStartTime > 0
+        ? latestRunRef.current.runStartTime
+        : finalOrders[0]?.acceptedAt ?? 0;
       if (key > 0 && finishedRunKeyRef.current === key) {
         setAppState('summary');
         return;
@@ -927,7 +1039,7 @@ export default function DeliveryDashboard() {
       setAppState('summary');
       resetRunStateKeepSummary();
     },
-    [commitRunToHistory, runStartTime]
+    [commitRunToHistory]
   );
 
   function resetRunStateKeepSummary() {
@@ -946,7 +1058,12 @@ export default function DeliveryDashboard() {
       setRunDistanceKm(0);
       setHasGpsFix(false);
       setDistanceResetUsed(false);
-      setPendingUndo(null);
+      /*
+       * 這裡刻意不清 pendingUndo。
+       * 復原列顯示 8 秒，但舊版在 900ms 就把 pendingUndo 清掉 ——
+       * 使用者看得到倒數，實際上 0.9 秒後就按不到（而且按了也還原不了）。
+       * 交給 UndoBar 自己的倒數到期時清除。
+       */
       setAppState('idle');
       // 這趟結束後清掉輸入，避免下一趟的 HUD 待機畫面帶著上一趟的金額。
       setFeeInput('');
@@ -959,24 +1076,30 @@ export default function DeliveryDashboard() {
     if (appState !== 'running') return;
     if (!activeOrder) return;
     const completedAt = Date.now();
-    const stamped: Order = activeOrder.status === 'completed' ? activeOrder : {
-      ...activeOrder,
-      status: 'completed',
-      actualDuration: Math.max(0, (completedAt - (activeOrder.acceptedAt || activeOrder.startTime || runStartTime)) / 1000),
-    };
-    const nextOrders = orders.map((order, index) => {
-      if (index === currentLegIndex) return stamped;
-      // 不覆寫 startTime：每單的服務時間都從「自己的接單時間」起算（疊單是重疊計算）。
-      if (index === currentLegIndex + 1) return { ...order, status: 'active' as const };
-      return order;
-    });
-    if (isLastLeg) {
+    /*
+     * 站點推進的規則（含「不可把已完成的後單復活」、「後面沒有未完成單就收工」）
+     * 都在 leg-progress.advanceLeg 裡，由測試釘住；這裡只負責套用結果。
+     */
+    const { orders: nextOrders, nextLeg } = advanceLeg(orders, currentLegIndex, completedAt, runStartTime);
+    if (nextLeg === -1) {
+      // 後面沒有未完成的單 → 這一趟結束（不管它在陣列的第幾個位置）。
       finishRun(nextOrders, runDistanceKm);
       return;
     }
     setOrders(nextOrders);
-    setCurrentLegIndex(currentLegIndex + 1);
-  }, [activeOrder, appState, currentLegIndex, finishRun, isLastLeg, orders, runDistanceKm, runStartTime]);
+    setCurrentLegIndex(nextLeg);
+    // 主頁按鈕也要寫進引擎，否則下一次引擎快照會把站點拉回舊的。
+    syncEngineOrders(nextOrders, nextLeg);
+  }, [
+    activeOrder,
+    appState,
+    currentLegIndex,
+    finishRun,
+    orders,
+    runDistanceKm,
+    runStartTime,
+    syncEngineOrders,
+  ]);
 
   const handleLegComplete = useCallback(() => {
     if (!activeOrder) return;
@@ -995,9 +1118,7 @@ export default function DeliveryDashboard() {
       distanceResetUsedBefore: distanceResetUsed,
     });
     completeCurrentLeg();
-    // 同步寫進原生狀態機：前端按「下一站／完成配送」與 HUD 走同一條命令。
-    sendEngineCommand(isLastLeg ? 'complete_delivery' : 'next_leg');
-  }, [activeOrder, appState, completeCurrentLeg, currentLegIndex, distanceResetUsed, hasGpsFix, isLastLeg, orders, runDistanceKm, runStartTime, sendEngineCommand]);
+  }, [activeOrder, appState, completeCurrentLeg, currentLegIndex, distanceResetUsed, hasGpsFix, orders, runDistanceKm, runStartTime]);
 
   const handleLegCompleteWithUndo = useCallback(() => {
     handleLegComplete();
@@ -1009,6 +1130,34 @@ export default function DeliveryDashboard() {
       setPendingUndo(null);
       return;
     }
+    /*
+     * 復原要處理三件事，缺一件使用者就會覺得「按了沒用」：
+     * 1. 完成最後一單時 finishRun 已把這一趟寫進歷史，而且排了「900ms 後回待機」。
+     *    不撤掉 → 8 秒的復原列其實只有 0.9 秒壽命，撤了歷史卻被計時器打回 idle；
+     *    不撤歷史 → 復原後再完成一次，戰績會多一趟、營收翻倍。
+     * 2. React state 要還原。
+     * 3. 要同步給原生引擎：舊版只還原 React，下一次引擎快照就把復原結果蓋回去。
+     */
+    if (resetRunTimerRef.current !== null) {
+      window.clearTimeout(resetRunTimerRef.current);
+      resetRunTimerRef.current = null;
+    }
+    const committed = lastCommittedRunRef.current;
+    /*
+     * 復原等於「這一趟還沒結束」，所以幂等鍵也要一起清掉。
+     * 不清的話，同一個 runStartTime 再完成一次時 finishRun 會誤判成「已經結算過」而直接跳過，
+     * 戰績就憑空消失（比重複計趟更糟）。
+     */
+    finishedRunKeyRef.current = null;
+    if (committed && pendingUndo?.type === 'complete') {
+      lastCommittedRunRef.current = null;
+      patchData((prev) => ({
+        history: prev.history.filter((run) => run.id !== committed.id),
+        dayOrders: Math.max(0, prev.dayOrders - committed.orderCount),
+        dayTotal: Math.max(0, prev.dayTotal - committed.fee),
+        deliverySeconds: Math.max(0, prev.deliverySeconds - committed.durationSeconds),
+      }));
+    }
     setOrders(restore.orders);
     setCurrentLegIndex(restore.currentLegIndex);
     setAppState(restore.appState);
@@ -1018,7 +1167,14 @@ export default function DeliveryDashboard() {
     if (typeof restore.hasGpsFix === 'boolean') setHasGpsFix(restore.hasGpsFix);
     if (typeof restore.distanceResetUsed === 'boolean') setDistanceResetUsed(restore.distanceResetUsed);
     setPendingUndo(null);
-  }, [pendingUndo]);
+    // 復原後的整份狀態推回引擎（用還原後的 runStartTime，不要用還沒 re-render 的舊值）。
+    syncEngineOrders(
+      restore.orders,
+      restore.currentLegIndex,
+      restore.appState === 'running' ? 'running' : 'idle',
+      typeof restore.runStartTime === 'number' ? restore.runStartTime : undefined
+    );
+  }, [patchData, pendingUndo, syncEngineOrders]);
 
   const handleCancelRun = useCallback(() => {
     /**
@@ -1088,6 +1244,9 @@ export default function DeliveryDashboard() {
    *
    * 只在「原生說有跑單」時採用：
    * 若原生是 idle 但前端還記得一趟（例如升級前的舊 localStorage），不能反過來把使用者正在跑的單清掉。
+   *
+   * 這個回呼的依賴刻意是空陣列（事件監聽只綁一次），所以內部一律讀 latestRunRef，
+   * 不能直接讀 state —— 舊版就是讀閉包值，導致 HUD 結束的每一趟戰績工時／里程／成本都是 0。
    */
   const adoptEngineSnapshot = useCallback((raw: unknown) => {
     let snap: {
@@ -1113,6 +1272,15 @@ export default function DeliveryDashboard() {
     if (snap.appState === 'idle' && snap.orders.length === 0) return;
 
     /*
+     * 丟掉「比已套用過的還舊」的快照。
+     * 引擎每次命令都會 revision+1，但廣播與 JS 自己送出的 sync_state 回應可能亂序抵達；
+     * 舊版沒有這層保護，所以會出現「畫面明明已經更新，又被一筆舊快照拉回去」。
+     */
+    const revision = Number(snap.revision) || 0;
+    if (revision > 0 && revision < engineRevisionRef.current) return;
+    if (revision > 0) engineRevisionRef.current = revision;
+
+    /*
      * P0（2026-11-24）：HUD 按「送達」時走的是原生引擎，React 只會「收下」快照，
      * 不會經過 finishRun，所以戰績從來沒被寫入（HUD 完成後戰績 0 筆）。
      * 這裡補「先存後重置」：用引擎快照當唯一真相寫戰績，成功才清掉本趟狀態，
@@ -1132,16 +1300,53 @@ export default function DeliveryDashboard() {
         }));
         finishedRunKeyRef.current = finishedKey;
         void reportEvent('adoptSummary', `key=${finishedKey} orders=${engineOrders.length}`);
-        commitRunToHistory(engineOrders, runDistanceKm);
+        /*
+         * HUD 觸發的完成也要能在 8 秒內復原。
+         * 舊版這條路徑沒有建復原快照 —— 在 HUD 上按完成就完全沒有反悔機會
+         * （主頁按鈕有、HUD 沒有，行為不一致）。
+         * 快照要用「套用 summary 之前」的 React 狀態，也就是跑單中的樣子。
+         */
+        const beforeOrders = latestRunRef.current.orders;
+        const beforeLeg = latestRunRef.current.currentLegIndex;
+        const anchorOrder = beforeOrders[beforeLeg] ?? beforeOrders[beforeOrders.length - 1];
+        if (beforeOrders.length > 0 && anchorOrder) {
+          setPendingUndo({
+            type: 'complete',
+            expiresAt: Date.now() + 8000,
+            createdAt: Date.now(),
+            order: { ...anchorOrder },
+            orderIndex: beforeLeg,
+            ordersSnapshot: beforeOrders.map((order) => ({ ...order })),
+            currentLegIndexBefore: beforeLeg,
+            appStateBefore: 'running',
+            distanceKmBefore: latestRunRef.current.runDistanceKm,
+            runStartTimeBefore: latestRunRef.current.runStartTime,
+            hasGpsFixBefore: latestRunRef.current.hasGpsFix,
+            distanceResetUsedBefore: latestRunRef.current.distanceResetUsed,
+          });
+        }
+        // 工時以「引擎記的開始時間」為準（App 重啟後 React 的 runStartTime 可能是 0）。
+        commitRunToHistory(engineOrders, latestRunRef.current.runDistanceKm, {
+          startedAt: snap.runStartedAt,
+        });
         void reportEvent('historyCommitted', `key=${finishedKey} fee=${engineOrders.reduce((sum, order) => sum + order.fee, 0)}`);
         // 先存後重置：寫入完成後才清狀態，並通知原生引擎歸零（HUD 回待命）。
         resetRunStateKeepSummary();
         return;
       }
+      // 已經結算過的 summary 不要重複結算，但也不能什麼都不做 —— 引擎會停在 summary，
+      // 必須再送一次 reset，否則 HUD 的數字會一直停在完成畫面（實機回報「按完成後數字沒重置」）。
+      if (finishedRunKeyRef.current === finishedKey && revision >= engineRevisionRef.current) {
+        void resetEngineState().catch(() => {});
+      }
+      return;
     }
 
-    setOrders(
-      snap.orders.map((order) => ({
+    // 用 id 對回本地既有的單，保留只有前端知道的欄位（feeSplit＝金額是分攤出來的）。
+    const previousById = new Map(latestRunRef.current.orders.map((order) => [order.id, order]));
+    const adopted: Order[] = snap.orders.map((order) => {
+      const previous = previousById.get(order.id);
+      return {
         id: order.id,
         fee: order.fee,
         estTime: order.estMinutes,
@@ -1149,12 +1354,22 @@ export default function DeliveryDashboard() {
         startTime: order.acceptedAt,
         acceptedAt: order.acceptedAt,
         actualDuration: order.actualSeconds,
-      })),
-    );
-    setCurrentLegIndex(Math.max(0, snap.currentLeg));
+        ...(previous?.feeSplit ? { feeSplit: previous.feeSplit } : {}),
+      };
+    });
+    setOrders(adopted);
+    /*
+     * 引擎的 currentLeg 可能指到「已完成」的單
+     * （例如使用者在 HUD 按完成、但後面那單早就被標成已送達）。
+     * 這裡以前端語意校正：站點一律落在第一個未完成的單上。
+     */
+    const snapshotLeg = Math.max(0, Math.min(snap.currentLeg, adopted.length - 1));
+    // 引擎的站點可能落在已完成的單上（HUD 完成時後面那單早已標記送達）→ 校正到第一個未完成。
+    setCurrentLegIndex(normalizeLegIndex(adopted, snapshotLeg));
     if (snap.runStartedAt > 0) setRunStartTime(snap.runStartedAt);
-    setAppState(snap.appState === 'running' ? 'running' : snap.appState === 'summary' ? 'summary' : 'idle');
-  }, []);
+    // summary 已經在上面 return，這裡只可能是 running 或 idle。
+    setAppState(snap.appState === 'running' ? 'running' : 'idle');
+  }, [commitRunToHistory, resetRunStateKeepSummary]);
   /** 主頁夾單面板的即時建議（與 HUD 原生端同一套算式）。 */
   const addOnAdvice = useMemo(
     () =>
@@ -1207,15 +1422,17 @@ export default function DeliveryDashboard() {
           feeSplit: !provided,
         })
       );
-      setOrders((prev) => [...prev, ...added]);
-      sendEngineCommand('add_order', {
-        fee: fees.reduce((sum, item) => sum + item, 0),
-        count: added.length,
-        minutes: Math.max(1, Number(hudMinutes) || Number(estTimeInput || 0) || 20),
-      });
+      const nextOrders = [...orders, ...added];
+      setOrders(nextOrders);
+      /*
+       * 用 sync_state 而不是 add_order：add_order 由原生自己產生 UUID，
+       * 前後端就是兩組不同 id，之後任何一次快照合併都會對不上
+       * （feeSplit 標記消失、同一單變兩筆）。sync_state 沿用前端的 id。
+       */
+      syncEngineOrders(nextOrders, currentLegIndex);
       setActiveModal(null);
     },
-    [estTimeInput]
+    [currentLegIndex, estTimeInput, orders, syncEngineOrders]
   );
 
   const handleDeliverOrder = useCallback(
@@ -1230,21 +1447,58 @@ export default function DeliveryDashboard() {
         handleLegCompleteWithUndo();
         return;
       }
-      // 佇列裡不是目前站點的單：只標記完成，不動站點順序與結算。
+      if (order.status === 'completed') return;
+      /*
+       * 「先送後面那一單」——夾單時很常見（第二單先到）。
+       *
+       * 舊版只把 status 改成 completed，沒寫 undo、沒通知引擎、也沒檢查是否全部完成，
+       * 導致三個症狀同時發生：
+       * 1. 引擎還記著這單沒送 → HUD 下一次動作的快照把它復活成 pending/active。
+       * 2. 使用者不能反悔（沒有 8 秒復原）。
+       * 3. 若這是最後一筆未完成的單，這一趟永遠不會結算。
+       */
       const completedAt = Date.now();
-      const stamped: Order = {
-        ...order,
-        status: 'completed',
-        actualDuration: Math.max(0, (completedAt - (order.acceptedAt || order.startTime || runStartTime)) / 1000),
-      };
-      setOrders(orders.map((item, i) => (i === index ? stamped : item)));
+      const nextOrders = markOrderCompleted(orders, index, completedAt, runStartTime);
+      setPendingUndo({
+        type: 'complete',
+        expiresAt: Date.now() + 8000,
+        createdAt: Date.now(),
+        order: { ...order },
+        orderIndex: index,
+        ordersSnapshot: orders.map((item) => ({ ...item })),
+        currentLegIndexBefore: currentLegIndex,
+        appStateBefore: appState,
+        distanceKmBefore: runDistanceKm,
+        runStartTimeBefore: runStartTime,
+        hasGpsFixBefore: hasGpsFix,
+        distanceResetUsedBefore: distanceResetUsed,
+      });
+      // 全部完成才算收工；否則只更新這一筆，站點不動。
+      if (nextOrders.every((item) => item.status === 'completed')) {
+        finishRun(nextOrders, runDistanceKm);
+        return;
+      }
+      setOrders(nextOrders);
+      syncEngineOrders(nextOrders, currentLegIndex);
     },
-    [currentLegIndex, handleLegCompleteWithUndo, orders, runStartTime]
+    [
+      appState,
+      currentLegIndex,
+      distanceResetUsed,
+      finishRun,
+      handleLegCompleteWithUndo,
+      hasGpsFix,
+      orders,
+      runDistanceKm,
+      runStartTime,
+      syncEngineOrders,
+    ]
   );
 
   const handleEditOrder = useCallback((index: number) => {
     const order = orders[index];
     if (!order) return;
+    setEditingOrderIndex(index);
     setFeeInput(String(order.fee));
     setEstTimeInput(String(Math.round(order.estTime)));
     setActiveModal('editOrder');
@@ -1252,31 +1506,49 @@ export default function DeliveryDashboard() {
 
   const handleDeleteOrder = useCallback(
     (index: number) => {
-      setOrders((prev) => {
-        const next = prev.filter((_, i) => i !== index);
-        /*
-         * 刪掉的若是「目前這一單」而且它是最後一筆，currentLegIndex 會越界變成沒有 activeOrder，
-         * 之後 HUD 的「下一站／完成配送」都會靜默失敗（看起來像永久沒反應）。這裡一併夾上界。
-         */
-        setCurrentLegIndex((cur) => {
-          const adjusted = cur > index ? cur - 1 : cur;
-          return Math.min(Math.max(0, adjusted), Math.max(0, next.length - 1));
-        });
-        return next;
-      });
+      const next = orders.filter((_, i) => i !== index);
+      if (next.length === 0) {
+        // 刪光了就等於沒在跑單：引擎也要一起歸零，否則 HUD 還掛著一張已不存在的單。
+        setOrders([]);
+        setCurrentLegIndex(0);
+        syncEngineOrders([], 0, 'idle');
+        return;
+      }
+      /*
+       * 刪掉的若是「目前這一單」，index 之後的單會往前補，所以站點要跟著往前移一格；
+       * 補位後那張單還是 pending，要順手升成 active，否則畫面上「當前單」是待送狀態
+       * （舊版沒有這一步，刪完會出現「第 1 單」但卡片顯示待送）。
+       */
+      const adjusted = currentLegIndex > index ? currentLegIndex - 1 : currentLegIndex;
+      const leg = Math.min(Math.max(0, adjusted), next.length - 1);
+      const normalized = next.map((order, i) =>
+        i === leg && order.status === 'pending' ? { ...order, status: 'active' as const } : order
+      );
+      setOrders(normalized);
+      setCurrentLegIndex(leg);
+      // 舊版完全沒通知引擎 → 下一次快照會把刪掉的單加回來，站點也退回舊索引。
+      syncEngineOrders(normalized, leg, appState === 'running' ? 'running' : 'idle');
     },
-    []
+    [appState, currentLegIndex, orders, syncEngineOrders]
   );
 
   const handleReorderOrder = useCallback((fromIndex: number, toIndex: number) => {
-    setOrders((prev) => {
-      if (fromIndex < 0 || toIndex < 0 || fromIndex >= prev.length || toIndex >= prev.length) return prev;
-      const next = [...prev];
-      const [moved] = next.splice(fromIndex, 1);
-      next.splice(toIndex, 0, moved);
-      return next;
-    });
-  }, []);
+    if (fromIndex < 0 || toIndex < 0 || fromIndex >= orders.length || toIndex >= orders.length) return;
+    /*
+     * 重排時站點要用「單的身分」跟著跑，不能用舊索引。
+     * 舊版把 active 單從第 0 拖到第 1 之後，currentLegIndex 還是 0，
+     * 於是「當前單」在無提示下換人，按完成會結算到錯的訂單。
+     */
+    const activeId = orders[currentLegIndex]?.id;
+    const next = [...orders];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    const movedLeg = activeId ? next.findIndex((order) => order.id === activeId) : -1;
+    const leg = movedLeg >= 0 ? movedLeg : Math.min(currentLegIndex, next.length - 1);
+    setOrders(next);
+    setCurrentLegIndex(Math.max(0, leg));
+    syncEngineOrders(next, Math.max(0, leg));
+  }, [currentLegIndex, orders, syncEngineOrders]);
 
   const handleNewShift = useCallback(() => {
     patchData({
@@ -1410,7 +1682,7 @@ export default function DeliveryDashboard() {
   /** 跑單結束後的「回到待機」計時器；開始新趟時要取消它。 */
   const resetRunTimerRef = useRef<number | null>(null);
   /** 已結算過的趟次鍵（runStartTime）：防止同一趟被重複寫入戰績。 */
-  const finishedRunKeyRef = useRef<number>(0);
+  const finishedRunKeyRef = useRef<number | null>(null);
   /**
    * 回到前景時立刻把最新狀態推給原生端。
    * 背景期間 Android 會凍結 WebView，原生端因此收不到 payload；
@@ -1859,7 +2131,12 @@ export default function DeliveryDashboard() {
         break;
       }
       case 'complete_leg':
-        completeCurrentLeg();
+        /*
+         * HUD 的「完成」要走跟主頁按鈕同一條路（handleLegComplete）。
+         * 舊版直接呼叫 completeCurrentLeg，等於跳過 pendingUndo 的建立 ——
+         * 在 HUD 上按完成完全沒有 8 秒復原機會，主頁按卻有，兩邊行為不一致。
+         */
+        handleLegComplete();
         break;
       case 'open_add_on':
         // 夾單在 HUD 內直接成立（2026-11-16 使用者要求「HUD 自行確認」），
@@ -1974,6 +2251,8 @@ export default function DeliveryDashboard() {
             activeElapsedTime={activeElapsedSeconds}
             onEditOrder={handleEditOrder}
             onDeleteOrder={handleDeleteOrder}
+            // 夾單時要能在「算單面」直接完成任何一單，不用先跳去佇列頁。
+            onDeliverOrder={handleDeliverOrder}
             globalEvalLevel={idleEval.level}
             globalCpm={globalCpm}
             totalPlannedFee={totalPlannedFee}
@@ -2268,14 +2547,17 @@ export default function DeliveryDashboard() {
             <Button
               className="h-11 w-full rounded-xl font-black"
               onClick={() => {
-                setOrders((prev) =>
-                  prev.map((order, index) =>
-                    index === currentLegIndex
-                      ? { ...order, fee: Number(feeInput || 0), estTime: Number(estTimeInput || 0) }
-                      : order
-                  )
+                const target = editingOrderIndex ?? currentLegIndex;
+                const nextOrders = orders.map((order, index) =>
+                  index === target
+                    ? { ...order, fee: Number(feeInput || 0), estTime: Number(estTimeInput || 0) }
+                    : order
                 );
+                setOrders(nextOrders);
                 setActiveModal(null);
+                setEditingOrderIndex(null);
+                // 改金額也要推給引擎，否則 HUD 完成時會用引擎記的舊金額結算，蓋掉剛改好的數字。
+                syncEngineOrders(nextOrders, currentLegIndex);
               }}
             >
               儲存修改

@@ -214,7 +214,25 @@ public class HudOverlayService extends Service {
             displayPayload.put("revision", snapshot.revision);
             if (running && snapshot.activeOrder() != null) {
                 displayPayload.put("legFeeText", String.format(Locale.US, "$%.2f", snapshot.activeOrder().fee));
+            } else {
+                /*
+                 * 引擎結束（完成／重置）→ 把「上一趟的數字」全部清掉。
+                 * 舊版只清 legText，legFeeText / legActualText / legElapsedText 會留在畫面上，
+                 * 使用者看到的就是「HUD 按完成後數字沒有重置」。
+                 */
+                displayPayload.put("legFeeText", "");
+                displayPayload.put("legActualText", "");
+                displayPayload.put("legElapsedText", "");
+                nativeLegText = "";
+                legAcceptedAtMs = 0;
             }
+            /*
+             * 記下「引擎回到待機」的時間點。
+             * WebView 被凍結前送出的舊 payload 可能晚一步才到，如果照單全收，
+             * 剛重置完的 HUD 會被拉回 running（數字又跳回來）。
+             * 5 秒內一律以引擎為準，之後才恢復讓 JS payload 決定。
+             */
+            engineIdleSinceMs = running ? 0 : System.currentTimeMillis();
         } catch (org.json.JSONException error) {
             Log.w(TAG, "applyEngineSnapshot failed", error);
         }
@@ -242,6 +260,18 @@ public class HudOverlayService extends Service {
             applyEngineSnapshotToDisplay(result.snapshot);
             broadcastEngineSnapshot(result.snapshot);
             pendingSync = false;
+            showOverlay();
+        } else {
+            /*
+             * 命令被拒（重複完成、狀態不符…）時一定要把按鈕還原。
+             * 舊版在這裡什麼都不做：按鈕已經被設成 disabled + 「已完成…」，
+             * 因為版型沒變也不會重建，HUD 就永久卡在不能按的狀態。
+             */
+            Log.w(TAG, "engine " + action + " rejected: " + result.reason);
+            if (completeButton != null) {
+                completeButton.setEnabled(true);
+                completeButton.setText(lastLeg ? "完成配送" : "下一站");
+            }
             showOverlay();
         }
     }
@@ -345,8 +375,17 @@ public class HudOverlayService extends Service {
                 break;
             }
             case "complete_delivery": {
-                optimisticLeg = optimisticTotal;
-                pendingSync = true;
+                /*
+                 * 完成後要「立刻回到待命」。
+                 *
+                 * 舊版只把 optimisticLeg 設成 optimisticTotal，optimisticRunning 仍是 true，
+                 * 於是 hudState 還是 running、金額與計時都留在畫面上，
+                 * 看起來就是「按了完成，數字沒有重置」（使用者 2026-11-26 回報）。
+                 * 真正的重置原本要等 WebView 回 payload，但背景時 WebView 會被凍結 —— 等於永遠不重置。
+                 */
+                optimisticRunning = false;
+                optimisticLeg = 0;
+                pendingSync = false;
                 break;
             }
             case "expand_full_hud": {
@@ -384,6 +423,18 @@ public class HudOverlayService extends Service {
                     legAcceptedAtMs = System.currentTimeMillis();
                     nativeLegText = legTextNow;
                 }
+            } else {
+                /*
+                 * 回到待命時要把「上一單的數字」清乾淨。
+                 * 舊版只改 orderText，legText / legFeeText / legElapsedText 都留著，
+                 * 所以完成後 HUD 還顯示上一單的金額與趟次 —— 使用者說「數字沒有重置」。
+                 */
+                displayPayload.put("legText", "");
+                displayPayload.put("legFeeText", "");
+                displayPayload.put("legActualText", "");
+                displayPayload.put("legElapsedText", "");
+                nativeLegText = "";
+                legAcceptedAtMs = 0;
             }
         } catch (org.json.JSONException ignored) {
         }
@@ -489,6 +540,11 @@ public class HudOverlayService extends Service {
     private boolean pendingOverlayRefresh = false;
     /** 配送狀態機（唯一真相）：HUD 的操作直接送進這裡。 */
     private DeliveryEngine engine;
+    /**
+     * 引擎「回到待機」的時間點（0 = 正在跑單或從未跑過）。
+     * 用來擋掉完成之後才姍姍來遲的舊 JS payload，避免把已重置的 HUD 拉回 running。
+     */
+    private long engineIdleSinceMs = 0;
     /** 原生優先：預設 true；出問題可用 prefs 關掉退回舊的雙軌流程。 */
     private boolean engineFirst = true;
     /** 同一種換站/完成動作的 400ms 去抖（防觸控彈跳造成連跳兩站）。 */
@@ -550,6 +606,27 @@ public class HudOverlayService extends Service {
                 legP80Minutes = 0;
                 legP90Minutes = 0;
                 legAcceptedAtMs = 0;
+                /*
+                 * 重置要把「原生先行顯示」的狀態一起清掉，否則按鈕／趟數會沿用上一趟，
+                 * 而且舊版沒有記錄「剛回待機」的時間點，遲到的舊 payload 會把畫面拉回跑單中。
+                 */
+                optimisticRunning = false;
+                optimisticLeg = 0;
+                optimisticTotal = 0;
+                pendingSync = false;
+                pendingActionAt = 0;
+                lastLeg = false;
+                engineIdleSinceMs = System.currentTimeMillis();
+                try {
+                    displayPayload.put("legText", "");
+                    displayPayload.put("legFeeText", "");
+                    displayPayload.put("legActualText", "");
+                    displayPayload.put("legElapsedText", "");
+                    displayPayload.put("hudState", "idle");
+                    displayPayload.put("orderText", "待命");
+                    displayPayload.put("isLastLeg", false);
+                } catch (org.json.JSONException ignored) {
+                }
                 if (engine == null) engine = DeliveryEngine.get(this);
                 broadcastEngineSnapshot(engine.snapshot());
                 if (overlayView != null) {
@@ -694,6 +771,16 @@ public class HudOverlayService extends Service {
             // WebView 重載時 hudSeqRef 會從 0 重來，這裡只准遞增。
             uiAppliedSeq = Math.max(uiAppliedSeq, json.optInt("hudPayloadSeq", uiAppliedSeq));
             /*
+             * displayPayload 一定要在「套用引擎快照」之前就換成這份 payload。
+             * 舊版把 displayPayload = json 放在函式最後，等於把 applyEngineSnapshotToDisplay
+             * 剛寫進去的引擎狀態（待命、金額、第幾單）整份丟掉重來 ——
+             * HUD 就會停在舊畫面，也就是使用者回報的「按完成後數字沒有重置」。
+             */
+            displayPayload = json;
+            optimisticRunning = "running".equals(hudState);
+            optimisticLeg = Math.max(1, json.optInt("currentLeg", optimisticLeg));
+            optimisticTotal = Math.max(1, json.optInt("totalLegs", optimisticTotal));
+            /*
              * engineFirst 時，配送狀態以 DeliveryEngine 為唯一真相：
              * WebView 來的 payload 只補「裝飾欄位」（效率文字、版面），不再決定第幾單/金額。
              * 這是把「兩個真相來源」收斂成一個的關鍵一步。
@@ -701,8 +788,16 @@ public class HudOverlayService extends Service {
             if (engineFirst) {
                 if (engine == null) engine = DeliveryEngine.get(this);
                 DeliveryEngine.Snapshot engineSnapshot = engine.snapshot();
-                // 只有「引擎在跑單」時才由引擎決定顯示；引擎待機/結算時仍交給 React 的 payload。
-                if ("running".equals(engineSnapshot.appState) && engineSnapshot.orders.size() > 0) {
+                boolean engineRunning =
+                        "running".equals(engineSnapshot.appState) && engineSnapshot.orders.size() > 0;
+                /*
+                 * 剛完成／剛重置的 5 秒內也強制以引擎為準。
+                 * WebView 被凍結前送出的 payload 可能晚一步才到，若照單全收，
+                 * 已經清乾淨的 HUD 會被拉回「跑單中」，數字又跳回來。
+                 */
+                boolean justWentIdle = engineIdleSinceMs > 0
+                        && System.currentTimeMillis() - engineIdleSinceMs < 5000L;
+                if (engineRunning || justWentIdle) {
                     applyEngineSnapshotToDisplay(engineSnapshot);
                 }
             }
@@ -712,11 +807,6 @@ public class HudOverlayService extends Service {
                 pendingSync = false;
                 pendingActionAt = 0;
             }
-            optimisticRunning = "running".equals(hudState);
-            optimisticLeg = Math.max(1, json.optInt("currentLeg", optimisticLeg));
-            optimisticTotal = Math.max(1, json.optInt("totalLegs", optimisticTotal));
-
-            displayPayload = json;
         } catch (org.json.JSONException error) {
             Log.e(TAG, "bad payload", error);
         }

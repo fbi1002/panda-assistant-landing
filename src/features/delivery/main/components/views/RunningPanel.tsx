@@ -17,6 +17,12 @@ export interface RunningPanelProps {
     activeElapsedTime: number;
     onEditOrder: (index: number) => void;
     onDeleteOrder: (index: number) => void;
+    /**
+     * 逐單完成（夾單必需）：夾單時「配送中」只認得 currentLegIndex 那一單，
+     * 第二單在跑單頁看不到、也就無法先按它完成；所以列表要能直接指定第 N 單送達。
+     * index === currentLegIndex 也允許傳入，上層走的是同一條完成路徑。
+     */
+    onDeliverOrder: (index: number) => void;
     globalEvalLevel: 'good' | 'consider' | 'reject' | 'neutral';
     globalCpm: number;
     totalPlannedFee: number;
@@ -55,6 +61,7 @@ export const RunningPanel = ({
     activeElapsedTime,
     onEditOrder,
     onDeleteOrder,
+    onDeliverOrder,
     globalEvalLevel,
     globalCpm,
     totalPlannedFee,
@@ -234,12 +241,79 @@ export const RunningPanel = ({
                 </div>
             )}
 
+            {/*
+              逐單狀態列表（夾單必需）：「本單卡片」只渲染 currentLegIndex 那一單，
+              夾單時第二單在跑單頁完全看不到，也就無法先按它完成；
+              這裡列出所有 orders，每列一顆「完成」鈕，交由上層決定實際完成路徑。
+            */}
+            <Card className="border-border/70 bg-card/95 shadow-sm">
+                <CardContent className="p-3">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                        <Label className="text-sm font-semibold text-foreground">逐單狀態</Label>
+                        <span className="shrink-0 text-[10px] font-semibold text-muted-foreground">
+                            已完成 {completedOrders.length}/{orders.length}
+                        </span>
+                    </div>
+                    <div className="space-y-1.5">
+                        {orders.map((order, index) => {
+                            const isCompleted = order.status === 'completed';
+                            // 使用者可能先完成後面那一單，此時 currentLegIndex 未必是 'active'，
+                            // 所以除了 status 之外再用索引判斷，避免「配送中」標錯人。
+                            const statusLabel = isCompleted
+                                ? '已完成'
+                                : index === currentLegIndex || order.status === 'active'
+                                    ? '配送中'
+                                    : '待送';
+                            const statusClass = isCompleted
+                                ? 'border-border/60 bg-muted text-muted-foreground'
+                                : statusLabel === '配送中'
+                                    ? 'border-primary/30 bg-primary/15 text-primary'
+                                    : 'border-border/60 bg-background/60 text-foreground/70';
+                            return (
+                                <div
+                                    key={order.id}
+                                    className="flex items-center justify-between gap-2 rounded-xl border border-border/50 bg-background/50 px-2.5 py-1.5"
+                                >
+                                    <div className="min-w-0">
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="whitespace-nowrap text-xs font-black text-foreground">第 {index + 1} 單</span>
+                                            <span className={`whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${statusClass}`}>
+                                                {statusLabel}
+                                            </span>
+                                        </div>
+                                        <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
+                                            {/* 金額加 whitespace-nowrap：窄版面時「$120」不能被拆成兩行 */}
+                                            <span className="whitespace-nowrap font-bold tabular-nums text-foreground/90">
+                                                ${(Number(order.fee) || 0).toFixed(0)}
+                                            </span>
+                                            <span className="whitespace-nowrap tabular-nums">
+                                                預估 {Number(order.estTime) > 0 ? `${Number(order.estTime).toFixed(0)} 分` : '—'}
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant={isCompleted ? 'outline' : 'default'}
+                                        className="h-8 shrink-0 whitespace-nowrap rounded-xl px-3 text-[11px] font-bold"
+                                        disabled={isCompleted}
+                                        onClick={() => onDeliverOrder(index)}
+                                    >
+                                        {isCompleted ? '已完成' : '完成'}
+                                    </Button>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </CardContent>
+            </Card>
+
             <Card className="border-border/70 bg-card/90 shadow-sm">
                 <CardContent className="flex items-center justify-between gap-3 p-4">
                     <div>
                         <Label className="text-sm font-semibold text-foreground">待送佇列</Label>
                         <p className="mt-1 text-[11px] text-muted-foreground">
-                            還有 {pendingQueueCount} 單待處理，可前往佇列重新安排配送順序。
+                            還有 {pendingQueueCount} 單未完成，可前往佇列重新安排配送順序。
                         </p>
                     </div>
                     <Button type="button" variant="outline" className="h-10 rounded-2xl px-4 text-xs font-semibold" onClick={openQueueTab}>

@@ -23,6 +23,8 @@ const fields = [
   ['Manifest short name', manifest.short_name, label],
   ['Service worker cache', read('public/sw.js').match(/const CACHE_NAME\s*=\s*'([^']+)'/)?.[1],
     `delivery-assistant-cache-v${String(appVersion).replaceAll('.', '')}`],
+  // 發佈腳本不可以自己寫死版本（曾發生檔名 V1.2.1.12、App 實際 V1.2.1.11）。
+  ['publish-apk 版本來源', /const VERSION = `V\$\{.*appVersion.*\}`;/.test(read('tools/publish-apk.mjs')) ? 'dynamic' : 'hardcoded', 'dynamic'],
 ];
 
 const mismatches = fields.filter(([, actual, expected]) => !expected || actual !== expected);

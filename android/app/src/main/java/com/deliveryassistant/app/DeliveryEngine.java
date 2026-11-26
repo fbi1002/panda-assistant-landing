@@ -42,6 +42,8 @@ public final class DeliveryEngine {
     public static final String ACTION_ADD = "add_order";
     public static final String ACTION_NEXT = "next_leg";
     public static final String ACTION_COMPLETE = "complete_delivery";
+    /** 以外部（React）為真：一次覆蓋整份配送狀態。 */
+    public static final String ACTION_SYNC = "sync_state";
 
     /** 專法：每單地板 45 元、每分鐘 4.0833 元、進位到 0.1 元、30 秒進位規則。 */
     public static final double LEGAL_FLOOR = 45d;
@@ -96,9 +98,13 @@ public final class DeliveryEngine {
             return orders.size();
         }
 
+        /** 回傳第一個未完成的單；若全部都完成了，回最後一筆（不跳過 completed 會誤結算）。 */
         public OrderSnapshot activeOrder() {
-            if (currentLeg < 0 || currentLeg >= orders.size()) return null;
-            return orders.get(currentLeg);
+            if (orders.isEmpty()) return null;
+            for (OrderSnapshot order : orders) {
+                if (!"completed".equals(order.status)) return order;
+            }
+            return orders.get(orders.size() - 1);
         }
 
         public JSONObject toJson() {
@@ -200,6 +206,10 @@ public final class DeliveryEngine {
                 snapshot.plannedMinutes += order.estMinutes;
             }
         }
+        // current_leg 一律夾在 0..max(0, size-1)，避免前端拿到越界值。
+        int maxLeg = Math.max(0, snapshot.orders.size() - 1);
+        if (snapshot.currentLeg < 0) snapshot.currentLeg = 0;
+        if (snapshot.currentLeg > maxLeg) snapshot.currentLeg = maxLeg;
         return snapshot;
     }
 
@@ -245,6 +255,9 @@ public final class DeliveryEngine {
                 case ACTION_COMPLETE:
                     applyComplete(db, payload, current, now);
                     break;
+                case ACTION_SYNC:
+                    applySync(db, payload, current, now);
+                    break;
                 default:
                     recordCommand(db, id, action, "rejected:unknown_action");
                     db.setTransactionSuccessful();
@@ -280,6 +293,12 @@ public final class DeliveryEngine {
             case ACTION_COMPLETE:
                 if (!"running".equals(current.appState)) return Result.reject("not_running", current);
                 if (current.orders.isEmpty()) return Result.reject("no_orders", current);
+                return null;
+            case ACTION_SYNC:
+                // state 不限；orders 必須存在且是 JSONArray（可空）。
+                if (payload == null || payload.optJSONArray("orders") == null) {
+                    return Result.reject("missing_orders", current);
+                }
                 return null;
             default:
                 return Result.reject("unknown_action", current);
@@ -325,9 +344,26 @@ public final class DeliveryEngine {
     }
 
     private void applyNext(SQLiteDatabase db, Snapshot current, long now) {
-        int leg = current.currentLeg;
-        if (leg >= current.orders.size()) return;
-        OrderSnapshot order = current.orders.get(leg);
+        int size = current.orders.size();
+        if (size == 0) return;
+        int leg = Math.max(0, Math.min(current.currentLeg, size - 1));
+        // 從 currentLeg 起找第一筆「未完成」的單：已完成的單不再重複結算、不再重複累加店家統計。
+        int target = -1;
+        for (int i = leg; i < size; i += 1) {
+            if (!"completed".equals(current.orders.get(i).status)) {
+                target = i;
+                break;
+            }
+        }
+        if (target < 0) {
+            // 後面（含自己）都已完成 → 直接收尾。
+            ContentValues values = new ContentValues();
+            values.put("app_state", "summary");
+            values.put("current_leg", size - 1);
+            db.update("state", values, "id = 1", null);
+            return;
+        }
+        OrderSnapshot order = current.orders.get(target);
         long seconds = Math.max(0L, (now - order.acceptedAt) / 1000L);
         ContentValues completed = new ContentValues();
         completed.put("status", "completed");
@@ -336,11 +372,18 @@ public final class DeliveryEngine {
         db.update("orders", completed, "id = ?", new String[]{order.id});
         recordStoreStat(db, order, seconds);
 
-        int next = leg + 1;
-        if (next >= current.orders.size()) {
+        // 推進後往後找下一筆未完成，跳過已完成的單。
+        int next = -1;
+        for (int i = target + 1; i < size; i += 1) {
+            if (!"completed".equals(current.orders.get(i).status)) {
+                next = i;
+                break;
+            }
+        }
+        if (next < 0) {
             ContentValues values = new ContentValues();
             values.put("app_state", "summary");
-            values.put("current_leg", current.orders.size() - 1);
+            values.put("current_leg", size - 1);
             db.update("state", values, "id = 1", null);
         } else {
             ContentValues values = new ContentValues();
@@ -365,6 +408,70 @@ public final class DeliveryEngine {
         state.put("app_state", "summary");
         state.put("current_leg", Math.max(0, current.orders.size() - 1));
         db.update("state", state, "id = 1", null);
+    }
+
+    /**
+     * 以外部 payload 覆蓋整份配送狀態（React 為真）。
+     *
+     * 規則：
+     * - 先刪光 orders，再依 payload 重建（position 依陣列順序）。
+     * - appState != running 或 orders 為空 → 回到 idle（leg 0 / run_started_at 0）。
+     * - 否則寫入訂單並把 state 設回 running。
+     * - 正規化：沒有 active 但有未完成單 → 第一筆未完成設為 active；
+     *   currentLeg 指到已完成的單 → 往後找第一筆未完成（找不到則最後一筆）。
+     * 注意：completed 的單不重播店家統計，避免重複累加戰績。
+     */
+    private void applySync(SQLiteDatabase db, JSONObject payload, Snapshot current, long now) {
+        db.delete("orders", null, null);
+        JSONArray list = payload.optJSONArray("orders");
+        String appState = payload.optString("appState", "idle");
+        int size = list == null ? 0 : list.length();
+        if (!"running".equals(appState) || size == 0) {
+            clearState(db);
+            return;
+        }
+        String[] ids = new String[size];
+        String[] statuses = new String[size];
+        for (int index = 0; index < size; index += 1) {
+            JSONObject item = list.optJSONObject(index);
+            String id = item == null ? "" : item.optString("id", "");
+            if (id.isEmpty()) id = UUID.randomUUID().toString();
+            double fee = item == null ? 0d : item.optDouble("fee", 0d);
+            int minutes = Math.max(1, item == null ? 20 : item.optInt("estMinutes", item.optInt("minutes", 20)));
+            long acceptedAt = item == null ? now : item.optLong("acceptedAt", now);
+            String status = normalizeStatus(item == null ? "pending" : item.optString("status", "pending"));
+            long completedAt = item == null ? 0L : item.optLong("completedAt", 0L);
+            long actualSeconds = item == null ? 0L : item.optLong("actualSeconds", 0L);
+            String storePrefix = item == null ? "" : item.optString("storePrefix", "");
+            insertOrderFull(db, id, index, fee, minutes, acceptedAt, status, completedAt, actualSeconds, storePrefix);
+            ids[index] = id;
+            statuses[index] = status;
+        }
+
+        // 正規化一：沒有任何 active 但有未完成單 → 第一筆未完成設為 active。
+        boolean hasActive = false;
+        int firstUnfinished = -1;
+        for (int i = 0; i < size; i += 1) {
+            if ("active".equals(statuses[i])) hasActive = true;
+            if (firstUnfinished < 0 && !"completed".equals(statuses[i])) firstUnfinished = i;
+        }
+        if (!hasActive && firstUnfinished >= 0) {
+            markActiveById(db, ids[firstUnfinished]);
+            statuses[firstUnfinished] = "active";
+        }
+
+        // 正規化二：currentLeg 夾在範圍內，若指到已完成的單就往後找第一筆未完成。
+        int leg = Math.max(0, Math.min(payload.optInt("currentLeg", 0), size - 1));
+        while (leg < size && "completed".equals(statuses[leg])) leg += 1;
+        if (leg >= size) leg = size - 1;
+
+        long runStartedAt = payload.has("runStartedAt")
+                ? payload.optLong("runStartedAt", current.runStartedAt) : current.runStartedAt;
+        ContentValues values = new ContentValues();
+        values.put("app_state", "running");
+        values.put("current_leg", leg);
+        values.put("run_started_at", runStartedAt);
+        db.update("state", values, "id = 1", null);
     }
 
     /** 之後「回到待機」由呼叫端明確執行（例如 React 回到主頁後送出 reset 命令）。 */
@@ -507,6 +614,38 @@ public final class DeliveryEngine {
         values.put("actual_seconds", 0L);
         values.put("store_prefix", storePrefix == null ? "" : storePrefix.trim().toLowerCase());
         db.insert("orders", null, values);
+    }
+
+    /**
+     * 可指定 id / status / 時間的插入（sync_state 用）。
+     * 欄位沿用 insertOrder，但 id 與 status 不寫死（不烤死 pending 與 randomUUID）。
+     * 註：legal_minimum 沒有實體欄位，仍由 actualSeconds 即時推算，故不另存。
+     */
+    private void insertOrderFull(SQLiteDatabase db, String id, int position, double fee, int estMinutes,
+                                 long acceptedAt, String status, long completedAt, long actualSeconds, String storePrefix) {
+        ContentValues values = new ContentValues();
+        values.put("id", id);
+        values.put("position", position);
+        values.put("fee", fee);
+        values.put("est_minutes", estMinutes);
+        values.put("accepted_at", acceptedAt);
+        values.put("status", normalizeStatus(status));
+        values.put("completed_at", completedAt);
+        values.put("actual_seconds", actualSeconds);
+        values.put("store_prefix", storePrefix == null ? "" : storePrefix.trim().toLowerCase());
+        db.insertWithOnConflict("orders", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    /** 只接受 pending / active / completed，其餘一律視為 pending。 */
+    private static String normalizeStatus(String status) {
+        if ("active".equals(status) || "completed".equals(status)) return status;
+        return "pending";
+    }
+
+    private void markActiveById(SQLiteDatabase db, String id) {
+        ContentValues active = new ContentValues();
+        active.put("status", "active");
+        db.update("orders", active, "id = ? AND status = 'pending'", new String[]{id});
     }
 
     private void markActive(SQLiteDatabase db, int position) {
