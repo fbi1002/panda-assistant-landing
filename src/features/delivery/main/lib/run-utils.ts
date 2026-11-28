@@ -153,10 +153,13 @@ export const createOrder = (input: {
   startTime?: number;
   acceptedAt?: number;
   feeSplit?: boolean;
+  /** 預估時間的來源；沒給就當自動（歷史參考）。 */
+  estTimeSource?: Order['estTimeSource'];
 }): Order => ({
   id: createOrderId(),
   fee: Number.isFinite(input.fee) ? Math.max(0, input.fee) : 0,
   estTime: Number.isFinite(input.estTime) ? Math.max(0, input.estTime) : 0,
+  estTimeSource: input.estTimeSource,
   status: input.status ?? 'pending',
   startTime: input.startTime ?? 0,
   acceptedAt: input.acceptedAt,
@@ -448,6 +451,8 @@ export interface BreakdownOrderInput {
   actualDuration: number;
   acceptedAt?: number;
   completedAt?: number;
+  /** 預估時間來源（platform / history / manual），寫進明細供日後對帳。 */
+  estTimeSource?: Order['estTimeSource'];
 }
 
 export const buildRunBreakdown = (
@@ -470,6 +475,7 @@ export const buildRunBreakdown = (
       shortfall: Math.max(0, Math.round((legalMinimum - fee) * 100) / 100),
       acceptedAt: order.acceptedAt,
       completedAt: order.completedAt,
+      estimateSource: order.estTimeSource,
     };
   });
 /**

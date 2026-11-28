@@ -13,6 +13,7 @@ import { CsvExport, isAndroidNative } from "@/features/delivery/main/lib/native-
 import { formatReconTimestamp, toCsvCell } from "@/features/delivery/main/lib/run-utils";
 import { STATS_COLLAPSE_STATE_KEY } from "@/features/delivery/main/lib/storage-keys";
 import { calcVehicleVariableCostPerKm, createDefaultVehicle, formatDurationText, getVehicleDisplayName, toMonthKeyFromDateKey } from "@/features/delivery/main/lib/settings-utils";
+import { runArchiveDateKey, toTaipeiDateKey } from "@/features/delivery/main/lib/archive-date";
 import type { DailySnapshot, OldRun, Run, VehicleId, VehicleProfile } from "@/features/delivery/main/types";
 
 type DeliveryAppState = 'idle' | 'running' | 'summary';
@@ -89,35 +90,35 @@ export const HistoryView = ({
     const vehicleMap = new Map(vehicleList.map((vehicle) => [vehicle.id, vehicle]));
     const activeVehicle = vehicleMap.get(activeVehicleId as VehicleId) || vehicleList[0] || createDefaultVehicle('vehicle1', 'ev_flat', '預設車輛', '預設');
     const fallbackVariableCostPerKm = calcVehicleVariableCostPerKm(activeVehicle);
-    const nowDate = new Date();
-    const monthKeyFromDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-    const currentMonthKey = monthKeyFromDate(nowDate);
-    const parseRunDate = (run: HistoryRun) => {
+    /*
+     * 日期一律先換算成「亞洲台北時區的 YYYY-MM-DD」再比較。
+     * 舊版用裝置本地時區 + 「推不出日期就算今天」兩個退路，會造成：
+     *   1) 只有 HH:mm 的舊紀錄被算成今天 → 今日收入默默被放大（實測會多算錢）；
+     *   2) 手機時區不是 +8 時，「今天」會偏一天。
+     * 現在只認真的時間戳（完成時間 → 明細完成時間 → 接單時間 → run-<epoch> id），
+     * 推不出來就回空字串，不歸入任何一天。
+     */
+    const todayDateKey = toTaipeiDateKey(Date.now());
+    const currentMonthKey = todayDateKey.slice(0, 7);
+    const runDateKey = (run: HistoryRun): string => {
+        const fromRun = runArchiveDateKey(run as Run);
+        if (fromRun) return fromRun;
         const rawId = String((run as any)?.id ?? '');
-        // 舊資料是 ISO 字串；現行產生的是 `run-<epoch ms>`，直接 new Date() 會得到 Invalid Date，
-        // 導致紀錄被排除在「今日戰績／月度分組」之外（實測：完成 1 單後今日戰績仍顯示 0）。
-        const fromIso = new Date(rawId);
-        if (!Number.isNaN(fromIso.getTime())) return fromIso;
-        const epoch = Number(rawId.replace(/^run-/, ''));
-        if (Number.isFinite(epoch) && epoch > 0) {
-            const fromEpoch = new Date(epoch);
-            if (!Number.isNaN(fromEpoch.getTime())) return fromEpoch;
+        if (rawId.startsWith('run-')) {
+            const epoch = Number(rawId.slice(4));
+            if (Number.isFinite(epoch) && epoch > 0) return toTaipeiDateKey(epoch);
         }
-        // 最後退路：只有 HH:mm 的舊紀錄，視為今天。
-        const hhmm = /^(\d{1,2}):(\d{2})/.exec(String((run as any)?.time ?? ''));
-        if (hhmm) {
-            const fallback = new Date();
-            fallback.setHours(Number(hhmm[1]), Number(hhmm[2]), 0, 0);
-            return fallback;
-        }
-        return null;
+        return '';
+    };
+    const monthKeyOfRun = (run: HistoryRun): string => {
+        const key = runDateKey(run);
+        return key ? key.slice(0, 7) : '';
     };
     const availableMonthKeys = useMemo(() => {
         const monthSet = new Set<string>([currentMonthKey]);
         records.forEach((run) => {
-            const runDate = parseRunDate(run);
-            if (!runDate) return;
-            monthSet.add(monthKeyFromDate(runDate));
+            const monthKey = monthKeyOfRun(run);
+            if (monthKey) monthSet.add(monthKey);
         });
         snapshotRecords.forEach((snapshot) => {
             const monthKey = toMonthKeyFromDateKey(snapshot.date);
@@ -173,13 +174,7 @@ export const HistoryView = ({
         return fallbackVariableCostPerKm;
     };
 
-    const todayRecords = records.filter((run) => {
-        const runDate = parseRunDate(run);
-        if (!runDate) return false;
-        return runDate.getFullYear() === nowDate.getFullYear()
-            && runDate.getMonth() === nowDate.getMonth()
-            && runDate.getDate() === nowDate.getDate();
-    });
+    const todayRecords = records.filter((run) => runDateKey(run) === todayDateKey);
     const todayOrderCount = todayRecords.reduce((sum: number, run) => sum + Number(run.orderCount || 0), 0);
     const todayTotalFee = todayRecords.reduce((sum: number, run) => sum + Number(run.fee || 0), 0);
     const currentRunRideKm = appState === 'running' ? Math.max(0, Number(currentRunDistanceKm || 0)) : 0;
@@ -194,11 +189,7 @@ export const HistoryView = ({
     const todayHourlyRate = todayWorkSeconds > 0 ? todayTotalFee / (todayWorkSeconds / 3600) : 0;
     const todayMinutesPerOrder = todayOrderCount > 0 ? todayWorkSeconds / 60 / todayOrderCount : 0;
 
-    const monthRecords = records.filter((run) => {
-        const runDate = parseRunDate(run);
-        if (!runDate) return false;
-        return monthKeyFromDate(runDate) === selectedMonthKey;
-    });
+    const monthRecords = records.filter((run) => monthKeyOfRun(run) === selectedMonthKey);
     const monthLiveTotalFee = monthRecords.reduce((sum: number, run) => sum + Number(run.fee || 0), 0);
     const monthLiveVariableCost = monthRecords.reduce((sum: number, r: any) => {
         const distanceKm = resolveRunDistanceKm(r);
@@ -220,11 +211,7 @@ export const HistoryView = ({
     const deliveryHourly = deliveryHours > 0 ? todayTotalFee / deliveryHours : 0;
     const idleRate = onlineSeconds > 0 ? (idleSeconds / onlineSeconds) * 100 : 0;
 
-    const displayedRuns = records.filter((run) => {
-        const runDate = parseRunDate(run);
-        if (!runDate) return false;
-        return monthKeyFromDate(runDate) === selectedMonthKey;
-    });
+    const displayedRuns = records.filter((run) => monthKeyOfRun(run) === selectedMonthKey);
     const monthSnapshotSummary = monthSnapshotRecords.reduce((acc, item) => {
         acc.orderCount += Number(item.orderCount || 0);
         acc.distanceKm += Number(item.distanceKm || 0);
@@ -816,9 +803,8 @@ export const HistoryView = ({
                                                             <span className="font-semibold">{run.time}</span>
                                                             <span className="text-xs text-muted-foreground">
                                                                 {(() => {
-                                                                    // 舊版直接 new Date(run.id)，遇到 `run-<epoch>` 會顯示 Invalid Date。
-                                                                    const parsed = parseRunDate(run);
-                                                                    return parsed ? parsed.toLocaleDateString() : '';
+                                                                    // 顯示歸檔日期（台北時區 YYYY-MM-DD）；推不出日期就留空，不假裝是今天。
+                                                                    return runDateKey(run);
                                                                 })()}
                                                             </span>
                                                         </div>

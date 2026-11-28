@@ -6,6 +6,8 @@
  * 讓 `main/lib/*` 與 `src/app/page.tsx` 可以共用同一組契約。
  */
 
+import type { EstimateSource } from './lib/estimate-source';
+
 /** 待機評估用的評級（對應歷史元件 globalEvalLevel；'neutral' 代表資料不足無法評分）。 */
 export type OfferEvalLevel = 'good' | 'consider' | 'reject' | 'neutral';
 
@@ -31,6 +33,9 @@ export type VehicleId = (typeof VEHICLE_IDS)[number];
 /** 距離來源；'estimated' 代表用隱藏里程費回推，不是 GPS 實測。 */
 export type DistanceSource = 'gps' | 'estimated' | 'unavailable';
 
+/** 預估時間的來源；定義在 estimate-source.ts（純函式層），這裡只轉出型別。 */
+export type { EstimateSource } from './lib/estimate-source';
+
 /** 訂單（跑單中的單一待送站點）。 */
 export interface Order {
   id: string;
@@ -38,6 +43,14 @@ export interface Order {
   fee: number;
   /** 預估時間（分）。 */
   estTime: number;
+  /**
+   * 這個 estTime 是「誰決定的」：
+   * - 'platform'：平台顯示的時間
+   * - 'history'：依歷史報酬資料推的參考值（自動）
+   * - 'manual'：使用者自己改的 → 之後任何自動計算都不得覆蓋
+   * 沒標示時視為自動（等同 'history'）。
+   */
+  estTimeSource?: EstimateSource;
   status: OrderStatus;
   /** 開始跑這一站的時間戳（ms）；0 代表還沒開始。 */
   startTime: number;
@@ -73,6 +86,11 @@ export interface RunBreakdownItem {
   acceptedAt?: number;
   /** 該單完成時間（epoch ms）。 */
   completedAt?: number;
+  /**
+   * 該單最終採用的預估時間來源。
+   * 寫進戰績是為了日後能回頭檢查「手動值 vs 歷史推估」的偏差，不能用猜的。
+   */
+  estimateSource?: EstimateSource;
 }
 
 /** 一趟（班次內的單次配送）歷史紀錄；`id` 是建立時的 ISO 時間字串。 */

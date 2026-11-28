@@ -9,6 +9,7 @@ import { Clock, ClipboardList, Pencil, Trash2 } from 'lucide-react';
 import type { Order } from "@/features/delivery/main/types";
 import { HUALIEN_FIXED_FEE } from "@/features/delivery/main/lib/offer-evaluation";
 import { ACTIVE_RATE_RULES, minimumBasicRewardForOrder, roundServiceMinutes } from "@/features/delivery/main/lib/rate-rules";
+import { describeEstimateSource, type EstimateSource } from "@/features/delivery/main/lib/estimate-source";
 import { RunFooterActions } from "@/features/delivery/main/components/views/RunFooterActions";
 
 export interface RunningPanelProps {
@@ -28,6 +29,8 @@ export interface RunningPanelProps {
     totalPlannedFee: number;
     activeFee: number;
     activeEstTime: number;
+    /** 這分鐘數的來源；算單面必須分得出來是平台給的、歷史推的、還是我自己改的。 */
+    activeEstTimeSource?: EstimateSource;
     completedOrders: Order[];
     sharedRunElapsedSeconds: number;
     projectedRemainingSeconds: number;
@@ -67,6 +70,7 @@ export const RunningPanel = ({
     totalPlannedFee,
     activeFee,
     activeEstTime,
+    activeEstTimeSource = 'history',
     completedOrders,
     sharedRunElapsedSeconds,
     projectedRemainingSeconds,
@@ -155,6 +159,19 @@ export const RunningPanel = ({
                             </p>
                             <p className="mt-1 text-[10px] text-muted-foreground">
                                 預估 ${activeFee.toFixed(0)} · 抓 {activeEstTime.toFixed(0)} 分
+                                {activeEstTime > 0 ? (
+                                    <span
+                                        className={
+                                            activeEstTimeSource === 'manual'
+                                                ? 'ml-1 font-semibold text-amber-300'
+                                                : activeEstTimeSource === 'platform'
+                                                  ? 'ml-1 font-semibold text-emerald-300'
+                                                  : 'ml-1'
+                                        }
+                                    >
+                                        （{describeEstimateSource(activeEstTimeSource)}）
+                                    </span>
+                                ) : null}
                             </p>
                         </div>
                     </div>

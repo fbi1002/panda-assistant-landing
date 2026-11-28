@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
 import { Eraser, Rocket } from 'lucide-react';
 import { maskMoneyInput } from '@/features/delivery/main/lib/fee-mask';
+import { describeEstimateSource, type EstimateSource } from '@/features/delivery/main/lib/estimate-source';
 interface IdleEvalConfig {
     title: string;
     subtitle: string;
@@ -35,6 +36,12 @@ export interface IdlePanelProps {
     centsMask?: boolean;
     estTimeInput: string;
     setEstTimeInput: (value: string) => void;
+    /**
+     * 這分鐘數是「平台寫的」還是「歷史推的」還是「自己改的」。
+     * 三者在算單面的可信度完全不同：把歷史推論當成平台時間看，會做出錯誤接單判斷，
+     * 所以一定要在輸入框旁邊明講，不能只有存在 state 裡。
+     */
+    estTimeSource?: EstimateSource;
     lowFeeWarning: boolean;
     evalConfig: IdleEvalConfig;
     /** 報價 ÷ 預估分鐘（未填時間為 0）。 */
@@ -78,6 +85,7 @@ export const IdlePanel = ({
     centsMask = false,
     estTimeInput,
     setEstTimeInput,
+    estTimeSource,
     lowFeeWarning,
     evalConfig,
     perMinute,
@@ -198,6 +206,25 @@ export const IdlePanel = ({
                     </div>
                     {feeHint ? (
                         <p className="mt-1 text-right text-[11px] font-semibold text-brand">{feeHint}</p>
+                    ) : null}
+                    {/*
+                      估時來源一定要跟分鐘數一起顯示。三種來源可信度不同：
+                      平台時間是對方給的事實、歷史是統計推論、手動是我自己判斷。
+                      只顯示「20 分」會讓人誤以為是平台給的，接單決策就會建立在錯的前提上。
+                    */}
+                    {Number(estTimeInput) > 0 && estTimeSource ? (
+                        <p
+                            className={`mt-1 flex items-center justify-end gap-1 text-[10px] font-semibold ${
+                                estTimeSource === 'manual'
+                                    ? 'text-amber-300'
+                                    : estTimeSource === 'platform'
+                                      ? 'text-emerald-300'
+                                      : 'text-muted-foreground'
+                            }`}
+                        >
+                            <span className="h-1 w-1 rounded-full bg-current" />
+                            估時來源：{describeEstimateSource(estTimeSource)}
+                        </p>
                     ) : null}
 
                     <div className="grid grid-cols-2 gap-1.5">

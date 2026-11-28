@@ -44,32 +44,120 @@ const percentile = (values, p) => {
 };
 const round = (value, digits = 1) => Number(value.toFixed(digits));
 
+/**
+ * 切 CSV 的一行（支援雙引號包住的欄位與 "" 跳脫）。
+ * 為什麼需要：App 新版匯出的 CSV 每個字串欄位都有引號（"2026-11-25 19:42:04"），
+ * 用 line.split(',') 會把引號一起吃進值裡 → Number() 變 NaN、日期解析失敗，
+ * 整份新資料被默默丟掉（實測：11-25 的 33 筆完全沒進資料庫）。
+ */
+const splitCsvLine = (line) => {
+  const cells = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cell += '"';
+        i += 1;
+      } else if (ch === '"') {
+        quoted = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      quoted = true;
+    } else if (ch === ',') {
+      cells.push(cell);
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  cells.push(cell);
+  return cells.map((value) => value.trim());
+};
+
 const parseCsv = (file) => {
   const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
   const lines = raw.split(/\r?\n/).filter((line) => line.trim());
   if (lines.length < 2) return [];
-  const head = lines[0].split(',').map((name) => name.trim());
+  const head = splitCsvLine(lines[0]);
   const at = (name) => head.indexOf(name);
-  const iFee = at('單筆收入');
+  // 兩種歷史格式的欄位名不一樣，逐個退讓找：
+  // 舊：單筆收入 / 平台報價；新：預估報酬 / 實拿報酬。
+  const iFee = [at('實拿報酬'), at('單筆收入'), at('預估報酬')].find((index) => index >= 0) ?? -1;
   const iSeconds = at('花費時間(秒)');
   const iStart = at('接單時間');
+  const iRunId = [at('趟次ID'), at('趟次 ID')].find((index) => index >= 0) ?? -1;
+  const iSeq = at('趟次內的第幾單');
+  if (iFee < 0 || iSeconds < 0 || iStart < 0) return [];
   const rows = [];
   for (const line of lines.slice(1)) {
-    const cells = line.split(',');
+    const cells = splitCsvLine(line);
     const fee = Number(cells[iFee]);
     const seconds = Number(cells[iSeconds]);
     const start = String(cells[iStart] ?? '');
-    const match = start.match(/(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})/);
-    if (!Number.isFinite(fee) || !Number.isFinite(seconds) || !match) continue;
-    rows.push({ date: match[1], hour: Number(match[3]), fee, minutes: seconds / 60 });
+    const match = start.match(/(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})/);
+    if (!Number.isFinite(fee) || !Number.isFinite(seconds) || seconds <= 0 || !match) continue;
+    // 注意 match 的群組：match[1]=日期、match[2]=時、match[3]=分。
+    // 這裡以前誤用 match[3]（分）當 hour，於是 0–23 分剛好落進小時帶、24–59 分全被丟掉
+    // （38 筆只剩 11 筆），整份時段分佈失效。
+    const row = { date: match[1], hour: Number(match[2]), fee, minutes: seconds / 60 };
+    // 同一次匯出常被下載成多份（(1)、(2)），用「趟次ID + 第幾單」去重，避免單數被放大。
+    const dedupeKey = iRunId >= 0 ? `${cells[iRunId]}#${iSeq >= 0 ? cells[iSeq] : cells[iStart]}` : '';
+    rows.push({ ...row, dedupeKey });
   }
   return rows;
 };
 
+/*
+ * 只挑「看起來是戰績 CSV」的檔案，不硬性要求副檔名。
+ * 原因：Drive 下載回來的匯出檔常常沒有 .csv 副檔名（例如「接單輔助程式 戰績匯出 (1)」），
+ * 舊版只認 *.csv，於是新匯出的資料整個被忽略（實測：11-25 那 33 筆從未進到資料庫）。
+ * 判斷方式改成看第一行有沒有「時間」與「服務時間」這兩個表頭，避免把截圖或其他檔案讀進來。
+ */
+const looksLikeBattleCsv = (file) => {
+  try {
+    const head = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] || '';
+    return head.includes('時間') && (head.includes('服務時間') || head.includes('報酬'));
+  } catch {
+    return false;
+  }
+};
+
 const files = fs.existsSync(dir)
-  ? fs.readdirSync(dir).filter((name) => name.toLowerCase().endsWith('.csv')).map((name) => path.join(dir, name))
+  ? fs.readdirSync(dir)
+      .map((name) => path.join(dir, name))
+      .filter((file) => {
+        try {
+          return fs.statSync(file).isFile();
+        } catch {
+          return false;
+        }
+      })
+      .filter((file) => file.toLowerCase().endsWith('.csv') || looksLikeBattleCsv(file))
   : [];
-const rows = files.flatMap((file) => parseCsv(file));
+/*
+ * 同一次匯出常被下載成多份（「戰績匯出 (1)」「(2)」），趟次ID + 第幾單 完全相同。
+ * 不去重的話單數會被放大（實測：11-25 那 33 筆會變成 66 筆），
+ * P80 與平均分鐘都會失真，所以這裡一定要收斂。
+ */
+const collectRows = (list) => {
+  const seen = new Set();
+  const out = [];
+  for (const row of list) {
+    if (row.dedupeKey) {
+      if (seen.has(row.dedupeKey)) continue;
+      seen.add(row.dedupeKey);
+    }
+    out.push(row);
+  }
+  return out;
+};
+const parsedRows = files.flatMap((file) => parseCsv(file));
+const rows = collectRows(parsedRows);
+const droppedDuplicates = parsedRows.length - rows.length;
 if (!rows.length) {
   console.error(`沒有可用的戰績資料（${dir}）`);
   process.exit(2);
@@ -85,6 +173,7 @@ const payload = {
   generatedAt: new Date().toISOString(),
   source: { dir, files: files.map((file) => path.basename(file)), orders: rows.length },
   dates: [...new Set(rows.map((row) => row.date))].sort(),
+  droppedDuplicates,
   hours: HOUR_BANDS.map(([lo, hi, label]) => ({ label, ...agg(rows.filter((row) => row.hour >= lo && row.hour < hi)) }))
     .filter((band) => band.orders > 0),
   feeBands: FEE_BANDS.map(([lo, hi, label]) => ({ label, ...agg(rows.filter((row) => row.fee >= lo && row.fee < hi)) }))
@@ -94,7 +183,7 @@ const payload = {
 fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
 fs.writeFileSync(path.resolve(out), `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
 
-console.log(`已寫入 ${out}：${rows.length} 筆、${payload.dates.length} 天`);
+console.log(`已寫入 ${out}：${rows.length} 筆、${payload.dates.length} 天${droppedDuplicates > 0 ? `（去重 ${droppedDuplicates} 筆重複下載）` : ''}`);
 for (const band of payload.hours) console.log(`  ${band.label}：${band.orders} 筆，平均 ${band.avgMinutes} 分、P80 ${band.p80Minutes} 分`);
 for (const band of payload.feeBands) console.log(`  金額 ${band.label}：${band.orders} 筆，平均 ${band.avgMinutes} 分、P80 ${band.p80Minutes} 分`);
 

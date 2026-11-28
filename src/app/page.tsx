@@ -31,6 +31,7 @@ import { resolveRestoredRunTiming } from '@/features/delivery/main/lib/run-snaps
 import { feeToCentsInput, formatFeeInputHint, parseFeeInput } from '@/features/delivery/main/lib/fee-input';
 import { maskMoneyInput } from '@/features/delivery/main/lib/fee-mask';
 import { buildUndoRestore } from '@/features/delivery/main/lib/undo-restore';
+import { normalizeEstimateSource, nextSourceOnTypedInput, type EstimateSource } from '@/features/delivery/main/lib/estimate-source';
 import {
   advanceLeg,
   buildSyncStatePayload,
@@ -200,8 +201,16 @@ interface RunSnapshot {
   elapsedSeconds?: number;
   feeInput: string;
   estTimeInput: string;
+  /** 預估時間來源；沒存到就當自動。manual 代表使用者改過，重開後也不該被自動覆蓋。 */
+  estTimeSource?: EstimateSource;
   batchCount: number;
 }
+
+/**
+ * 戰績存檔狀態。
+ * saving ＝ 已寫進記憶體、等確認落地；這段時間跑單資料還留在畫面上，不能先清。
+ */
+type SaveStatus = 'idle' | 'saving' | 'error';
 
 const DEFAULT_SETTINGS: AppSettings = {
   soundEnabled: true,
@@ -254,12 +263,21 @@ const readJson = <T,>(key: string): T | null => {
   }
 };
 
-const writeJson = (key: string, value: unknown) => {
-  if (typeof window === 'undefined') return;
+/**
+ * 寫入 localStorage。
+ *
+ * 回傳「到底有沒有寫進去」——這件事以前被吞掉，導致配額爆掉時
+ * 畫面照樣清空、使用者以為存好了，實際上戰績根本沒落地。
+ * 呼叫端（尤其是完成配送的存檔流程）必須看回傳值決定要不要清資料。
+ */
+const writeJson = (key: string, value: unknown): boolean => {
+  if (typeof window === 'undefined') return false;
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    // Storage quota or private mode: ignore, the app keeps working in memory.
+    // Quota / 隱私模式：記憶體照常運作，但呼叫端要知道失敗了。
+    return false;
   }
 };
 
@@ -282,6 +300,11 @@ export default function DeliveryDashboard() {
 
   const [feeInput, setFeeInput] = useState('');
   const [estTimeInput, setEstTimeInput] = useState('');
+  /**
+   * estTimeInput 的來源。'manual' 一旦成立，自動帶入（改金額／換店家）就不能再覆蓋它，
+   * 換新的一單才恢復自動 —— 這是「人工優先」原則的落點。
+   */
+  const [estTimeSource, setEstTimeSource] = useState<EstimateSource>('history');
   /**
    * 編輯中的訂單索引。
    * 舊版編輯框只記金額/時間，存檔時寫死 currentLegIndex ——
@@ -306,6 +329,19 @@ export default function DeliveryDashboard() {
   const [hasGpsFix, setHasGpsFix] = useState(false);
   const [distanceResetUsed, setDistanceResetUsed] = useState(false);
   const [pendingUndo, setPendingUndo] = useState<PendingUndoAction | null>(null);
+  /**
+   * 存檔狀態機：idle → saving →（寫入成功）clear → idle；（失敗）error。
+   *
+   * 為什麼要有這個：完成配送時如果先把畫面清掉、之後寫 localStorage 才失敗，
+   * 資料就同時從記憶體與磁碟消失，使用者完全不會發現（戰績少一趟）。
+   * 所以「清畫面」必須排在「確認寫入成功」之後，失敗時資料留在畫面上等重試。
+   */
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
+  /** 寫入成功後才要執行的收尾動作（清跑單狀態、進結算頁）。 */
+  const pendingFinalizeRef = useRef<(() => void) | null>(null);
+  /** 最近一次要寫進磁碟的資料；存檔失敗時靠它重試。 */
+  const dataRef = useRef<PersistedData | null>(null);
+  const saveRetryTimerRef = useRef<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [addOnDraft, setAddOnDraft] = useState<{ feeInput: string; count: number; minutes: string }>({
     // 使用者指定：夾單預設 1 單、45 元、11 分（45 元＝專法地板，11 分內都是 45）。
@@ -447,6 +483,7 @@ export default function DeliveryDashboard() {
       setDistanceResetUsed(bool(snapshot.distanceResetUsed));
       setFeeInput(snapshot.feeInput ?? '');
       setEstTimeInput(snapshot.estTimeInput ?? '');
+      setEstTimeSource(normalizeEstimateSource(snapshot.estTimeSource));
       setBatchCount(clampBatchCount(snapshot.batchCount ?? 1));
       setAppState('running');
     }
@@ -456,8 +493,25 @@ export default function DeliveryDashboard() {
   // ------------------------------------------------------------------ persist
   useEffect(() => {
     if (!hydrated) return;
-    writeJson(DATA_KEY, data);
-  }, [data, hydrated]);
+    dataRef.current = data;
+    const ok = writeJson(DATA_KEY, data);
+    if (ok) {
+      if (saveStatus === 'error') setSaveStatus('idle');
+      const finalize = pendingFinalizeRef.current;
+      if (finalize) {
+        // 只有確認寫進磁碟了，才允許清掉畫面上的跑單資料。
+        pendingFinalizeRef.current = null;
+        if (saveRetryTimerRef.current !== null) {
+          window.clearTimeout(saveRetryTimerRef.current);
+          saveRetryTimerRef.current = null;
+        }
+        setSaveStatus('idle');
+        finalize();
+      }
+    } else if (saveStatus !== 'error') {
+      setSaveStatus('error');
+    }
+  }, [data, hydrated, saveStatus]);
 
   // 目標每分鐘收入：使用者的個人門檻，單獨存放（不隨資料快照走）
   useEffect(() => {
@@ -495,6 +549,7 @@ export default function DeliveryDashboard() {
         elapsedSeconds: Math.max(0, Math.round((Date.now() - runStartTime) / 1000)),
         feeInput,
         estTimeInput,
+        estTimeSource,
         batchCount,
       };
       writeJson(RUN_SNAPSHOT_KEY, snapshot);
@@ -504,7 +559,7 @@ export default function DeliveryDashboard() {
     // 長時間沒換站的話 elapsedSeconds 會停在起跑那一刻（實測：跑 6 秒被停，還原後歸零）。
     const timer = window.setInterval(saveSnapshot, 15000);
     return () => window.clearInterval(timer);
-  }, [hydrated, appState, orders, currentLegIndex, runStartTime, runDistanceKm, distanceResetUsed, hasGpsFix, feeInput, estTimeInput, batchCount]);
+  }, [hydrated, appState, orders, currentLegIndex, runStartTime, runDistanceKm, distanceResetUsed, hasGpsFix, feeInput, estTimeInput, estTimeSource, batchCount]);
 
   // 關閉頁面／切到背景時立刻寫入快照：React 的 effect 可能還沒跑到就被系統砍掉
   // （Codex 稽核時觀察到「輸入後立刻 ADB 強制停止」偶爾掉資料）。
@@ -524,6 +579,7 @@ export default function DeliveryDashboard() {
         elapsedSeconds,
         feeInput,
         estTimeInput,
+        estTimeSource,
         batchCount,
       });
     };
@@ -536,7 +592,7 @@ export default function DeliveryDashboard() {
       window.removeEventListener('pagehide', flush);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [appState, orders, currentLegIndex, runStartTime, runDistanceKm, distanceResetUsed, hasGpsFix, feeInput, estTimeInput, batchCount]);
+  }, [appState, orders, currentLegIndex, runStartTime, runDistanceKm, distanceResetUsed, hasGpsFix, feeInput, estTimeInput, estTimeSource, batchCount]);
 
   // -------------------------------------------------------------- clock/undo
   // 只在「有東西需要每跳秒更新」時才跑計時器：跑單中，或 undo 倒數進行中。
@@ -802,6 +858,7 @@ export default function DeliveryDashboard() {
     // 取消後不要讓上一趟的金額/時間留在 HUD 待機畫面上（新趟不帶舊值）。
     setFeeInput('');
     setEstTimeInput('');
+    setEstTimeSource('history');
   }, []);
 
   const handleBatchCountChange = useCallback((value: string) => {
@@ -868,6 +925,7 @@ export default function DeliveryDashboard() {
               typeof order.acceptedAt === 'number' && order.acceptedAt > 0
                 ? order.acceptedAt + Math.max(0, order.actualDuration) * 1000
                 : undefined,
+            estTimeSource: order.estTimeSource,
           })),
           effectiveRules
         ),
@@ -941,7 +999,7 @@ export default function DeliveryDashboard() {
   );
 
   const startDeliveryWith = useCallback(
-    (params: { fee: string; count: number; minutes: number; acceptOffsetSeconds?: number; fees?: number[] }) => {
+    (params: { fee: string; count: number; minutes: number; acceptOffsetSeconds?: number; fees?: number[]; estTimeSource?: EstimateSource }) => {
       // 開始新趟前，先取消上一趟結束時排的「900ms 後回待機」。
       if (resetRunTimerRef.current !== null) {
         window.clearTimeout(resetRunTimerRef.current);
@@ -988,6 +1046,8 @@ export default function DeliveryDashboard() {
           acceptedAt,
           // 只給總額時逐單金額是分攤出來的，畫面要標「分攤估計」。
           feeSplit: providedFees.length !== count,
+          // 這一趟的預估分鐘是自動帶入還是使用者填的，開單當下就定案，之後寫進戰績。
+          estTimeSource: normalizeEstimateSource(params.estTimeSource ?? estTimeSource),
         })
       );
       setOrders(started);
@@ -1010,7 +1070,9 @@ export default function DeliveryDashboard() {
       }));
     },
     // settings.acceptOffsetSeconds 一定要進依賴，否則讀到的是第一次 render 的舊值（永遠 30 秒）。
-    [patchData, settings.acceptOffsetSeconds, syncEngineOrders]
+    // estTimeSource 同理：漏了它，這裡讀到的永遠是初始值 'history'，
+    // 使用者明明手打成 35 分，開出來的單卻被記成「歷史推估」——來源標記整條就失真了。
+    [patchData, settings.acceptOffsetSeconds, syncEngineOrders, estTimeSource]
   );
 
   const handleStartDelivery = useCallback(() => {
@@ -1018,8 +1080,10 @@ export default function DeliveryDashboard() {
       fee: String(feeValue),
       count: batchCount,
       minutes: Number(estTimeInput || 0),
+      // 明確帶進來，不要靠閉包裡的狀態猜。
+      estTimeSource,
     });
-  }, [batchCount, estTimeInput, feeValue, startDeliveryWith]);
+  }, [batchCount, estTimeInput, estTimeSource, feeValue, startDeliveryWith]);
 
   const finishRun = useCallback(
     (finalOrders: Order[], distanceKm: number) => {
@@ -1035,9 +1099,34 @@ export default function DeliveryDashboard() {
         return;
       }
       finishedRunKeyRef.current = key;
+      /*
+       * 順序很重要：先把「收尾」排進 pendingFinalizeRef，再寫入。
+       * persist effect 只有在 localStorage 真的寫成功時才會呼叫它，
+       * 所以「畫面清空」一定會晚於「資料落地」；寫失敗就什麼都不清，資料留在畫面上。
+       */
+      setSaveStatus('saving');
+      pendingFinalizeRef.current = () => {
+        setAppState('summary');
+        resetRunStateKeepSummary();
+      };
       commitRunToHistory(finalOrders, distanceKm);
-      setAppState('summary');
-      resetRunStateKeepSummary();
+      /*
+       * 保險：若資料內容剛好沒變（例如極端情況下 history 相同），persist effect 不會重跑，
+       * 狀態就會卡在 saving。1.5 秒後自己補寫一次，仍然失敗才報錯。
+       */
+      if (saveRetryTimerRef.current !== null) window.clearTimeout(saveRetryTimerRef.current);
+      saveRetryTimerRef.current = window.setTimeout(() => {
+        saveRetryTimerRef.current = null;
+        const finalize = pendingFinalizeRef.current;
+        if (!finalize) return;
+        if (writeJson(DATA_KEY, dataRef.current)) {
+          pendingFinalizeRef.current = null;
+          setSaveStatus('idle');
+          finalize();
+        } else {
+          setSaveStatus('error');
+        }
+      }, 1500);
     },
     [commitRunToHistory]
   );
@@ -1068,6 +1157,7 @@ export default function DeliveryDashboard() {
       // 這趟結束後清掉輸入，避免下一趟的 HUD 待機畫面帶著上一趟的金額。
       setFeeInput('');
       setEstTimeInput('');
+      setEstTimeSource('history');
     }, 900);
   }
 
@@ -1229,15 +1319,17 @@ export default function DeliveryDashboard() {
          */
         setEstTimeInput((prevMinutes) => {
           const wasAuto = prevMinutes.trim() === '' || prevMinutes === autoEstimateMinutesRef.current;
-          if (!wasAuto || estimated <= 0) return prevMinutes;
+          // 手動設定過就完全不動（連來源一起保留），這是人工優先原則。
+          if (!wasAuto || estTimeSource === 'manual' || estimated <= 0) return prevMinutes;
           const next = String(estimated);
           autoEstimateMinutesRef.current = next;
+          setEstTimeSource('history');
           return next;
         });
         return value;
       });
     },
-    [rules, settings.feeInputCents],
+    [rules, settings.feeInputCents, estTimeSource],
   );
   /**
    * 採用原生 DeliveryEngine 的快照（引擎是唯一真相）。
@@ -1289,15 +1381,27 @@ export default function DeliveryDashboard() {
     if (snap.appState === 'summary') {
       const finishedKey = snap.runStartedAt > 0 ? snap.runStartedAt : snap.orders[0]?.acceptedAt ?? 0;
       if (finishedKey > 0 && finishedRunKeyRef.current !== finishedKey) {
-        const engineOrders: Order[] = snap.orders.map((order) => ({
-          id: order.id,
-          fee: order.fee,
-          estTime: order.estMinutes,
-          status: order.status,
-          startTime: order.acceptedAt,
-          acceptedAt: order.acceptedAt,
-          actualDuration: order.actualSeconds,
-        }));
+        /*
+         * 引擎不知道「這分鐘數是平台給的還是自己填的」，它的 snapshot 沒有這個欄位。
+         * 所以從引擎重建訂單時一定要用 id 把前端語意欄位接回來，
+         * 否則每收到一次 snapshot，來源就被洗成 undefined（→ 一律當歷史推估），
+         * 使用者手動覆寫的資訊會在背景無聲消失。
+         */
+        const previousByIdForSummary = new Map(latestRunRef.current.orders.map((order) => [order.id, order]));
+        const engineOrders: Order[] = snap.orders.map((order) => {
+          const previous = previousByIdForSummary.get(order.id);
+          return {
+            id: order.id,
+            fee: order.fee,
+            estTime: order.estMinutes,
+            status: order.status,
+            startTime: order.acceptedAt,
+            acceptedAt: order.acceptedAt,
+            actualDuration: order.actualSeconds,
+            ...(previous?.feeSplit ? { feeSplit: previous.feeSplit } : {}),
+            ...(previous?.estTimeSource ? { estTimeSource: previous.estTimeSource } : {}),
+          };
+        });
         finishedRunKeyRef.current = finishedKey;
         void reportEvent('adoptSummary', `key=${finishedKey} orders=${engineOrders.length}`);
         /*
@@ -1343,6 +1447,9 @@ export default function DeliveryDashboard() {
     }
 
     // 用 id 對回本地既有的單，保留只有前端知道的欄位（feeSplit＝金額是分攤出來的）。
+    // 用 id 對回本地既有的單，保留只有前端知道的欄位
+    // （feeSplit＝金額是分攤出來的、estTimeSource＝這分鐘數誰給的）。
+    // 這兩個欄位引擎都沒有，不接回來就會被 snapshot 洗掉。
     const previousById = new Map(latestRunRef.current.orders.map((order) => [order.id, order]));
     const adopted: Order[] = snap.orders.map((order) => {
       const previous = previousById.get(order.id);
@@ -1355,6 +1462,7 @@ export default function DeliveryDashboard() {
         acceptedAt: order.acceptedAt,
         actualDuration: order.actualSeconds,
         ...(previous?.feeSplit ? { feeSplit: previous.feeSplit } : {}),
+        ...(previous?.estTimeSource ? { estTimeSource: previous.estTimeSource } : {}),
       };
     });
     setOrders(adopted);
@@ -1413,13 +1521,19 @@ export default function DeliveryDashboard() {
       const fees = provided ?? splitFeeAcrossOrders(fee, safeCount);
       setAddOnFees(null);
       const acceptedAt = Date.now();
+      // 加單時若 HUD 有填分鐘數，那是使用者自己填的 → 標成 manual；否則沿用目前的來源。
+      const addMinutes = (Number(hudMinutes) || 0) > 0 ? Number(hudMinutes) : (Number(estTimeInput || 0) || 20);
+      const addSource: EstimateSource = (Number(hudMinutes) || 0) > 0
+        ? 'manual'
+        : normalizeEstimateSource(estTimeSource);
       const added: Order[] = fees.map((item) =>
         createOrder({
           fee: item,
-          estTime: Math.max(1, (Number(hudMinutes) || 0) > 0 ? Number(hudMinutes) : Number(estTimeInput || 0) || 20),
+          estTime: Math.max(1, addMinutes),
           status: 'pending',
           acceptedAt,
           feeSplit: !provided,
+          estTimeSource: addSource,
         })
       );
       const nextOrders = [...orders, ...added];
@@ -1501,6 +1615,8 @@ export default function DeliveryDashboard() {
     setEditingOrderIndex(index);
     setFeeInput(String(order.fee));
     setEstTimeInput(String(Math.round(order.estTime)));
+    // 編輯既有訂單時，來源要沿用「那一單」原本的來源，不能借用目前編輯器的狀態。
+    setEstTimeSource(normalizeEstimateSource(order.estTimeSource));
     setActiveModal('editOrder');
   }, [orders]);
 
@@ -1679,6 +1795,17 @@ export default function DeliveryDashboard() {
   const hudSeqRef = useRef(0);
   /** 上一次「自動帶出」的預估分鐘；使用者手動改過就不再覆蓋。 */
   const autoEstimateMinutesRef = useRef<string>('');
+  /**
+   * 算單面的「預估分鐘」輸入。
+   *
+   * 使用者手打的分鐘數一律視為人工判斷（manual），而且永久優先：
+   * 之後金額再改，自動推估都不准蓋掉它。只有清空（或打回剛好等於自動值）才交還自動推估。
+   * 這一步不能只做在編輯視窗——算單面才是主要輸入點，漏了它就等於手動值隨時會被歷史推估吃掉。
+   */
+  const handleEstTimeInputChange = useCallback((value: string) => {
+    setEstTimeInput(value);
+    setEstTimeSource(nextSourceOnTypedInput(value, autoEstimateMinutesRef.current));
+  }, []);
   /** 跑單結束後的「回到待機」計時器；開始新趟時要取消它。 */
   const resetRunTimerRef = useRef<number | null>(null);
   /** 已結算過的趟次鍵（runStartTime）：防止同一趟被重複寫入戰績。 */
@@ -2114,10 +2241,14 @@ export default function DeliveryDashboard() {
             ? quotedMinutes
             : 20;
         setEstTimeInput(String(minutes));
+        // 分鐘數是 HUD 使用者自己填的 → manual；退回主頁值或預設 20 分鐘則維持原來源。
+        const nextSource: EstimateSource = intent.minutes > 0 ? 'manual' : normalizeEstimateSource(estTimeSource);
+        setEstTimeSource(nextSource);
         startDeliveryWith({
           fee: intent.feeText,
           count: intent.count,
           minutes,
+          estTimeSource: nextSource,
           /*
            * 只有「四段」格式才相信第三段的接單偏移。
            * 三段舊格式（start_delivery:105|2|25）的 25 常被誤讀成「已接單 25 分鐘」，
@@ -2175,12 +2306,49 @@ export default function DeliveryDashboard() {
     }
   }
 
+  /**
+   * 手動重試存檔。
+   * 寫失敗時跑單資料會留在畫面上（不清），使用者按一下重試就能收尾，
+   * 不必重跑一次配送、也不會產生重複的戰績。
+   */
+  const retrySave = useCallback(() => {
+    if (!dataRef.current) return;
+    if (!writeJson(DATA_KEY, dataRef.current)) {
+      setSaveStatus('error');
+      return;
+    }
+    setSaveStatus('idle');
+    const finalize = pendingFinalizeRef.current;
+    if (finalize) {
+      pendingFinalizeRef.current = null;
+      finalize();
+    }
+  }, []);
+
   // ------------------------------------------------------------------- render
   const dayOrders = data.dayOrders;
   const dayTotal = data.dayTotal;
 
   return (
     <div className="app-shell bg-background">
+      {/*
+        存檔狀態一定要看得到。以前寫失敗是靜靜吞掉，使用者以為存好了，
+        結果戰績少一趟也查不出原因。現在失敗會停在畫面上並給重試。
+      */}
+      {saveStatus === 'error' ? (
+        <div className="flex items-center justify-between gap-2 bg-destructive px-3 py-2 text-[11px] font-bold text-destructive-foreground">
+          <span>戰績儲存失敗（資料仍保留，尚未清除）</span>
+          <button
+            type="button"
+            onClick={retrySave}
+            className="rounded-md bg-destructive-foreground/20 px-2 py-1 text-[11px] font-black"
+          >
+            重試儲存
+          </button>
+        </div>
+      ) : saveStatus === 'saving' ? (
+        <div className="bg-amber-500/20 px-3 py-2 text-[11px] font-bold text-amber-200">儲存戰績中…</div>
+      ) : null}
       <header className="flex items-center justify-between px-4 pb-2 pt-[calc(0.75rem+env(safe-area-inset-top))]">
         <div className="min-w-0">
           <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">目前車輛</p>
@@ -2207,7 +2375,8 @@ export default function DeliveryDashboard() {
             feeValue={feeValue}
             centsMask={settings.feeInputCents}
             estTimeInput={estTimeInput}
-            setEstTimeInput={setEstTimeInput}
+            setEstTimeInput={handleEstTimeInputChange}
+            estTimeSource={estTimeSource}
             lowFeeWarning={idleEval.lowFeeWarning}
             evalConfig={evalConfig}
             perMinute={draftCpm}
@@ -2258,6 +2427,7 @@ export default function DeliveryDashboard() {
             totalPlannedFee={totalPlannedFee}
             activeFee={activeOrder?.fee ?? 0}
             activeEstTime={activeOrder?.estTime ?? 0}
+            activeEstTimeSource={normalizeEstimateSource(activeOrder?.estTimeSource)}
             completedOrders={completedOrders}
             sharedRunElapsedSeconds={runElapsedSeconds}
             projectedRemainingSeconds={projectedRemainingSeconds}
@@ -2542,7 +2712,17 @@ export default function DeliveryDashboard() {
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">預估時間（分）</Label>
-              <Input type="tel" inputMode="numeric" value={estTimeInput} onChange={(event) => setEstTimeInput(event.target.value)} />
+              <Input
+                type="tel"
+                inputMode="numeric"
+                value={estTimeInput}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setEstTimeInput(value);
+                  // 使用者親手改的分鐘數 → manual，之後改金額或換店家都不再覆蓋它。
+                  setEstTimeSource(Number(value) > 0 ? 'manual' : 'history');
+                }}
+              />
             </div>
             <Button
               className="h-11 w-full rounded-xl font-black"
@@ -2550,7 +2730,13 @@ export default function DeliveryDashboard() {
                 const target = editingOrderIndex ?? currentLegIndex;
                 const nextOrders = orders.map((order, index) =>
                   index === target
-                    ? { ...order, fee: Number(feeInput || 0), estTime: Number(estTimeInput || 0) }
+                    ? {
+                        ...order,
+                        fee: Number(feeInput || 0),
+                        estTime: Number(estTimeInput || 0),
+                        // 存檔時把來源一起寫進訂單，戰績才看得出這筆是手動還是推估。
+                        estTimeSource: normalizeEstimateSource(estTimeSource),
+                      }
                     : order
                 );
                 setOrders(nextOrders);

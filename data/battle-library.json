@@ -1,77 +1,69 @@
 {
-  "generatedAt": "2026-11-23T15:30:56.177Z",
+  "generatedAt": "2026-11-28T06:34:45.016Z",
   "source": {
     "dir": "G:\\我的雲端硬碟\\接單輔助程式\\資料庫",
     "files": [
-      "接單輔助程式 戰績匯出.corrected.csv"
+      "接單輔助程式 戰績匯出.corrected.csv",
+      "接單輔助程式 戰績匯出 (2)",
+      "接單輔助程式 戰績匯出 (1)"
     ],
-    "orders": 38
+    "orders": 71
   },
   "dates": [
-    "2026-11-23"
+    "2026-11-23",
+    "2026-11-25"
   ],
+  "droppedDuplicates": 33,
   "hours": [
     {
-      "label": "凌晨 0–5",
-      "orders": 5,
-      "avgMinutes": 18.2,
-      "p80Minutes": 21.7
-    },
-    {
       "label": "早 6–9",
-      "orders": 1,
-      "avgMinutes": 15,
-      "p80Minutes": 15
+      "orders": 25,
+      "avgMinutes": 15.2,
+      "p80Minutes": 19
     },
     {
       "label": "午 10–13",
-      "orders": 2,
-      "avgMinutes": 12.5,
-      "p80Minutes": 15.2
+      "orders": 24,
+      "avgMinutes": 13.1,
+      "p80Minutes": 15.9
     },
     {
-      "label": "午後 14–16",
-      "orders": 2,
-      "avgMinutes": 9.9,
-      "p80Minutes": 10
-    },
-    {
-      "label": "夜 21–23",
-      "orders": 1,
-      "avgMinutes": 14.5,
-      "p80Minutes": 14.5
+      "label": "晚 17–20",
+      "orders": 22,
+      "avgMinutes": 15.9,
+      "p80Minutes": 21.3
     }
   ],
   "feeBands": [
     {
       "label": "未滿 46 元",
-      "orders": 13,
-      "avgMinutes": 10.9,
-      "p80Minutes": 11.6
+      "orders": 20,
+      "avgMinutes": 10,
+      "p80Minutes": 10.6
     },
     {
       "label": "46–60",
-      "orders": 6,
-      "avgMinutes": 14.3,
-      "p80Minutes": 15
+      "orders": 10,
+      "avgMinutes": 13.4,
+      "p80Minutes": 14.3
     },
     {
       "label": "60–80",
-      "orders": 14,
-      "avgMinutes": 14.5,
-      "p80Minutes": 15.9
+      "orders": 26,
+      "avgMinutes": 15,
+      "p80Minutes": 17.3
     },
     {
       "label": "80–100",
-      "orders": 4,
-      "avgMinutes": 19.8,
-      "p80Minutes": 21.3
+      "orders": 9,
+      "avgMinutes": 19.6,
+      "p80Minutes": 22.7
     },
     {
       "label": "100 以上",
-      "orders": 1,
-      "avgMinutes": 14.5,
-      "p80Minutes": 14.5
+      "orders": 6,
+      "avgMinutes": 23.5,
+      "p80Minutes": 26.8
     }
   ]
 }
