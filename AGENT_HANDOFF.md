@@ -15,7 +15,7 @@
 | 工作區 | 只有 `data/payslip-library.json`、`tsconfig.tsbuildinfo`（刻意不提交） | `git status --porcelain` |
 | 單元測試 | **195 / 195**（147 原有 + 17 估時 + 31 歸檔/手打來源） | `npm run test:hud` |
 | Android 建置 | `assembleDebug` 成功 | `gradle -p android assembleDebug` |
-| 模擬器驗收 | **77 / 77**（5 情境 45 + t13 14 + t14 9 + t15 9） | `python %TEMP%\runall.py`、`t13.py`、`t14.py`、`t15.py` |
+| 模擬器驗收 | **83 / 83**（5 情境 45 + t13 14 + t14 9 + t15 9 + t16 6） | `python %TEMP%\runall.py`、`t13.py`、`t14.py`、`t15.py`、`t16.py` |
 | 歷史資料庫 | 71 筆 / 2 天（2026-11-23、2026-11-25），去重 33 筆重複下載 | `node tools/battle-library.mjs --dir "G:\我的雲端硬碟\接單輔助程式\資料庫"` |
 | 實機 | **未驗證** | 無實機 |
 
@@ -107,7 +107,7 @@ Run            { id, time, fee, duration, estimatedDuration, estKm, distanceKm, 
 | 2 | P0 HUD 重置修復 | ✅ 完成（P0-2、P0-3、P0-5） |
 | 3 | P1 預估時間（來源標記＋人工優先＋新單恢復） | ✅ 完成 |
 | 4 | P1 每日戰績歸檔與日期切換 | ✅ 完成 |
-| 5 | 全面驗收、APK、交接 | ✅ 完成（77 / 77） |
+| 5 | 全面驗收、APK、交接 | ✅ 完成（83 / 83） |
 | — | T05 儲存失敗注入（`saveStatus`） | ✅ 完成（t15：9 / 9） |
 
 ### 3.1 Phase 3 / 4 期間新抓到的真 bug（都已修、已驗）
@@ -120,6 +120,7 @@ Run            { id, time, fee, duration, estimatedDuration, estKm, distanceKm, 
 | B-4 | 戰績 breakdown 沒有來源紀錄 | 手動組 breakdown 物件時漏寫 `estTimeSource` | 補上 `estTimeSource: order.estTimeSource` |
 | B-5 | 戰績存檔失敗時資料被靜默丟掉 | `writeJson` 吞掉例外、回傳 `undefined`；`finishRun` 先清畫面 | `writeJson` 回傳 boolean；新增 `SaveStatus` 狀態機 + `pendingFinalizeRef`，**寫入成功才清畫面**，失敗顯示紅條與「重試儲存」 |
 | B-6 | 戰績匯出檔解析錯誤（外部工具） | `battle-library.mjs` ①小時取到分鐘分組 ②只認 `*.csv`（Google 下載無副檔名）③逗號硬切忽略引號 ④重複下載未去重 | 改用 `splitCsvLine`、副檔名嗅探、`趟次ID#第幾單` 去重；現為 71 筆 / 2 天 |
+| B-7 | 收班後 App 開著過午夜，隔天早上「今日」還停在昨天 | `todayDateKey` 只在渲染時算一次，沒有任何換日觸發 | `useState` + 每分鐘 tick + `visibilitychange` 立即重算；只改「今天是哪天」，不動歷史資料 |
 
 > B-1~B-3 是同一條線的連續三層，任何一層漏掉，來源標記都會失真（而且使用者無從察覺），
 > 所以三層都要有驗證，不能只修最上面那層。
@@ -140,6 +141,7 @@ python %TEMP%\runall.py               # 45 / 45
 python %TEMP%\t13.py                  # 14 / 14（估時來源三態）
 python %TEMP%\t14.py                  # 9 / 9（每日歸檔）
 python %TEMP%\t15.py                  # 9 / 9（存檔失敗注入）
+python %TEMP%\t16.py                  # 6 / 6（跨午夜自動換日）
 ```
 
 剩下沒做的（誠實列出，不要當成已完成）：

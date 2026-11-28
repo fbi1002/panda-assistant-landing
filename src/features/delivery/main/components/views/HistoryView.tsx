@@ -98,7 +98,30 @@ export const HistoryView = ({
      * 現在只認真的時間戳（完成時間 → 明細完成時間 → 接單時間 → run-<epoch> id），
      * 推不出來就回空字串，不歸入任何一天。
      */
-    const todayDateKey = toTaipeiDateKey(Date.now());
+    const [todayDateKey, setTodayDateKey] = useState<string>(() => toTaipeiDateKey(Date.now()));
+    /*
+     * 跨午夜自動換日。
+     * App 常常整晚開著（收班後才看戰績），如果「今天」只在畫面初次渲染時算一次，
+     * 隔天早上打開看到的還是昨天，昨日收入會被誤認為今日收入。
+     * 這裡只更新「今天是哪一天」，不動任何歷史資料，
+     * 也不會干擾正在瀏覽特定日期的使用者。
+     */
+    useEffect(() => {
+        const tick = () => {
+            const key = toTaipeiDateKey(Date.now());
+            setTodayDateKey((prev) => (prev === key ? prev : key));
+        };
+        tick();
+        const timer = window.setInterval(tick, 60_000);
+        const onVisible = () => {
+            if (document.visibilityState === 'visible') tick();
+        };
+        document.addEventListener('visibilitychange', onVisible);
+        return () => {
+            window.clearInterval(timer);
+            document.removeEventListener('visibilitychange', onVisible);
+        };
+    }, []);
     const currentMonthKey = todayDateKey.slice(0, 7);
     const runDateKey = (run: HistoryRun): string => {
         const fromRun = runArchiveDateKey(run as Run);
