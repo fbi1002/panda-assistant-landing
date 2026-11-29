@@ -485,7 +485,7 @@ const runRound = async (roundNum) => {
     JSON.stringify({ ...settingsCheck, hasCrash })
   );
 
-  // 7. V1.2.1.16 多單亂序完成全鏈同步 + 佇單頁第 2/3 單專法即時金額 + HUD 直接指定先完成第 2/3 單
+  // 7. V1.2.1.16 多單亂序完成全鏈同步（支援 4 單、5 單…第 X 單）+ 佇列頁專法即時金額 + HUD 多列直接指定完成
   const multiSetup = await cdp.evalJs(`(async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const clickTab = (label) => {
@@ -499,109 +499,117 @@ const runRound = async (roundNum) => {
       commandId: 'qa-multi-start-${roundNum}',
       payload: JSON.stringify({ fee: 180, count: 3, minutes: 30, acceptOffsetSeconds: 60, estTimeSource: 'manual' }),
     });
+    // 再夾 2 單 → 驗證第 4 單、第 5 單（第 X 單）完整支援
+    await H.runEngineCommand({
+      action: 'add_order',
+      commandId: 'qa-multi-add-${roundNum}',
+      payload: JSON.stringify({ fee: 100, count: 2, minutes: 20, estTimeSource: 'manual' }),
+    });
     const snap = await H.getEngineSnapshot();
     window.__DSHEvent('HudOverlay', 'engineSnapshot', JSON.stringify(snap));
     await wait(500);
     clickTab('佇列');
     await wait(600);
     const qText = document.body.innerText;
-    // 第 2、3 單計時已開始，實際金額必須依專法顯示 $45.00 以上，不可顯示「待補」
+    // 第 2～5 單計時已開始，實際金額必須依專法顯示 $45.00 以上，不可顯示「待補」
     const noPendingPlaceholder = !qText.includes('待補（還沒有服務時間）') && !qText.includes('開始配送後從 45 元起算');
     const actual45Count = (qText.match(/\\$45\\.00/g) || []).length;
-    return { noPendingPlaceholder, actual45Count };
+    return { noPendingPlaceholder, actual45Count, totalOrders: snap?.orders?.length || 0 };
   })()`);
-  if (roundNum === ROUNDS) captureShot('05-queue-3orders-act');
+  if (roundNum === ROUNDS) captureShot('05-queue-5orders-act');
   check(
     'C20',
-    '專法：佇列頁第 2、3 單一接單即計時並顯示實際金額（絕非待補）',
-    multiSetup.noPendingPlaceholder && multiSetup.actual45Count >= 3,
+    '專法：佇列頁第 2～5 單（含第 4/5 單）一接單即計時並顯示實際金額（絕非待補）',
+    multiSetup.noPendingPlaceholder && multiSetup.actual45Count >= 5 && multiSetup.totalOrders === 5,
     JSON.stringify(multiSetup)
   );
 
-  // 在佇列頁先按「第 2 單」送達 → 驗證佇列、算單頁與原生引擎三方同步
-  const deliver2nd = await cdp.evalJs(`(async () => {
+  // 在佇列頁先按「第 4 單」送達 → 驗證佇列、算單頁與原生引擎三方同步
+  const deliver4th = await cdp.evalJs(`(async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const clickTab = (label) => {
       const btn = [...document.querySelectorAll('nav button')].find((b) => b.textContent.trim() === label);
       if (btn) btn.click();
     };
     const deliverBtns = [...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === '送達' && !b.disabled);
-    // deliverBtns[0] = 第 1 單（配送中），deliverBtns[1] = 第 2 單（待送）
-    if (deliverBtns[1]) deliverBtns[1].click();
+    // deliverBtns[3] = 第 4 單
+    if (deliverBtns[3]) deliverBtns[3].click();
     await wait(700);
     const qAfter = document.body.innerText;
-    const queueSynced = qAfter.includes('2 單') && qAfter.includes('已完成 1 單');
+    const queueSynced = qAfter.includes('4 單') && qAfter.includes('已完成 1 單');
     clickTab('算單');
     await wait(500);
     const calcAfter = document.body.innerText;
-    const calcSynced = calcAfter.includes('已完成 1/3');
+    const calcSynced = calcAfter.includes('已完成 1/5');
     const snap = await window.Capacitor.Plugins.HudOverlay.getEngineSnapshot();
     return {
       queueSynced,
       calcSynced,
       order1Status: snap?.orders?.[0]?.status,
-      order2Status: snap?.orders?.[1]?.status,
-      order3Status: snap?.orders?.[2]?.status,
+      order4Status: snap?.orders?.[3]?.status,
+      order5Status: snap?.orders?.[4]?.status,
       remaining: snap?.remainingCount,
     };
   })()`);
   check(
     'C21',
-    '佇列頁先按第 2 單送達，佇列／算單／原生引擎三方即時同步',
-    deliver2nd.queueSynced &&
-      deliver2nd.calcSynced &&
-      deliver2nd.order1Status === 'active' &&
-      deliver2nd.order2Status === 'completed' &&
-      deliver2nd.order3Status === 'pending' &&
-      deliver2nd.remaining === 2,
-    JSON.stringify(deliver2nd)
+    '佇列頁先按第 4 單送達，佇列／算單／原生引擎三方即時同步',
+    deliver4th.queueSynced &&
+      deliver4th.calcSynced &&
+      deliver4th.order1Status === 'active' &&
+      deliver4th.order4Status === 'completed' &&
+      deliver4th.order5Status === 'pending' &&
+      deliver4th.remaining === 4,
+    JSON.stringify(deliver4th)
   );
 
-  // 退背景開啟 HUD → 截圖多單選單列 → 直接點 HUD「3單」chip 切換並點「完成第 3 單」→ 驗證循環回第 1 單並同步回各頁
+  // 退背景開啟 HUD → 截圖 5 單雙列選單列 → 直接點第二列「5單」chip 切換並點「完成第 5 單」→ 驗證循環回第 1 單並同步回各頁
   adb(['logcat', '-c']);
   adb(['shell', 'input', 'keyevent', 'KEYCODE_HOME']);
   await sleep(1800);
-  if (roundNum === ROUNDS) captureShot('06-hud-multi-order');
+  if (roundNum === ROUNDS) captureShot('06-hud-5orders-grid');
   const multiBounds = readLastJsonFromLogcat('HUD_BOUNDS');
-  let hudOutOfOrder = { tapped: false };
-  if (multiBounds?.orderChips?.length === 3 && multiBounds?.nextButton) {
-    const chip3 = multiBounds.orderChips[2];
-    adb(['shell', 'input', 'tap', String(chip3.cx), String(chip3.cy)]);
+  let hudOutOfOrder = { tapped: false, chipCount: multiBounds?.orderChips?.length || 0 };
+  if (multiBounds?.orderChips?.length === 5 && multiBounds?.nextButton) {
+    const chip5 = multiBounds.orderChips[4];
+    const wrappedToSecondRow = chip5.y > multiBounds.orderChips[0].y + 10;
+    adb(['shell', 'input', 'tap', String(chip5.cx), String(chip5.cy)]);
     await sleep(900);
     const afterSelectSnap = await cdp.evalJs(`window.Capacitor.Plugins.HudOverlay.getEngineSnapshot()`);
     adb(['shell', 'input', 'tap', String(multiBounds.nextButton.cx), String(multiBounds.nextButton.cy)]);
     await sleep(1200);
-    const afterComplete3Snap = await cdp.evalJs(`window.Capacitor.Plugins.HudOverlay.getEngineSnapshot()`);
+    const afterComplete5Snap = await cdp.evalJs(`window.Capacitor.Plugins.HudOverlay.getEngineSnapshot()`);
     hudOutOfOrder = {
       tapped: true,
+      chipCount: multiBounds.orderChips.length,
+      wrappedToSecondRow,
       selectedLeg: afterSelectSnap?.currentLeg,
-      order2Status: afterComplete3Snap?.orders?.[1]?.status,
-      order3Status: afterComplete3Snap?.orders?.[2]?.status,
-      order1Status: afterComplete3Snap?.orders?.[0]?.status,
-      wrappedLeg: afterComplete3Snap?.currentLeg,
-      isLastLeg: afterComplete3Snap?.isLastLeg,
-      remaining: afterComplete3Snap?.remainingCount,
+      order4Status: afterComplete5Snap?.orders?.[3]?.status,
+      order5Status: afterComplete5Snap?.orders?.[4]?.status,
+      order1Status: afterComplete5Snap?.orders?.[0]?.status,
+      wrappedLeg: afterComplete5Snap?.currentLeg,
+      remaining: afterComplete5Snap?.remainingCount,
     };
   }
   adb(['shell', 'am', 'start', '-n', MAIN]);
   await sleep(1600);
   const fgSyncedAfterHud = await cdp.evalJs(`(async () => {
     const text = document.body.innerText;
-    const ok = text.includes('已完成 2/3') && text.includes('第 1 / 3 單');
+    const ok = text.includes('已完成 2/5') && text.includes('第 1 / 5 單');
     await window.Capacitor.Plugins.HudOverlay.resetEngine();
     return { ok };
   })()`);
   check(
     'C22',
-    'HUD 多單直接點選第 3 單並優先完成，循環回到第 1 單且算單／佇列同步（已完成 2/3）',
+    'HUD 5 單自動換列並點選第 5 單優先完成，循環回第 1 單且算單／佇列同步（已完成 2/5）',
     hudOutOfOrder.tapped &&
-      hudOutOfOrder.selectedLeg === 2 &&
-      hudOutOfOrder.order2Status === 'completed' &&
-      hudOutOfOrder.order3Status === 'completed' &&
+      hudOutOfOrder.wrappedToSecondRow &&
+      hudOutOfOrder.selectedLeg === 4 &&
+      hudOutOfOrder.order4Status === 'completed' &&
+      hudOutOfOrder.order5Status === 'completed' &&
       hudOutOfOrder.order1Status === 'active' &&
       hudOutOfOrder.wrappedLeg === 0 &&
-      hudOutOfOrder.isLastLeg === true &&
-      hudOutOfOrder.remaining === 1 &&
+      hudOutOfOrder.remaining === 3 &&
       fgSyncedAfterHud.ok,
     JSON.stringify({ ...hudOutOfOrder, fgOk: fgSyncedAfterHud.ok })
   );

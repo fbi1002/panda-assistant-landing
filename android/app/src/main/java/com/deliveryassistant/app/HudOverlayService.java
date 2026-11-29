@@ -169,11 +169,28 @@ public class HudOverlayService extends Service {
                 result.put("startButton", rectOf(startButton));
                 if (orderChipsRow != null && orderChipsRow.getVisibility() == View.VISIBLE) {
                     org.json.JSONArray chips = new org.json.JSONArray();
-                    for (int i = 0; i < orderChipsRow.getChildCount(); i += 1) {
-                        org.json.JSONObject chipRect = rectOf(orderChipsRow.getChildAt(i));
-                        if (chipRect != null) {
-                            chipRect.put("index", i);
-                            chips.put(chipRect);
+                    int chipIdx = 0;
+                    for (int r = 0; r < orderChipsRow.getChildCount(); r += 1) {
+                        View rowView = orderChipsRow.getChildAt(r);
+                        if (rowView instanceof LinearLayout) {
+                            LinearLayout row = (LinearLayout) rowView;
+                            for (int c = 0; c < row.getChildCount(); c += 1) {
+                                View child = row.getChildAt(c);
+                                if (!(child instanceof TextView)) continue;
+                                org.json.JSONObject chipRect = rectOf(child);
+                                if (chipRect != null) {
+                                    chipRect.put("index", chipIdx);
+                                    chips.put(chipRect);
+                                }
+                                chipIdx += 1;
+                            }
+                        } else if (rowView instanceof TextView) {
+                            org.json.JSONObject chipRect = rectOf(rowView);
+                            if (chipRect != null) {
+                                chipRect.put("index", chipIdx);
+                                chips.put(chipRect);
+                            }
+                            chipIdx += 1;
                         }
                     }
                     result.put("orderChips", chips);
@@ -1025,7 +1042,7 @@ public class HudOverlayService extends Service {
         return lastLeg ? "完成配送" : "下一站";
     }
 
-    /** 依最新引擎快照重建多單快速列：單擊切換目標單，長按直接完成指定單（不限順序）。 */
+    /** 依最新引擎快照重建多單快速列：自動換列支援第 4、5…第 X 單（4 單排 2×2，5 單以上每列 3 顆），單擊切換目標單、長按直接完成指定單。 */
     private void updateOrderChipsRow() {
         if (orderChipsRow == null) return;
         if (!"running".equals(hudState) || lastEngineOrders.size() <= 1) {
@@ -1036,64 +1053,89 @@ public class HudOverlayService extends Service {
         orderChipsRow.setVisibility(View.VISIBLE);
         orderChipsRow.removeAllViews();
         int total = lastEngineOrders.size();
-        for (int i = 0; i < total; i += 1) {
-            final int orderIndex = i;
-            final DeliveryEngine.OrderSnapshot ord = lastEngineOrders.get(i);
-            final boolean done = "completed".equals(ord.status);
-            final boolean selected = !done && i == activeLegZeroBased;
+        int cols = (total == 4) ? 2 : Math.min(3, total);
+        int rowCount = (total + cols - 1) / cols;
 
-            TextView chip = new TextView(this);
-            String label = done
-                    ? ("✓" + (i + 1) + "單")
-                    : ((i + 1) + "單 $" + Math.round(ord.fee));
-            chip.setText(label);
-            chip.setSingleLine(true);
-            chip.setGravity(Gravity.CENTER);
-            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            chip.setPadding(dp(6), dp(6), dp(6), dp(6));
-            if (done) {
-                chip.setTextColor(getColor(R.color.hud_text_muted));
-                chip.setAlpha(0.5f);
-                chip.setBackground(rounded(getColor(R.color.hud_secondary), 10f, getColor(R.color.hud_outline)));
-                chip.setEnabled(false);
-            } else if (selected) {
-                chip.setTextColor(Color.WHITE);
-                chip.setTypeface(chip.getTypeface(), android.graphics.Typeface.BOLD);
-                chip.setBackground(rounded(getColor(R.color.hud_action), 10f, Color.WHITE));
-            } else {
-                chip.setTextColor(Color.WHITE);
-                chip.setBackground(rounded(getColor(R.color.hud_secondary), 10f, getColor(R.color.hud_action)));
+        for (int rowIdx = 0; rowIdx < rowCount; rowIdx += 1) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+            if (rowIdx > 0) rowLp.topMargin = dp(5);
+
+            for (int col = 0; col < cols; col += 1) {
+                int i = rowIdx * cols + col;
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                if (col > 0) lp.leftMargin = dp(5);
+
+                if (i >= total) {
+                    // 補 1px 高的透明佔位 View（絕不可用 WRAP_CONTENT，否則 Android View.onMeasure 會撐滿整張螢幕高度！）
+                    View spacer = new View(this);
+                    spacer.setVisibility(View.INVISIBLE);
+                    LinearLayout.LayoutParams spacerLp = new LinearLayout.LayoutParams(0, 1, 1f);
+                    if (col > 0) spacerLp.leftMargin = dp(5);
+                    row.addView(spacer, spacerLp);
+                    continue;
+                }
+
+                final int orderIndex = i;
+                final DeliveryEngine.OrderSnapshot ord = lastEngineOrders.get(i);
+                final boolean done = "completed".equals(ord.status);
+                final boolean selected = !done && i == activeLegZeroBased;
+
+                TextView chip = new TextView(this);
+                String label = done
+                        ? ("✓" + (i + 1) + "單")
+                        : ((i + 1) + "單 $" + Math.round(ord.fee));
+                chip.setText(label);
+                chip.setSingleLine(true);
+                chip.setGravity(Gravity.CENTER);
+                chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                chip.setPadding(dp(6), dp(6), dp(6), dp(6));
+                if (done) {
+                    chip.setTextColor(getColor(R.color.hud_text_muted));
+                    chip.setAlpha(0.5f);
+                    chip.setBackground(rounded(getColor(R.color.hud_secondary), 10f, getColor(R.color.hud_outline)));
+                    chip.setEnabled(false);
+                } else if (selected) {
+                    chip.setTextColor(Color.WHITE);
+                    chip.setTypeface(chip.getTypeface(), android.graphics.Typeface.BOLD);
+                    chip.setBackground(rounded(getColor(R.color.hud_action), 10f, Color.WHITE));
+                } else {
+                    chip.setTextColor(Color.WHITE);
+                    chip.setBackground(rounded(getColor(R.color.hud_secondary), 10f, getColor(R.color.hud_action)));
+                }
+
+                if (!done) {
+                    chip.setOnClickListener(v -> {
+                        v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                        try {
+                            org.json.JSONObject p = new org.json.JSONObject();
+                            p.put("orderIndex", orderIndex);
+                            runEngineCommand(DeliveryEngine.ACTION_SELECT_ORDER, p);
+                        } catch (Exception ignored) {
+                        }
+                    });
+                    chip.setOnLongClickListener(v -> {
+                        if (lastLeg && confirmLongPress && lastEngineOrders.size() == 1) {
+                            return false;
+                        }
+                        v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
+                        try {
+                            org.json.JSONObject p = new org.json.JSONObject();
+                            p.put("orderIndex", orderIndex);
+                            runEngineCommand(DeliveryEngine.ACTION_COMPLETE_ORDER, p);
+                            android.widget.Toast.makeText(this, "已完成第 " + (orderIndex + 1) + " 單", android.widget.Toast.LENGTH_SHORT).show();
+                        } catch (Exception ignored) {
+                        }
+                        return true;
+                    });
+                }
+                row.addView(chip, lp);
             }
-
-            if (!done) {
-                chip.setOnClickListener(v -> {
-                    v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
-                    try {
-                        org.json.JSONObject p = new org.json.JSONObject();
-                        p.put("orderIndex", orderIndex);
-                        runEngineCommand(DeliveryEngine.ACTION_SELECT_ORDER, p);
-                    } catch (Exception ignored) {
-                    }
-                });
-                chip.setOnLongClickListener(v -> {
-                    if (lastLeg && confirmLongPress && lastEngineOrders.size() == 1) {
-                        return false;
-                    }
-                    v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
-                    try {
-                        org.json.JSONObject p = new org.json.JSONObject();
-                        p.put("orderIndex", orderIndex);
-                        runEngineCommand(DeliveryEngine.ACTION_COMPLETE_ORDER, p);
-                        android.widget.Toast.makeText(this, "已完成第 " + (orderIndex + 1) + " 單", android.widget.Toast.LENGTH_SHORT).show();
-                    } catch (Exception ignored) {
-                    }
-                    return true;
-                });
-            }
-
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) lp.leftMargin = dp(5);
-            orderChipsRow.addView(chip, lp);
+            orderChipsRow.addView(row, rowLp);
         }
     }
 
@@ -1378,9 +1420,9 @@ public class HudOverlayService extends Service {
         efficiencyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         container.addView(efficiencyView);
 
-        // 多單快速選單列（2 單以上顯示）：單擊切換目標單、長按直接完成指定單（不限順序）。
+        // 多單快速選單列（2 單以上顯示，4 單起自動換列支援至第 X 單）：單擊切換目標單、長按直接完成指定單。
         orderChipsRow = new LinearLayout(this);
-        orderChipsRow.setOrientation(LinearLayout.HORIZONTAL);
+        orderChipsRow.setOrientation(LinearLayout.VERTICAL);
         orderChipsRow.setPadding(0, dp(6), 0, 0);
         orderChipsRow.setVisibility(View.GONE);
         container.addView(orderChipsRow);
