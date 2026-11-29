@@ -8,7 +8,8 @@ import { Label } from "@/components/ui/label";
 import { Clock, ClipboardList, Pencil, Trash2 } from 'lucide-react';
 import type { Order } from "@/features/delivery/main/types";
 import { HUALIEN_FIXED_FEE } from "@/features/delivery/main/lib/offer-evaluation";
-import { ACTIVE_RATE_RULES, minimumBasicRewardForOrder, roundServiceMinutes } from "@/features/delivery/main/lib/rate-rules";
+import { ACTIVE_RATE_RULES, minimumBasicRewardForOrder, roundServiceMinutes, type RateRules } from "@/features/delivery/main/lib/rate-rules";
+import { describeOrderCard } from "@/features/delivery/main/lib/order-display";
 import { describeEstimateSource, type EstimateSource } from "@/features/delivery/main/lib/estimate-source";
 import { RunFooterActions } from "@/features/delivery/main/components/views/RunFooterActions";
 
@@ -16,8 +17,12 @@ export interface RunningPanelProps {
     currentLegIndex: number;
     orders: Order[];
     activeElapsedTime: number;
+    now?: number;
+    rules?: RateRules;
     onEditOrder: (index: number) => void;
     onDeleteOrder: (index: number) => void;
+    /** 切換目前聚焦配送中的訂單（同步至算單頁、佇列頁與 HUD）。 */
+    onSelectOrder?: (index: number) => void;
     /**
      * 逐單完成（夾單必需）：夾單時「配送中」只認得 currentLegIndex 那一單，
      * 第二單在跑單頁看不到、也就無法先按它完成；所以列表要能直接指定第 N 單送達。
@@ -62,8 +67,11 @@ export const RunningPanel = ({
     currentLegIndex,
     orders,
     activeElapsedTime,
+    now = Date.now(),
+    rules = ACTIVE_RATE_RULES,
     onEditOrder,
     onDeleteOrder,
+    onSelectOrder,
     onDeliverOrder,
     globalEvalLevel,
     globalCpm,
@@ -274,11 +282,12 @@ export const RunningPanel = ({
                     <div className="space-y-1.5">
                         {orders.map((order, index) => {
                             const isCompleted = order.status === 'completed';
+                            const isSelected = !isCompleted && index === currentLegIndex;
                             // 使用者可能先完成後面那一單，此時 currentLegIndex 未必是 'active'，
                             // 所以除了 status 之外再用索引判斷，避免「配送中」標錯人。
                             const statusLabel = isCompleted
                                 ? '已完成'
-                                : index === currentLegIndex || order.status === 'active'
+                                : isSelected
                                     ? '配送中'
                                     : '待送';
                             const statusClass = isCompleted
@@ -286,28 +295,47 @@ export const RunningPanel = ({
                                 : statusLabel === '配送中'
                                     ? 'border-primary/30 bg-primary/15 text-primary'
                                     : 'border-border/60 bg-background/60 text-foreground/70';
+                            const cardView = describeOrderCard({
+                                order,
+                                now,
+                                isActive: isSelected,
+                                rules,
+                                feeIsSplit: Boolean(order.feeSplit),
+                            });
                             return (
                                 <div
                                     key={order.id}
-                                    className="flex items-center justify-between gap-2 rounded-xl border border-border/50 bg-background/50 px-2.5 py-1.5"
+                                    className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 transition-colors ${
+                                        isSelected
+                                            ? 'border-primary/50 bg-primary/10'
+                                            : 'border-border/50 bg-background/50'
+                                    }`}
                                 >
-                                    <div className="min-w-0">
+                                    <button
+                                        type="button"
+                                        disabled={isCompleted || !onSelectOrder}
+                                        onClick={() => onSelectOrder?.(index)}
+                                        className="min-w-0 flex-1 text-left disabled:cursor-default"
+                                    >
                                         <div className="flex items-center gap-1.5">
                                             <span className="whitespace-nowrap text-xs font-black text-foreground">第 {index + 1} 單</span>
                                             <span className={`whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${statusClass}`}>
                                                 {statusLabel}
                                             </span>
                                         </div>
-                                        <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
+                                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
                                             {/* 金額加 whitespace-nowrap：窄版面時「$120」不能被拆成兩行 */}
                                             <span className="whitespace-nowrap font-bold tabular-nums text-foreground/90">
-                                                ${(Number(order.fee) || 0).toFixed(0)}
+                                                報價 ${(Number(order.fee) || 0).toFixed(0)}
+                                            </span>
+                                            <span className="whitespace-nowrap font-bold tabular-nums text-primary">
+                                                實際 {cardView.actualLabel}
                                             </span>
                                             <span className="whitespace-nowrap tabular-nums">
-                                                預估 {Number(order.estTime) > 0 ? `${Number(order.estTime).toFixed(0)} 分` : '—'}
+                                                {cardView.timeLabel}
                                             </span>
                                         </div>
-                                    </div>
+                                    </button>
                                     <Button
                                         type="button"
                                         size="sm"

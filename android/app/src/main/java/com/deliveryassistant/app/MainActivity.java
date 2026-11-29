@@ -489,6 +489,16 @@ public class MainActivity extends AppCompatActivity {
                     if (!rawPayload.isEmpty()) payload = new org.json.JSONObject(rawPayload);
                     DeliveryEngine.Result result = DeliveryEngine.get(this).execute(
                             wrapper.optString("commandId", ""), action, payload);
+                    // 前端改動引擎（如算單頁／佇列頁先送第 2、3 單、切換焦點、編輯、刪除）後，
+                    // 若 HUD 正在顯示，立即通知 HudOverlayService 重讀 SQLite 並同步重畫。
+                    if (result.ok && result.snapshot != null && HudOverlayService.running) {
+                        try {
+                            Intent syncIntent = new Intent(this, HudOverlayService.class);
+                            syncIntent.setAction(HudOverlayService.ACTION_ENGINE_SYNC);
+                            startService(syncIntent);
+                        } catch (Exception ignored) {
+                        }
+                    }
                     org.json.JSONObject response = new org.json.JSONObject();
                     response.put("ok", result.ok);
                     response.put("duplicate", result.duplicate);

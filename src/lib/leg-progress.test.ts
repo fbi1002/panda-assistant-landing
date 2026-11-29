@@ -18,6 +18,7 @@ import {
   isLastUnfinishedLeg,
   markOrderCompleted,
   normalizeLegIndex,
+  selectOrderLeg,
 } from '../features/delivery/main/lib/leg-progress';
 import type { Order } from '../features/delivery/main/types';
 
@@ -62,17 +63,34 @@ test('已經是最後一單（後面沒有未完成）→ isLastUnfinishedLeg �
   assert.equal(isLastUnfinishedLeg([], 0), false, '沒有單就不算最後一單');
 });
 
-test('findUnfinishedLegIndex 只找「目前站點之後」且未完成的單', () => {
+test('findUnfinishedLegIndex 先往後找、找不到再循環往前找未完成的單', () => {
   const orders = [
     order('A', 'completed'),
     order('B', 'active'),
     order('C', 'pending'),
   ];
   assert.equal(findUnfinishedLegIndex(orders, 1), 2);
-  assert.equal(findUnfinishedLegIndex(orders, 2), -1);
+  assert.equal(findUnfinishedLegIndex(orders, 2), 1, '第 3 單後面沒單，但第 2 單仍未完成，應循環回到第 2 單');
+  // 夾單先切到第 3 單時，第 1 單仍待送 → 不可誤判為最後一單
+  const threePending = [order('A', 'pending'), order('B', 'completed'), order('C', 'active')];
+  assert.equal(findUnfinishedLegIndex(threePending, 2), 0);
+  assert.equal(isLastUnfinishedLeg(threePending, 2), false);
+  const adv = advanceLeg(threePending, 2, 5000, 1000);
+  assert.equal(adv.nextLeg, 0, '完成第 3 單後應循環回到未完成的第 1 單，不可提早收工');
+  assert.equal(adv.orders[0].status, 'active');
+  assert.equal(adv.orders[2].status, 'completed');
 });
 
-test('待送數量用「未完成」計算，不是索引差', () => {
+test('selectOrderLeg 可指定切換到第 2 或第 3 單，並維持已完成單不變', () => {
+  const orders = [order('A', 'active'), order('B', 'pending'), order('C', 'completed')];
+  const sel = selectOrderLeg(orders, 1);
+  assert.equal(sel.legIndex, 1);
+  assert.equal(sel.orders[0].status, 'pending');
+  assert.equal(sel.orders[1].status, 'active');
+  assert.equal(sel.orders[2].status, 'completed');
+});
+
+test('待送數量用「整趟除目前站點外未完成」計算（含前面未送單）', () => {
   const orders = [
     order('A', 'active'),
     order('B', 'completed'),
@@ -80,7 +98,7 @@ test('待送數量用「未完成」計算，不是索引差', () => {
   ];
   // 舊公式 orders.length - currentLegIndex - 1 會回 2，實際只剩 1 單要送
   assert.equal(countPendingAfter(orders, 0), 1);
-  assert.equal(countPendingAfter(orders, 2), 0);
+  assert.equal(countPendingAfter(orders, 2), 1, '站在第 3 單時，第 1 單也還沒送完');
 });
 
 test('normalizeLegIndex 會跳過已完成的單，並夾在合法範圍', () => {

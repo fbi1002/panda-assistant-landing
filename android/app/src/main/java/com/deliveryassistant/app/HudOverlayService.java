@@ -58,6 +58,8 @@ public class HudOverlayService extends Service {
     public static final String ACTION_DUMP_BOUNDS = "com.deliveryassistant.app.HUD_DUMP_BOUNDS";
     /** 前端取消跑單時通知 HUD：原生狀態已歸零，畫面要回待命。 */
     public static final String ACTION_ENGINE_RESET = "com.deliveryassistant.app.HUD_ENGINE_RESET";
+    /** 前端透過 sync_state 更新訂單狀態（如先送第 2、3 單或切換焦點）後，立即重讀 SQLite 刷新 HUD。 */
+    public static final String ACTION_ENGINE_SYNC = "com.deliveryassistant.app.HUD_ENGINE_SYNC";
     public static final String EXTRA_PAYLOAD = "payload";
     public static final String BROADCAST_EVENT = "com.deliveryassistant.app.HUD_EVENT";
 
@@ -165,6 +167,17 @@ public class HudOverlayService extends Service {
                 result.put("nextButton", rectOf(completeButton));
                 result.put("addOnButton", rectOf(addOnButton));
                 result.put("startButton", rectOf(startButton));
+                if (orderChipsRow != null && orderChipsRow.getVisibility() == View.VISIBLE) {
+                    org.json.JSONArray chips = new org.json.JSONArray();
+                    for (int i = 0; i < orderChipsRow.getChildCount(); i += 1) {
+                        org.json.JSONObject chipRect = rectOf(orderChipsRow.getChildAt(i));
+                        if (chipRect != null) {
+                            chipRect.put("index", i);
+                            chips.put(chipRect);
+                        }
+                    }
+                    result.put("orderChips", chips);
+                }
             }
             if (editorView != null) {
                 result.put("editorOpen", true);
@@ -216,6 +229,8 @@ public class HudOverlayService extends Service {
         pendingSync = false;
         pendingActionAt = 0;
         lastLeg = false;
+        activeLegZeroBased = 0;
+        lastEngineOrders.clear();
         editorPrefillAmount = "";
         editorPrefillMinutes = "";
         editorPrefillCount = 1;
@@ -254,10 +269,23 @@ public class HudOverlayService extends Service {
             }
             hudState = "running";
             optimisticRunning = true;
+            lastEngineOrders.clear();
+            lastEngineOrders.addAll(snapshot.orders);
             optimisticTotal = Math.max(1, snapshot.orders.size());
-            optimisticLeg = Math.max(1, Math.min(optimisticTotal, snapshot.currentLeg + 1));
-            lastLeg = optimisticLeg >= optimisticTotal;
+            int remaining = snapshot.remainingCount();
+            activeLegZeroBased = Math.max(0, Math.min(optimisticTotal - 1, snapshot.currentLeg));
+            optimisticLeg = activeLegZeroBased + 1;
+            lastLeg = remaining <= 1;
             DeliveryEngine.OrderSnapshot active = snapshot.activeOrder();
+            if (active != null) {
+                for (int i = 0; i < snapshot.orders.size(); i += 1) {
+                    if (active.id != null && active.id.equals(snapshot.orders.get(i).id)) {
+                        activeLegZeroBased = i;
+                        optimisticLeg = i + 1;
+                        break;
+                    }
+                }
+            }
             runStartedAtMs = snapshot.runStartedAt > 0 ? snapshot.runStartedAt
                     : (active != null ? active.acceptedAt : runStartedAtMs);
             if (active != null) {
@@ -265,7 +293,9 @@ public class HudOverlayService extends Service {
                 legAcceptedAtMs = active.acceptedAt;
                 legEstMinutes = active.estMinutes;
                 legEstSource = DeliveryEngine.normalizeEstimateSource(active.estTimeSource);
-                nativeLegText = "第 " + optimisticLeg + " / " + optimisticTotal + " 單";
+                nativeLegText = optimisticTotal > 1
+                        ? "第 " + optimisticLeg + " / " + optimisticTotal + " 單（剩 " + remaining + " 單）"
+                        : "第 " + optimisticLeg + " / " + optimisticTotal + " 單";
             }
             displayPayload.put("hudState", hudState);
             displayPayload.put("orderText", optimisticLeg + "/" + optimisticTotal);
@@ -316,7 +346,7 @@ public class HudOverlayService extends Service {
             Log.w(TAG, "engine " + action + " rejected: " + result.reason);
             if (completeButton != null) {
                 completeButton.setEnabled(true);
-                completeButton.setText(lastLeg ? "完成配送" : "下一站");
+                completeButton.setText(completeButtonLabel());
             }
             if (result.snapshot != null) {
                 applyEngineSnapshotToDisplay(result.snapshot);
@@ -524,9 +554,14 @@ public class HudOverlayService extends Service {
     private TextView platformValue, modelValue, remainValue;
     /** 待命時整列隱藏（顯示「平台 --／模型 --／剩 0 分」只會顯得粗糙）。 */
     private LinearLayout metricsRow;
+    /** 多單快速選單列（2 單以上顯示）：單擊切換目前單、長按可直接完成指定單（不限順序）。 */
+    private LinearLayout orderChipsRow;
     private Button startButton;
     private Button completeButton;
     private Button addOnButton;
+
+    private final java.util.List<DeliveryEngine.OrderSnapshot> lastEngineOrders = new java.util.ArrayList<>();
+    private int activeLegZeroBased = 0;
 
     private String currentMode = "full";
     private String hudState = "idle";
@@ -659,6 +694,17 @@ public class HudOverlayService extends Service {
                 if (overlayView != null) {
                     showOverlay();
                 }
+            } else if (ACTION_ENGINE_SYNC.equals(action)) {
+                /*
+                 * 前端透過 sync_state 更新訂單（如算單頁／佇列頁先送第 2、3 單或切換目前單），
+                 * 立即重讀 SQLite 快照刷新 HUD 顯示與多單快速列。
+                 */
+                if (engine == null) engine = DeliveryEngine.get(this);
+                DeliveryEngine.Snapshot snap = engine.snapshot();
+                applyEngineSnapshotToDisplay(snap);
+                if (overlayView != null) {
+                    showOverlay();
+                }
             } else if (ACTION_DUMP_BOUNDS.equals(action)) {
                 dumpBounds();
             } else if (ACTION_HIDE.equals(action)) {
@@ -760,7 +806,7 @@ public class HudOverlayService extends Service {
             activeOrderId = json.optString("activeOrderId", "");
             // 同版型更新時不會重建按鈕，這裡主動改標籤；否則走到最後一單仍顯示「下一站」。
             if (completeButton != null) {
-                completeButton.setText(json.optBoolean("isLastLeg", false) ? "完成配送" : "下一站");
+                completeButton.setText(completeButtonLabel());
             }
             // 原生自主計時所需的資料（JS 凍結時仍能算出時間與金額）。
             legAcceptedAtMs = json.optLong("legAcceptedAt", legAcceptedAtMs);
@@ -964,8 +1010,105 @@ public class HudOverlayService extends Service {
             }
         }
         if (completeButton != null) {
-            completeButton.setText(lastLeg ? "完成配送" : "下一站");
+            completeButton.setEnabled(true);
+            completeButton.setText(completeButtonLabel());
         }
+        updateOrderChipsRow();
+    }
+
+    /** 主完成按鈕標籤：多單時明確顯示正在完成「第幾單」，讓使用者一眼確認目標。 */
+    private String completeButtonLabel() {
+        if (lastEngineOrders.size() > 1) {
+            int num = activeLegZeroBased + 1;
+            return lastLeg ? ("完成第 " + num + " 單（收工）") : ("完成第 " + num + " 單");
+        }
+        return lastLeg ? "完成配送" : "下一站";
+    }
+
+    /** 依最新引擎快照重建多單快速列：單擊切換目標單，長按直接完成指定單（不限順序）。 */
+    private void updateOrderChipsRow() {
+        if (orderChipsRow == null) return;
+        if (!"running".equals(hudState) || lastEngineOrders.size() <= 1) {
+            orderChipsRow.setVisibility(View.GONE);
+            orderChipsRow.removeAllViews();
+            return;
+        }
+        orderChipsRow.setVisibility(View.VISIBLE);
+        orderChipsRow.removeAllViews();
+        int total = lastEngineOrders.size();
+        for (int i = 0; i < total; i += 1) {
+            final int orderIndex = i;
+            final DeliveryEngine.OrderSnapshot ord = lastEngineOrders.get(i);
+            final boolean done = "completed".equals(ord.status);
+            final boolean selected = !done && i == activeLegZeroBased;
+
+            TextView chip = new TextView(this);
+            String label = done
+                    ? ("✓" + (i + 1) + "單")
+                    : ((i + 1) + "單 $" + Math.round(ord.fee));
+            chip.setText(label);
+            chip.setSingleLine(true);
+            chip.setGravity(Gravity.CENTER);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            chip.setPadding(dp(6), dp(6), dp(6), dp(6));
+            if (done) {
+                chip.setTextColor(getColor(R.color.hud_text_muted));
+                chip.setAlpha(0.5f);
+                chip.setBackground(rounded(getColor(R.color.hud_secondary), 10f, getColor(R.color.hud_outline)));
+                chip.setEnabled(false);
+            } else if (selected) {
+                chip.setTextColor(Color.WHITE);
+                chip.setTypeface(chip.getTypeface(), android.graphics.Typeface.BOLD);
+                chip.setBackground(rounded(getColor(R.color.hud_action), 10f, Color.WHITE));
+            } else {
+                chip.setTextColor(Color.WHITE);
+                chip.setBackground(rounded(getColor(R.color.hud_secondary), 10f, getColor(R.color.hud_action)));
+            }
+
+            if (!done) {
+                chip.setOnClickListener(v -> {
+                    v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                    try {
+                        org.json.JSONObject p = new org.json.JSONObject();
+                        p.put("orderIndex", orderIndex);
+                        runEngineCommand(DeliveryEngine.ACTION_SELECT_ORDER, p);
+                    } catch (Exception ignored) {
+                    }
+                });
+                chip.setOnLongClickListener(v -> {
+                    if (lastLeg && confirmLongPress && lastEngineOrders.size() == 1) {
+                        return false;
+                    }
+                    v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
+                    try {
+                        org.json.JSONObject p = new org.json.JSONObject();
+                        p.put("orderIndex", orderIndex);
+                        runEngineCommand(DeliveryEngine.ACTION_COMPLETE_ORDER, p);
+                        android.widget.Toast.makeText(this, "已完成第 " + (orderIndex + 1) + " 單", android.widget.Toast.LENGTH_SHORT).show();
+                    } catch (Exception ignored) {
+                    }
+                    return true;
+                });
+            }
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = dp(5);
+            orderChipsRow.addView(chip, lp);
+        }
+    }
+
+    /** 完成目前選中的那一單（多單時指定 orderIndex，避免只能照陣列順序完成）。 */
+    private void completeSelectedOrder() {
+        if (lastEngineOrders.size() > 1 && activeLegZeroBased >= 0 && activeLegZeroBased < lastEngineOrders.size()) {
+            try {
+                org.json.JSONObject p = new org.json.JSONObject();
+                p.put("orderIndex", activeLegZeroBased);
+                runEngineCommand(DeliveryEngine.ACTION_COMPLETE_ORDER, p);
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        runEngineCommand(lastLeg ? DeliveryEngine.ACTION_COMPLETE : DeliveryEngine.ACTION_NEXT, null);
     }
 
     /* ---------------------------------------------------------------- */
@@ -1157,6 +1300,7 @@ public class HudOverlayService extends Service {
         modelValue = null;
         remainValue = null;
         metricsRow = null;
+        orderChipsRow = null;
         startButton = null;
         completeButton = null;
         addOnButton = null;
@@ -1234,6 +1378,13 @@ public class HudOverlayService extends Service {
         efficiencyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         container.addView(efficiencyView);
 
+        // 多單快速選單列（2 單以上顯示）：單擊切換目標單、長按直接完成指定單（不限順序）。
+        orderChipsRow = new LinearLayout(this);
+        orderChipsRow.setOrientation(LinearLayout.HORIZONTAL);
+        orderChipsRow.setPadding(0, dp(6), 0, 0);
+        orderChipsRow.setVisibility(View.GONE);
+        container.addView(orderChipsRow);
+
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setPadding(0, dp(8), 0, 0);
@@ -1243,12 +1394,12 @@ public class HudOverlayService extends Service {
             startButton.setOnClickListener(view -> openEditor("start_delivery"));
             actions.addView(startButton);
         } else {
-            completeButton = hudButton(lastLeg ? "完成配送" : "下一站", getColor(R.color.hud_action));
+            completeButton = hudButton(completeButtonLabel(), getColor(R.color.hud_action));
             completeButton.setOnClickListener(view -> {
                 if (lastLeg && confirmLongPress) {
-                    // 設定頁的「長按確認」要對 HUD 生效，否則騎車時單擊就把單完成。
+                    // 設定頁的「長按確認」要對 HUD 生效，否則騎車時單擊就把最後一單完成。
                     view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-                    android.widget.Toast.makeText(this, "長按「完成配送」才會完成", android.widget.Toast.LENGTH_SHORT).show();
+                    android.widget.Toast.makeText(this, "長按「" + completeButtonLabel() + "」才會收工", android.widget.Toast.LENGTH_SHORT).show();
                     return;
                 }
                 if (completeButton != null && !completeButton.isEnabled()) {
@@ -1256,12 +1407,12 @@ public class HudOverlayService extends Service {
                 }
                 view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
                 if (engineFirst) {
-                    // 原生優先：直接送進狀態機，不等 WebView。
+                    // 原生優先：直接送進狀態機（指定完成目前選中的單，不強制順序），不等 WebView。
                     if (lastLeg && completeButton != null) {
                         completeButton.setEnabled(false);
                         completeButton.setText("已完成…");
                     }
-                    runEngineCommand(lastLeg ? DeliveryEngine.ACTION_COMPLETE : DeliveryEngine.ACTION_NEXT, null);
+                    completeSelectedOrder();
                 } else {
                     pushAction(lastLeg ? "complete_delivery" : "next_leg");
                 }
@@ -1281,7 +1432,7 @@ public class HudOverlayService extends Service {
                  * 而且 JS 若連續收到兩筆 complete 就會重複寫入戰績（實機問題）。
                  */
                 if (engineFirst) {
-                    runEngineCommand(DeliveryEngine.ACTION_COMPLETE, null);
+                    completeSelectedOrder();
                 } else {
                     pushAction("complete_delivery");
                 }

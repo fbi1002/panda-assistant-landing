@@ -51,6 +51,7 @@ import {
   isLastUnfinishedLeg,
   markOrderCompleted,
   normalizeLegIndex,
+  selectOrderLeg,
 } from '@/features/delivery/main/lib/leg-progress';
 import {
   calcBaseCost,
@@ -1097,7 +1098,16 @@ export default function DeliveryDashboard() {
         action,
         commandId: `web-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         payload: JSON.stringify(payload ?? {}),
-      }).catch(() => {});
+      })
+        .then((res) => {
+          const snap = (res as { snapshot?: { revision?: number } } | null | undefined)?.snapshot;
+          const rev = Number(snap?.revision) || 0;
+          if (rev > engineRevisionRef.current) {
+            engineRevisionRef.current = rev;
+            setEngineRevision(rev);
+          }
+        })
+        .catch(() => {});
     },
     [],
   );
@@ -1823,6 +1833,19 @@ export default function DeliveryDashboard() {
     ]
   );
 
+  const handleSelectOrder = useCallback(
+    (index: number) => {
+      if (appState !== 'running') return;
+      const target = orders[index];
+      if (!target || target.status === 'completed') return;
+      const { orders: nextOrders, legIndex } = selectOrderLeg(orders, index);
+      setOrders(nextOrders);
+      setCurrentLegIndex(legIndex);
+      syncEngineOrders(nextOrders, legIndex);
+    },
+    [appState, orders, syncEngineOrders]
+  );
+
   const handleEditOrder = useCallback((index: number) => {
     const order = orders[index];
     if (!order) return;
@@ -2151,7 +2174,7 @@ export default function DeliveryDashboard() {
     plannedMinutes,
     variableCostPerKm,
     currentLegIndex,
-    orders.length,
+    orders,
     batchCount,
     totalPlannedFee,
     feeValue,
@@ -2250,7 +2273,7 @@ export default function DeliveryDashboard() {
     globalCpm,
     idleEval.estimatedKm,
     isLastLeg,
-    orders.length,
+    orders,
     rules,
     runDistanceKm,
     runStartTime,
@@ -2711,8 +2734,11 @@ export default function DeliveryDashboard() {
             currentLegIndex={currentLegIndex}
             orders={orders}
             activeElapsedTime={activeElapsedSeconds}
+            now={now}
+            rules={rules}
             onEditOrder={handleEditOrder}
             onDeleteOrder={handleDeleteOrder}
+            onSelectOrder={handleSelectOrder}
             // 夾單時要能在「算單面」直接完成任何一單，不用先跳去佇列頁。
             onDeliverOrder={handleDeliverOrder}
             globalEvalLevel={idleEval.level}
@@ -2748,6 +2774,8 @@ export default function DeliveryDashboard() {
         {tab === 'queue' && (
           <QueueView
             appState={appState}
+            orders={orders}
+            currentLegIndex={currentLegIndex}
             runStateRef={runStateRef}
             now={now}
             rules={rules}
@@ -2755,6 +2783,7 @@ export default function DeliveryDashboard() {
             onDeleteOrder={handleDeleteOrder}
             onReorderOrder={handleReorderOrder}
             onDeliverOrder={handleDeliverOrder}
+            onSelectOrder={handleSelectOrder}
             onBackToCalculator={() => setTab('calculator')}
             targetPerMinute={targetPerMinute}
           />

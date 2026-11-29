@@ -83,43 +83,52 @@ const getJson = (url) =>
   });
 
 const connectCdp = async (port = 9231) => {
-  const pid = adb(['shell', 'pidof', PKG], true).trim().split(/\s+/)[0];
-  if (!pid) throw new Error('App process not running');
-  adb(['forward', `tcp:${port}`, `localabstract:webview_devtools_remote_${pid}`]);
-  const targets = await getJson(`http://127.0.0.1:${port}/json`);
-  const page = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
-  if (!page) throw new Error('WebView DevTools page target not found');
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.addEventListener('open', resolve, { once: true });
-    ws.addEventListener('error', reject, { once: true });
-  });
-  let reqCounter = 0;
-  const evalJs = (expression) =>
-    new Promise((resolve, reject) => {
-      const id = ++reqCounter;
-      const timer = setTimeout(() => reject(new Error('CDP eval timeout')), 12000);
-      const onMsg = (ev) => {
-        const msg = JSON.parse(String(ev.data));
-        if (msg.id !== id) return;
-        clearTimeout(timer);
-        ws.removeEventListener('message', onMsg);
-        if (msg.error) return reject(new Error(JSON.stringify(msg.error)));
-        if (msg.result?.exceptionDetails) {
-          return reject(new Error(JSON.stringify(msg.result.exceptionDetails)));
-        }
-        resolve(msg.result?.result?.value);
-      };
-      ws.addEventListener('message', onMsg);
-      ws.send(
-        JSON.stringify({
-          id,
-          method: 'Runtime.evaluate',
-          params: { expression, awaitPromise: true, returnByValue: true },
-        })
-      );
-    });
-  return { evalJs, close: () => ws.close() };
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 6; attempt += 1) {
+    try {
+      const pid = adb(['shell', 'pidof', PKG], true).trim().split(/\s+/)[0];
+      if (!pid) throw new Error('App process not running');
+      adb(['forward', `tcp:${port}`, `localabstract:webview_devtools_remote_${pid}`]);
+      const targets = await getJson(`http://127.0.0.1:${port}/json`);
+      const page = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
+      if (!page) throw new Error('WebView DevTools page target not found');
+      const ws = new WebSocket(page.webSocketDebuggerUrl);
+      await new Promise((resolve, reject) => {
+        ws.addEventListener('open', resolve, { once: true });
+        ws.addEventListener('error', reject, { once: true });
+      });
+      let reqCounter = 0;
+      const evalJs = (expression) =>
+        new Promise((resolve, reject) => {
+          const id = ++reqCounter;
+          const timer = setTimeout(() => reject(new Error('CDP eval timeout')), 12000);
+          const onMsg = (ev) => {
+            const msg = JSON.parse(String(ev.data));
+            if (msg.id !== id) return;
+            clearTimeout(timer);
+            ws.removeEventListener('message', onMsg);
+            if (msg.error) return reject(new Error(JSON.stringify(msg.error)));
+            if (msg.result?.exceptionDetails) {
+              return reject(new Error(JSON.stringify(msg.result.exceptionDetails)));
+            }
+            resolve(msg.result?.result?.value);
+          };
+          ws.addEventListener('message', onMsg);
+          ws.send(
+            JSON.stringify({
+              id,
+              method: 'Runtime.evaluate',
+              params: { expression, awaitPromise: true, returnByValue: true },
+            })
+          );
+        });
+      return { evalJs, close: () => ws.close() };
+    } catch (err) {
+      lastErr = err;
+      await sleep(800);
+    }
+  }
+  throw lastErr || new Error('Failed to connect WebView CDP');
 };
 
 const readLastJsonFromLogcat = (tag) => {
@@ -153,12 +162,18 @@ const runRound = async (roundNum) => {
   check('C01', 'DeliveryEngine 原生 SQLite 自測 PASS', selfTestLog.includes('DeliveryEngine selftest PASS'));
 
   let cdp = await connectCdp();
-  const meta = await cdp.evalJs(`(() => ({
-    ready: document.readyState,
-    version: document.documentElement.dataset.appVersion,
-    viewportH: window.innerHeight,
-    screenH: window.screen.height,
-  }))()`);
+  const meta = await cdp.evalJs(`(async () => {
+    const start = Date.now();
+    while (document.readyState !== 'complete' && Date.now() - start < 5000) {
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    return {
+      ready: document.readyState,
+      version: document.documentElement.dataset.appVersion,
+      viewportH: window.innerHeight,
+      screenH: window.screen.height,
+    };
+  })()`);
   check('C02', `冷啟動與版本對齊 ${EXPECTED_VERSION}`, meta.ready === 'complete' && meta.version === EXPECTED_VERSION, JSON.stringify(meta));
 
   // Verify Android 15 system bar padding applied natively on root container
@@ -468,6 +483,127 @@ const runRound = async (roundNum) => {
     '設定頁不透明度按鈕排序正確（60/70/85/100%）且全程零 Crash',
     JSON.stringify(settingsCheck.opacityButtons) === '["60%","70%","85%","100%"]' && !hasCrash,
     JSON.stringify({ ...settingsCheck, hasCrash })
+  );
+
+  // 7. V1.2.1.16 多單亂序完成全鏈同步 + 佇單頁第 2/3 單專法即時金額 + HUD 直接指定先完成第 2/3 單
+  const multiSetup = await cdp.evalJs(`(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const clickTab = (label) => {
+      const btn = [...document.querySelectorAll('nav button')].find((b) => b.textContent.trim() === label);
+      if (btn) btn.click();
+    };
+    const H = window.Capacitor.Plugins.HudOverlay;
+    await H.resetEngine();
+    await H.runEngineCommand({
+      action: 'start_delivery',
+      commandId: 'qa-multi-start-${roundNum}',
+      payload: JSON.stringify({ fee: 180, count: 3, minutes: 30, acceptOffsetSeconds: 60, estTimeSource: 'manual' }),
+    });
+    const snap = await H.getEngineSnapshot();
+    window.__DSHEvent('HudOverlay', 'engineSnapshot', JSON.stringify(snap));
+    await wait(500);
+    clickTab('佇列');
+    await wait(600);
+    const qText = document.body.innerText;
+    // 第 2、3 單計時已開始，實際金額必須依專法顯示 $45.00 以上，不可顯示「待補」
+    const noPendingPlaceholder = !qText.includes('待補（還沒有服務時間）') && !qText.includes('開始配送後從 45 元起算');
+    const actual45Count = (qText.match(/\\$45\\.00/g) || []).length;
+    return { noPendingPlaceholder, actual45Count };
+  })()`);
+  if (roundNum === ROUNDS) captureShot('05-queue-3orders-act');
+  check(
+    'C20',
+    '專法：佇列頁第 2、3 單一接單即計時並顯示實際金額（絕非待補）',
+    multiSetup.noPendingPlaceholder && multiSetup.actual45Count >= 3,
+    JSON.stringify(multiSetup)
+  );
+
+  // 在佇列頁先按「第 2 單」送達 → 驗證佇列、算單頁與原生引擎三方同步
+  const deliver2nd = await cdp.evalJs(`(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const clickTab = (label) => {
+      const btn = [...document.querySelectorAll('nav button')].find((b) => b.textContent.trim() === label);
+      if (btn) btn.click();
+    };
+    const deliverBtns = [...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === '送達' && !b.disabled);
+    // deliverBtns[0] = 第 1 單（配送中），deliverBtns[1] = 第 2 單（待送）
+    if (deliverBtns[1]) deliverBtns[1].click();
+    await wait(700);
+    const qAfter = document.body.innerText;
+    const queueSynced = qAfter.includes('2 單') && qAfter.includes('已完成 1 單');
+    clickTab('算單');
+    await wait(500);
+    const calcAfter = document.body.innerText;
+    const calcSynced = calcAfter.includes('已完成 1/3');
+    const snap = await window.Capacitor.Plugins.HudOverlay.getEngineSnapshot();
+    return {
+      queueSynced,
+      calcSynced,
+      order1Status: snap?.orders?.[0]?.status,
+      order2Status: snap?.orders?.[1]?.status,
+      order3Status: snap?.orders?.[2]?.status,
+      remaining: snap?.remainingCount,
+    };
+  })()`);
+  check(
+    'C21',
+    '佇列頁先按第 2 單送達，佇列／算單／原生引擎三方即時同步',
+    deliver2nd.queueSynced &&
+      deliver2nd.calcSynced &&
+      deliver2nd.order1Status === 'active' &&
+      deliver2nd.order2Status === 'completed' &&
+      deliver2nd.order3Status === 'pending' &&
+      deliver2nd.remaining === 2,
+    JSON.stringify(deliver2nd)
+  );
+
+  // 退背景開啟 HUD → 截圖多單選單列 → 直接點 HUD「3單」chip 切換並點「完成第 3 單」→ 驗證循環回第 1 單並同步回各頁
+  adb(['logcat', '-c']);
+  adb(['shell', 'input', 'keyevent', 'KEYCODE_HOME']);
+  await sleep(1800);
+  if (roundNum === ROUNDS) captureShot('06-hud-multi-order');
+  const multiBounds = readLastJsonFromLogcat('HUD_BOUNDS');
+  let hudOutOfOrder = { tapped: false };
+  if (multiBounds?.orderChips?.length === 3 && multiBounds?.nextButton) {
+    const chip3 = multiBounds.orderChips[2];
+    adb(['shell', 'input', 'tap', String(chip3.cx), String(chip3.cy)]);
+    await sleep(900);
+    const afterSelectSnap = await cdp.evalJs(`window.Capacitor.Plugins.HudOverlay.getEngineSnapshot()`);
+    adb(['shell', 'input', 'tap', String(multiBounds.nextButton.cx), String(multiBounds.nextButton.cy)]);
+    await sleep(1200);
+    const afterComplete3Snap = await cdp.evalJs(`window.Capacitor.Plugins.HudOverlay.getEngineSnapshot()`);
+    hudOutOfOrder = {
+      tapped: true,
+      selectedLeg: afterSelectSnap?.currentLeg,
+      order2Status: afterComplete3Snap?.orders?.[1]?.status,
+      order3Status: afterComplete3Snap?.orders?.[2]?.status,
+      order1Status: afterComplete3Snap?.orders?.[0]?.status,
+      wrappedLeg: afterComplete3Snap?.currentLeg,
+      isLastLeg: afterComplete3Snap?.isLastLeg,
+      remaining: afterComplete3Snap?.remainingCount,
+    };
+  }
+  adb(['shell', 'am', 'start', '-n', MAIN]);
+  await sleep(1600);
+  const fgSyncedAfterHud = await cdp.evalJs(`(async () => {
+    const text = document.body.innerText;
+    const ok = text.includes('已完成 2/3') && text.includes('第 1 / 3 單');
+    await window.Capacitor.Plugins.HudOverlay.resetEngine();
+    return { ok };
+  })()`);
+  check(
+    'C22',
+    'HUD 多單直接點選第 3 單並優先完成，循環回到第 1 單且算單／佇列同步（已完成 2/3）',
+    hudOutOfOrder.tapped &&
+      hudOutOfOrder.selectedLeg === 2 &&
+      hudOutOfOrder.order2Status === 'completed' &&
+      hudOutOfOrder.order3Status === 'completed' &&
+      hudOutOfOrder.order1Status === 'active' &&
+      hudOutOfOrder.wrappedLeg === 0 &&
+      hudOutOfOrder.isLastLeg === true &&
+      hudOutOfOrder.remaining === 1 &&
+      fgSyncedAfterHud.ok,
+    JSON.stringify({ ...hudOutOfOrder, fgOk: fgSyncedAfterHud.ok })
   );
 
   cdp.close();

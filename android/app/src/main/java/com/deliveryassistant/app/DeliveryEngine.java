@@ -41,6 +41,10 @@ public final class DeliveryEngine {
     public static final String ACTION_START = "start_delivery";
     public static final String ACTION_ADD = "add_order";
     public static final String ACTION_NEXT = "next_leg";
+    /** 指定切換焦點到某一單（不限順序，供多單／夾單在 HUD 或主畫面點選）。 */
+    public static final String ACTION_SELECT_ORDER = "select_order";
+    /** 指定直接完成某一單（不限順序，供多單／夾單先送第 2、3 單）。 */
+    public static final String ACTION_COMPLETE_ORDER = "complete_order";
     public static final String ACTION_COMPLETE = "complete_delivery";
     /** 以外部（React）為真：一次覆蓋整份配送狀態。 */
     public static final String ACTION_SYNC = "sync_state";
@@ -100,9 +104,22 @@ public final class DeliveryEngine {
             return orders.size();
         }
 
-        /** 回傳第一個未完成的單；若全部都完成了，回最後一筆（不跳過 completed 會誤結算）。 */
+        /** 尚未完成的單數（多單亂序時判斷是否為最後一單的唯一依據）。 */
+        public int remainingCount() {
+            int count = 0;
+            for (OrderSnapshot order : orders) {
+                if (!"completed".equals(order.status)) count += 1;
+            }
+            return count;
+        }
+
+        /** 優先回傳 currentLeg 指向的未完成單；若該單已完成則退回第一個未完成單，全完成才回最後一筆。 */
         public OrderSnapshot activeOrder() {
             if (orders.isEmpty()) return null;
+            if (currentLeg >= 0 && currentLeg < orders.size()) {
+                OrderSnapshot focused = orders.get(currentLeg);
+                if (!"completed".equals(focused.status)) return focused;
+            }
             for (OrderSnapshot order : orders) {
                 if (!"completed".equals(order.status)) return order;
             }
@@ -119,7 +136,9 @@ public final class DeliveryEngine {
                 json.put("totalFee", totalFee);
                 json.put("plannedMinutes", plannedMinutes);
                 json.put("totalLegs", orders.size());
-                json.put("isLastLeg", orders.size() > 0 && currentLeg >= orders.size() - 1);
+                int remaining = remainingCount();
+                json.put("remainingCount", remaining);
+                json.put("isLastLeg", !orders.isEmpty() && remaining <= 1);
                 JSONArray array = new JSONArray();
                 for (OrderSnapshot order : orders) {
                     JSONObject item = new JSONObject();
@@ -258,6 +277,12 @@ public final class DeliveryEngine {
                 case ACTION_NEXT:
                     completedRun = applyNext(db, current, now);
                     break;
+                case ACTION_SELECT_ORDER:
+                    applySelectOrder(db, payload, current);
+                    break;
+                case ACTION_COMPLETE_ORDER:
+                    completedRun = applyCompleteOrder(db, payload, current, now);
+                    break;
                 case ACTION_COMPLETE:
                     applyComplete(db, payload, current, now);
                     completedRun = true;
@@ -304,6 +329,15 @@ public final class DeliveryEngine {
                 if (!"running".equals(current.appState)) return Result.reject("not_running", current);
                 if (current.orders.isEmpty()) return Result.reject("no_orders", current);
                 return null;
+            case ACTION_SELECT_ORDER:
+            case ACTION_COMPLETE_ORDER: {
+                if (!"running".equals(current.appState)) return Result.reject("not_running", current);
+                if (current.orders.isEmpty()) return Result.reject("no_orders", current);
+                int idx = resolveOrderIndex(payload, current);
+                if (idx < 0 || idx >= current.orders.size()) return Result.reject("order_not_found", current);
+                if ("completed".equals(current.orders.get(idx).status)) return Result.reject("already_completed", current);
+                return null;
+            }
             case ACTION_SYNC:
                 // state 不限；orders 必須存在且是 JSONArray（可空）。
                 if (payload == null || payload.optJSONArray("orders") == null) {
@@ -355,26 +389,53 @@ public final class DeliveryEngine {
         }
     }
 
-    private boolean applyNext(SQLiteDatabase db, Snapshot current, long now) {
-        int size = current.orders.size();
-        if (size == 0) return false;
-        int leg = Math.max(0, Math.min(current.currentLeg, size - 1));
-        // 從 currentLeg 起找第一筆「未完成」的單：已完成的單不再重複結算、不再重複累加店家統計。
-        int target = -1;
-        for (int i = leg; i < size; i += 1) {
-            if (!"completed".equals(current.orders.get(i).status)) {
-                target = i;
-                break;
+    private int resolveOrderIndex(JSONObject payload, Snapshot current) {
+        if (payload == null) return -1;
+        String orderId = payload.optString("orderId", "");
+        if (!orderId.isEmpty()) {
+            for (int i = 0; i < current.orders.size(); i += 1) {
+                if (orderId.equals(current.orders.get(i).id)) return i;
             }
         }
-        if (target < 0) {
-            // 後面（含自己）都已完成 → 直接收尾。
-            ContentValues values = new ContentValues();
-            values.put("app_state", "summary");
-            values.put("current_leg", size - 1);
-            db.update("state", values, "id = 1", null);
-            return true;
+        if (payload.has("orderIndex")) {
+            int idx = payload.optInt("orderIndex", -1);
+            if (idx >= 0 && idx < current.orders.size()) return idx;
         }
+        return -1;
+    }
+
+    /** 找下一個未完成單（先往 target 後找，找不到再循環從 0 找，跳過 skipIndex）。全部完成回 -1。 */
+    private int findNextUnfinished(Snapshot current, int fromIndex, int skipIndex) {
+        int size = current.orders.size();
+        for (int i = fromIndex + 1; i < size; i += 1) {
+            if (i != skipIndex && !"completed".equals(current.orders.get(i).status)) return i;
+        }
+        for (int i = 0; i < fromIndex; i += 1) {
+            if (i != skipIndex && !"completed".equals(current.orders.get(i).status)) return i;
+        }
+        return -1;
+    }
+
+    private void applySelectOrder(SQLiteDatabase db, JSONObject payload, Snapshot current) {
+        int idx = resolveOrderIndex(payload, current);
+        if (idx < 0 || idx >= current.orders.size()) return;
+        OrderSnapshot target = current.orders.get(idx);
+        if ("completed".equals(target.status)) return;
+        markSingleActive(db, target.id);
+        ContentValues values = new ContentValues();
+        values.put("current_leg", idx);
+        db.update("state", values, "id = 1", null);
+    }
+
+    /** 指定完成任意一筆未完成單（支援夾單先送第 2、3 單）。若全部完成則轉 summary 並回傳 true。 */
+    private boolean applyCompleteOrder(SQLiteDatabase db, JSONObject payload, Snapshot current, long now) {
+        int target = resolveOrderIndex(payload, current);
+        if (target < 0 || target >= current.orders.size()) return false;
+        return completeOrderAtIndex(db, current, target, now);
+    }
+
+    private boolean completeOrderAtIndex(SQLiteDatabase db, Snapshot current, int target, long now) {
+        int size = current.orders.size();
         OrderSnapshot order = current.orders.get(target);
         long seconds = Math.max(0L, (now - order.acceptedAt) / 1000L);
         ContentValues completed = new ContentValues();
@@ -384,27 +445,51 @@ public final class DeliveryEngine {
         db.update("orders", completed, "id = ?", new String[]{order.id});
         recordStoreStat(db, order, seconds);
 
-        // 推進後往後找下一筆未完成，跳過已完成的單。
+        // 先檢查原本的 currentLeg 若不是剛剛完成的這單、且仍未完成，則保留原本焦點；
+        // 否則找下一個未完成單（支援循環往前找，不遺漏前面未送的第 1 單）。
         int next = -1;
-        for (int i = target + 1; i < size; i += 1) {
-            if (!"completed".equals(current.orders.get(i).status)) {
-                next = i;
-                break;
-            }
+        if (current.currentLeg != target
+                && current.currentLeg >= 0
+                && current.currentLeg < size
+                && !"completed".equals(current.orders.get(current.currentLeg).status)) {
+            next = current.currentLeg;
+        } else {
+            next = findNextUnfinished(current, target, target);
         }
+
         if (next < 0) {
             ContentValues values = new ContentValues();
             values.put("app_state", "summary");
-            values.put("current_leg", size - 1);
+            values.put("current_leg", target);
             db.update("state", values, "id = 1", null);
             return true;
         } else {
             ContentValues values = new ContentValues();
             values.put("current_leg", next);
             db.update("state", values, "id = 1", null);
-            markActive(db, next);
+            markSingleActive(db, current.orders.get(next).id);
             return false;
         }
+    }
+
+    private boolean applyNext(SQLiteDatabase db, Snapshot current, long now) {
+        int size = current.orders.size();
+        if (size == 0) return false;
+        int leg = Math.max(0, Math.min(current.currentLeg, size - 1));
+        int target = -1;
+        if (!"completed".equals(current.orders.get(leg).status)) {
+            target = leg;
+        } else {
+            target = findNextUnfinished(current, leg, -1);
+        }
+        if (target < 0) {
+            ContentValues values = new ContentValues();
+            values.put("app_state", "summary");
+            values.put("current_leg", size - 1);
+            db.update("state", values, "id = 1", null);
+            return true;
+        }
+        return completeOrderAtIndex(db, current, target, now);
     }
 
     private void applyComplete(SQLiteDatabase db, JSONObject payload, Snapshot current, long now) {
@@ -475,10 +560,29 @@ public final class DeliveryEngine {
             statuses[firstUnfinished] = "active";
         }
 
-        // 正規化二：currentLeg 夾在範圍內，若指到已完成的單就往後找第一筆未完成。
+        // 正規化二：currentLeg 夾在範圍內，若指到已完成的單就先往後找、找不到再從頭找第一筆未完成。
         int leg = Math.max(0, Math.min(payload.optInt("currentLeg", 0), size - 1));
-        while (leg < size && "completed".equals(statuses[leg])) leg += 1;
-        if (leg >= size) leg = size - 1;
+        if ("completed".equals(statuses[leg])) {
+            int found = -1;
+            for (int i = leg + 1; i < size; i += 1) {
+                if (!"completed".equals(statuses[i])) {
+                    found = i;
+                    break;
+                }
+            }
+            if (found < 0) {
+                for (int i = 0; i < leg; i += 1) {
+                    if (!"completed".equals(statuses[i])) {
+                        found = i;
+                        break;
+                    }
+                }
+            }
+            leg = found >= 0 ? found : size - 1;
+        }
+        if (leg >= 0 && leg < size && !"completed".equals(statuses[leg])) {
+            markSingleActive(db, ids[leg]);
+        }
 
         long runStartedAt = payload.has("runStartedAt")
                 ? payload.optLong("runStartedAt", current.runStartedAt) : current.runStartedAt;
@@ -757,6 +861,15 @@ public final class DeliveryEngine {
     private static String normalizeStatus(String status) {
         if ("active".equals(status) || "completed".equals(status)) return status;
         return "pending";
+    }
+
+    private void markSingleActive(SQLiteDatabase db, String activeId) {
+        ContentValues pending = new ContentValues();
+        pending.put("status", "pending");
+        db.update("orders", pending, "status = 'active'", null);
+        ContentValues active = new ContentValues();
+        active.put("status", "active");
+        db.update("orders", active, "id = ? AND status != 'completed'", new String[]{activeId});
     }
 
     private void markActiveById(SQLiteDatabase db, String id) {

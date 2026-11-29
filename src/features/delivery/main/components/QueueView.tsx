@@ -31,6 +31,9 @@ interface QueueRunStateSnapshot {
 
 interface QueueViewProps {
     appState: DeliveryAppState;
+    /** 直接傳入最新 React 狀態，避免只讀 runStateRef 造成多單亂序完成後不同步。 */
+    orders?: Order[];
+    currentLegIndex?: number;
     runStateRef: React.MutableRefObject<QueueRunStateSnapshot>;
     /** 讓每張卡片用同一把時鐘算「已服務／已接單」，和主畫面一致。 */
     now: number;
@@ -39,6 +42,7 @@ interface QueueViewProps {
     onDeleteOrder: (index: number) => void;
     onReorderOrder: (fromIndex: number, toIndex: number) => void;
     onDeliverOrder: (index: number) => void;
+    onSelectOrder?: (index: number) => void;
     onBackToCalculator: () => void;
     /** 目標每分鐘收入（元/分）；用來判斷這批待送划不划算。 */
     targetPerMinute?: number;
@@ -46,6 +50,8 @@ interface QueueViewProps {
 
 export const QueueView = ({
     appState,
+    orders: ordersProp,
+    currentLegIndex: currentLegIndexProp,
     runStateRef,
     now,
     rules,
@@ -64,8 +70,12 @@ export const QueueView = ({
     );
 
     const runState = runStateRef.current;
-    const orders = Array.isArray(runState?.orders) ? runState.orders : [];
-    const currentLegIndex = Number.isInteger(runState?.currentLegIndex) ? runState.currentLegIndex : 0;
+    const orders = Array.isArray(ordersProp) ? ordersProp : Array.isArray(runState?.orders) ? runState.orders : [];
+    const currentLegIndex = Number.isInteger(currentLegIndexProp)
+        ? (currentLegIndexProp as number)
+        : Number.isInteger(runState?.currentLegIndex)
+            ? runState.currentLegIndex
+            : 0;
 
     if (appState !== 'running' || orders.length === 0) {
         return (
@@ -88,7 +98,8 @@ export const QueueView = ({
     const pendingQueue: Array<{ order: Order; index: number; id: string }> = [];
     const pendingIdToIndex = new Map<string, number>();
     orders.forEach((order, index) => {
-        if (index <= currentLegIndex || order.status !== 'pending') return;
+        // 支援多單亂序切換／完成：凡非目前焦點且未完成的單都必須出現在待送佇列，不可因 index < currentLegIndex 而消失。
+        if (index === currentLegIndex || order.status === 'completed') return;
         const item = { order, index, id: order.id };
         pendingQueue.push(item);
         pendingIdToIndex.set(item.id, item.index);
@@ -143,7 +154,8 @@ export const QueueView = ({
               * 專法下時間是重疊的（疊單同一段時間送兩單），整趟預估取最大值、不是相加。
               */}
             {(() => {
-                const remaining = orders.slice(currentLegIndex);
+                // 只統計尚未完成的訂單（先完成第 2/3 單後不可繼續計入待送單數與合計）。
+                const remaining = orders.filter((order) => order.status !== 'completed');
                 const remainingFee = remaining.reduce((sum, order) => sum + (Number(order.fee) || 0), 0);
                 const remainingMinutes = remaining.reduce(
                     (max, order) => Math.max(max, Number(order.estTime) || 0),

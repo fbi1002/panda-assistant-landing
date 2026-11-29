@@ -10,29 +10,52 @@ import { normalizeEstimateSource } from './estimate-source';
  * 抽成純函式後就能用測試把行為釘住。
  */
 
-/** 找「目前站點之後，還沒完成」的第一單；找不到回 -1（代表這一趟只剩目前這一單）。 */
+/**
+ * 找「目前站點以外，還沒完成」的下一單：先往後找，找不到再循環從頭找（支援先送第 2、3 單）。
+ * 全部都已完成時回 -1（代表這一趟可以收工）。
+ */
 export function findUnfinishedLegIndex(orders: Order[], currentIndex: number): number {
-  return orders.findIndex(
+  const after = orders.findIndex(
     (order, index) => index > currentIndex && order.status !== 'completed'
+  );
+  if (after !== -1) return after;
+  return orders.findIndex(
+    (order, index) => index < currentIndex && order.status !== 'completed'
   );
 }
 
 /**
- * 是不是「最後一單」。
+ * 是不是「最後一單」（整趟只剩 1 筆未完成，無論它在第幾個位置）。
  *
- * 注意：不能用 index >= length - 1 判斷。夾單時使用者可以先送後面那一單，
- * 那時最後一單已完成，卻還會被判定成「還有下一站」，整趟永遠結不了。
+ * 注意：不能只檢查後面有沒有未完成單，否則切到第 2 單時會誤以為第 1 單已送完而提早收工。
  */
 export function isLastUnfinishedLeg(orders: Order[], currentIndex: number): boolean {
   if (orders.length === 0) return false;
+  const unfinished = orders.filter((order) => order.status !== 'completed').length;
+  if (unfinished === 0) return true;
+  if (unfinished > 1) return false;
   return findUnfinishedLegIndex(orders, currentIndex) === -1;
 }
 
-/** 目前站點之後還有幾單「尚未完成」（給「待送佇列 N 單」用，不是索引差）。 */
+/** 除了目前站點以外，整趟還有幾單「尚未完成」（含排在前面尚未送的單）。 */
 export function countPendingAfter(orders: Order[], currentIndex: number): number {
   return orders.filter(
-    (order, index) => index > currentIndex && order.status !== 'completed'
+    (order, index) => index !== currentIndex && order.status !== 'completed'
   ).length;
+}
+
+/** 把焦點切換到指定的未完成單：僅目標單為 active，其餘未完成為 pending，已完成不動。 */
+export function selectOrderLeg(orders: Order[], targetIndex: number): { orders: Order[]; legIndex: number } {
+  if (orders.length === 0) return { orders, legIndex: 0 };
+  const clamped = Math.min(Math.max(0, targetIndex), orders.length - 1);
+  if (orders[clamped].status === 'completed') {
+    return { orders, legIndex: normalizeLegIndex(orders, clamped) };
+  }
+  const nextOrders = orders.map((order, index) => {
+    if (order.status === 'completed') return order;
+    return { ...order, status: index === clamped ? ('active' as const) : ('pending' as const) };
+  });
+  return { orders: nextOrders, legIndex: clamped };
 }
 
 /** 把站點索引夾進範圍，並跳過已完成的單（引擎的 currentLeg 可能指到已完成的位置）。 */

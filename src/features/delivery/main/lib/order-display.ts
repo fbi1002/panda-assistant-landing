@@ -77,18 +77,28 @@ export function describeOrderCard({ order, now, isActive, rules, feeIsSplit = fa
   const status: OrderCardStatus = completed ? '已完成' : isActive ? '配送中' : '待送';
 
   let elapsedSeconds = 0;
+  let hasServiceTime = false;
   let timeLabel = '待補';
   if (completed) {
     elapsedSeconds = Math.max(0, order.actualDuration || 0);
+    hasServiceTime = elapsedSeconds > 0 || Boolean(order.acceptedAt || order.startTime);
     timeLabel = `實際 ${formatDuration(elapsedSeconds)}`;
   } else if (isActive) {
     const startedAt = order.startTime || order.acceptedAt || 0;
     if (startedAt > 0) {
       elapsedSeconds = Math.max(0, (now - startedAt) / 1000);
+      hasServiceTime = true;
       timeLabel = `已服務 ${formatDuration(elapsedSeconds)}`;
     }
-  } else if (order.acceptedAt && order.acceptedAt > 0) {
-    timeLabel = `已接單 ${formatDuration(Math.max(0, (now - order.acceptedAt) / 1000))}`;
+  } else {
+    // 專法規定：每一單的服務期間自「接單當下（acceptedAt）」起算，疊單／夾單重疊計時，
+    // 第 2、3 單只要已接單並開始計時，實際金額就從 45 元地板起算並隨時間累進，不得顯示「待補」。
+    const startedAt = order.startTime || order.acceptedAt || 0;
+    if (startedAt > 0) {
+      elapsedSeconds = Math.max(0, (now - startedAt) / 1000);
+      hasServiceTime = true;
+      timeLabel = `已接單 ${formatDuration(elapsedSeconds)}`;
+    }
   }
 
   const estimateLabel = order.estTime > 0 ? `預估 ${order.estTime.toFixed(0)} 分` : '未提供';
@@ -108,7 +118,7 @@ export function describeOrderCard({ order, now, isActive, rules, feeIsSplit = fa
   let actualMinutes: number | null = null;
   let actualAmount: number | null = null;
   let actualFormula = '待補（還沒有服務時間）';
-  if (elapsedSeconds > 0 && rules.legalPerMinuteRate > 0) {
+  if (hasServiceTime && rules.legalPerMinuteRate > 0) {
     actualMinutes = roundServiceMinutes(elapsedSeconds, rules);
     actualAmount = minimumBasicRewardForOrder(elapsedSeconds, rules);
     const raw = rules.legalPerMinuteRate * actualMinutes;

@@ -156,6 +156,42 @@ public final class DeliveryEngineSelfTest {
             }
             check(failures, report, "13c. ackPendingRun 後從 outbox 移除", !stillThere);
 
+            // 14. 多單亂序指定切換與指定完成（先送第 2 單 → 再送第 3 單 → 循環回第 1 單收工）
+            engine.reset("selftest-reset-ooo");
+            JSONObject oooStart = new JSONObject();
+            oooStart.put("fee", 180);
+            oooStart.put("count", 3);
+            oooStart.put("minutes", 30);
+            oooStart.put("acceptOffsetSeconds", 60);
+            engine.execute("selftest-ooo-start", DeliveryEngine.ACTION_START, oooStart);
+            JSONObject sel2 = new JSONObject();
+            sel2.put("orderIndex", 2);
+            DeliveryEngine.Result rSel2 = engine.execute("selftest-ooo-sel2", DeliveryEngine.ACTION_SELECT_ORDER, sel2);
+            check(failures, report, "14a. select_order 切換到第 3 單",
+                    rSel2.ok && rSel2.snapshot.currentLeg == 2 && "active".equals(rSel2.snapshot.orders.get(2).status)
+                            && "pending".equals(rSel2.snapshot.orders.get(0).status));
+            JSONObject comp1 = new JSONObject();
+            comp1.put("orderIndex", 1);
+            DeliveryEngine.Result rComp1 = engine.execute("selftest-ooo-comp1", DeliveryEngine.ACTION_COMPLETE_ORDER, comp1);
+            check(failures, report, "14b. 先完成第 2 單且保留第 3 單為焦點",
+                    rComp1.ok && "running".equals(rComp1.snapshot.appState)
+                            && "completed".equals(rComp1.snapshot.orders.get(1).status)
+                            && rComp1.snapshot.currentLeg == 2
+                            && rComp1.snapshot.remainingCount() == 2);
+            JSONObject comp2 = new JSONObject();
+            comp2.put("orderIndex", 2);
+            DeliveryEngine.Result rComp2 = engine.execute("selftest-ooo-comp2", DeliveryEngine.ACTION_COMPLETE_ORDER, comp2);
+            check(failures, report, "14c. 再完成第 3 單後循環回到第 1 單且判定最後一單",
+                    rComp2.ok && "running".equals(rComp2.snapshot.appState)
+                            && rComp2.snapshot.currentLeg == 0
+                            && rComp2.snapshot.remainingCount() == 1
+                            && rComp2.snapshot.toJson().optBoolean("isLastLeg", false));
+            JSONObject comp0 = new JSONObject();
+            comp0.put("orderIndex", 0);
+            DeliveryEngine.Result rComp0 = engine.execute("selftest-ooo-comp0", DeliveryEngine.ACTION_COMPLETE_ORDER, comp0);
+            check(failures, report, "14d. 完成最後第 1 單轉 summary",
+                    rComp0.ok && "summary".equals(rComp0.snapshot.appState) && rComp0.snapshot.remainingCount() == 0);
+
             // 清理本輪自測在 #5/#9/#12 寫入 completed_runs_outbox 的測試單，避免污染正式戰績
             org.json.JSONArray postTestPending = engine.listPendingRuns();
             for (int i = 0; i < postTestPending.length(); i++) {

@@ -64,7 +64,7 @@ test('服務時間不到地板：算式要寫出「45 元地板」', () => {
   assert.equal(view.payoutAmount, 78);
 });
 
-test('只有預估時間、沒有報價：預估金額用公式回推', () => {
+test('只有預估時間、沒有報價：預估金額用公式回推，已接單即依專法起算實際金額', () => {
   const view = describeOrderCard({
     order: { fee: 0, estTime: 20, status: 'pending', startTime: 0, acceptedAt: T0, actualDuration: 0 },
     now: T0 + minutes(5),
@@ -74,22 +74,24 @@ test('只有預估時間、沒有報價：預估金額用公式回推', () => {
   assert.equal(view.estimatedSource, 'estimate');
   assert.equal(view.estimatedAmount, 81.7);
   assert.equal(view.estimatedLabel, '$81.70（依預估 20 分回推）');
-  assert.equal(view.actualAmount, null);
-  assert.equal(view.actualFormula, '待補（還沒有服務時間）');
+  assert.equal(view.actualMinutes, 5);
+  assert.equal(view.actualAmount, 45);
+  assert.equal(view.actualLabel, '$45.00');
   assert.equal(view.payoutLabel, '$81.70');
 });
 
-test('待送、還沒有任何金額與時間：兩邊都待補', () => {
+test('待送、還沒有任何金額與接單時間：兩邊都待補', () => {
   const view = describeOrderCard({
-    order: { fee: 0, estTime: 0, status: 'pending', startTime: 0, acceptedAt: T0, actualDuration: 0 },
+    order: { fee: 0, estTime: 0, status: 'pending', startTime: 0, acceptedAt: 0, actualDuration: 0 },
     now: T0 + minutes(3),
     isActive: false,
     rules: ACT,
   });
   assert.equal(view.status, '待送');
-  assert.equal(view.timeLabel, '已接單 03:00');
+  assert.equal(view.timeLabel, '待補');
   assert.equal(view.estimateLabel, '未提供');
   assert.equal(view.estimatedLabel, '待補');
+  assert.equal(view.actualLabel, '待補');
   assert.equal(view.payoutLabel, '待補');
 });
 
@@ -150,13 +152,37 @@ test('實際金額超過預估時，提示實領取實際與差額', () => {
   assert.equal(view.bonusNote, '已超過預估 $53.09，實領取實際（+$20.41）');
 });
 
-test('還沒有服務時間時，實際金額顯示待補而不是 45', () => {
+test('完全還沒接單（無 startTime / acceptedAt）時，實際金額才顯示待補', () => {
   const view = describeOrderCard({
-    order: { fee: 55, estTime: 20, status: 'pending', startTime: 0, acceptedAt: T0, actualDuration: 0 },
+    order: { fee: 55, estTime: 20, status: 'pending', startTime: 0, acceptedAt: 0, actualDuration: 0 },
     now: T0 + minutes(4),
     isActive: false,
     rules: ACT,
   });
   assert.equal(view.actualLabel, '待補');
   assert.equal(view.actualCaption, '開始配送後從 45 元起算');
+});
+
+test('專法：佇單頁第 2、3 單只要已接單開始計時，實際金額立即從 45 元起算並隨時間累進（非待補）', () => {
+  const leg2 = describeOrderCard({
+    order: { fee: 55, estTime: 20, status: 'pending', startTime: 0, acceptedAt: T0, actualDuration: 0 },
+    now: T0 + minutes(4),
+    isActive: false,
+    rules: ACT,
+  });
+  assert.equal(leg2.status, '待送');
+  assert.equal(leg2.timeLabel, '已接單 04:00');
+  assert.equal(leg2.actualMinutes, 4);
+  assert.equal(leg2.actualLabel, '$45.00');
+
+  const leg3 = describeOrderCard({
+    order: { fee: 50, estTime: 18, status: 'pending', startTime: 0, acceptedAt: T0, actualDuration: 0 },
+    now: T0 + minutes(18),
+    isActive: false,
+    rules: ACT,
+  });
+  assert.equal(leg3.actualMinutes, 18);
+  assert.equal(leg3.actualLabel, '$73.50');
+  assert.equal(leg3.payoutAmount, 73.5);
+  assert.equal(leg3.bonusNote, '已超過預估 $50.00，實領取實際（+$23.50）');
 });
