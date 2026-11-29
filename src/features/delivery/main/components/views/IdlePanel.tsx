@@ -42,6 +42,8 @@ export interface IdlePanelProps {
      * 所以一定要在輸入框旁邊明講，不能只有存在 state 裡。
      */
     estTimeSource?: EstimateSource;
+    /** 點擊估時來源膠囊：在「平台時間／手動設定」間切換，明確區分真實平台 ETA 與經驗覆寫。 */
+    onToggleEstTimeSource?: () => void;
     lowFeeWarning: boolean;
     evalConfig: IdleEvalConfig;
     /** 報價 ÷ 預估分鐘（未填時間為 0）。 */
@@ -86,6 +88,7 @@ export const IdlePanel = ({
     estTimeInput,
     setEstTimeInput,
     estTimeSource,
+    onToggleEstTimeSource,
     lowFeeWarning,
     evalConfig,
     perMinute,
@@ -213,18 +216,24 @@ export const IdlePanel = ({
                       只顯示「20 分」會讓人誤以為是平台給的，接單決策就會建立在錯的前提上。
                     */}
                     {Number(estTimeInput) > 0 && estTimeSource ? (
-                        <p
-                            className={`mt-1 flex items-center justify-end gap-1 text-[10px] font-semibold ${
-                                estTimeSource === 'manual'
-                                    ? 'text-amber-300'
-                                    : estTimeSource === 'platform'
-                                      ? 'text-emerald-300'
-                                      : 'text-muted-foreground'
-                            }`}
-                        >
-                            <span className="h-1 w-1 rounded-full bg-current" />
-                            估時來源：{describeEstimateSource(estTimeSource)}
-                        </p>
+                        <div className="mt-1 flex items-center justify-end">
+                            <button
+                                type="button"
+                                onClick={onToggleEstTimeSource}
+                                className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                                    estTimeSource === 'manual'
+                                        ? 'bg-amber-500/10 text-amber-300'
+                                        : estTimeSource === 'platform'
+                                          ? 'bg-emerald-500/10 text-emerald-300'
+                                          : 'text-muted-foreground'
+                                }`}
+                                title="點擊可標記為平台實際顯示時間或手動設定"
+                            >
+                                <span className="h-1 w-1 rounded-full bg-current" />
+                                估時來源：{describeEstimateSource(estTimeSource)}
+                                {onToggleEstTimeSource ? '（點切換）' : ''}
+                            </button>
+                        </div>
                     ) : null}
 
                     <div className="grid grid-cols-2 gap-1.5">

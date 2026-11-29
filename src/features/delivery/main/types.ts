@@ -128,6 +128,10 @@ export interface Run {
   startedAt?: number;
   /** 本趟結束時間（epoch ms），對帳用。 */
   endedAt?: number;
+  /** 小費（專法第 2 條：不計入法定報酬，僅記錄實拿）。 */
+  tipAmount?: number;
+  /** 活動／趟次獎金（選填，分開記錄）。 */
+  bonusFee?: number;
 }
 
 /**

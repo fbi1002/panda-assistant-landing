@@ -172,16 +172,31 @@ export const formatRunTimeLabel = (date: Date = new Date()): string =>
   date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** 戰績 CSV 的欄位順序（16 欄，與原始匯出相同）。 */
+const taipeiReconFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Taipei',
+  calendar: 'gregory',
+  numberingSystem: 'latn',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
 /**
- * 對帳用的時間戳：`YYYY-MM-DD HH:mm:ss`（本地時間）。
+ * 對帳用的時間戳：`YYYY-MM-DD HH:mm:ss`（固定台北時區 Asia/Taipei）。
  * 逐單的接單 / 完成時間都用這個格式輸出，方便直接跟平台明細比對。
  */
 export const formatReconTimestamp = (epochMs: number | undefined): string => {
   const ms = Number(epochMs);
   if (!Number.isFinite(ms) || ms <= 0) return '';
-  const date = new Date(ms);
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  const parts = taipeiReconFormatter.formatToParts(new Date(ms));
+  const map: Record<string, string> = {};
+  for (const part of parts) map[part.type] = part.value;
+  if (!map.year || !map.month || !map.day) return '';
+  return `${map.year}-${map.month}-${map.day} ${map.hour ?? '00'}:${map.minute ?? '00'}:${map.second ?? '00'}`;
 };
 
 export const HISTORY_CSV_HEADER = [
@@ -293,6 +308,12 @@ export const buildHistoryCsv = (
         fixed2(run.fee),
         fixed2(run.duration),
         fixed1(run.cpm),
+        fixed2(Number(run.duration || 0) / 60),
+        '',
+        fixed2(run.fee),
+        '0.00',
+        toCsvCell(formatReconTimestamp((run as Run).startedAt)),
+        toCsvCell(formatReconTimestamp((run as Run).endedAt)),
         Number(run.orderCount || 0),
         fixed2(run.fee),
         fixed2(run.duration),

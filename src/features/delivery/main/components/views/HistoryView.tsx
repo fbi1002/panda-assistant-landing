@@ -8,12 +8,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { FileDown, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { FileDown, Pencil, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { CsvExport, isAndroidNative } from "@/features/delivery/main/lib/native-plugins";
 import { formatReconTimestamp, toCsvCell } from "@/features/delivery/main/lib/run-utils";
 import { STATS_COLLAPSE_STATE_KEY } from "@/features/delivery/main/lib/storage-keys";
 import { calcVehicleVariableCostPerKm, createDefaultVehicle, formatDurationText, getVehicleDisplayName, toMonthKeyFromDateKey } from "@/features/delivery/main/lib/settings-utils";
-import { runArchiveDateKey, toTaipeiDateKey } from "@/features/delivery/main/lib/archive-date";
+import {
+    filterNonOverlappingSnapshots,
+    listArchiveDateKeys,
+    pickInitialDateKey,
+    resolveHistoryRunDateKey,
+    summarizeDay,
+    toTaipeiDateKey,
+} from "@/features/delivery/main/lib/archive-date";
 import type { DailySnapshot, OldRun, Run, VehicleId, VehicleProfile } from "@/features/delivery/main/types";
 
 type DeliveryAppState = 'idle' | 'running' | 'summary';
@@ -26,6 +33,8 @@ export interface HistoryViewProps {
     vehicles: VehicleProfile[];
     activeVehicleId: VehicleId;
     handleExportCSV: () => void;
+    handleExportBackupJson?: () => void;
+    handleImportBackupJson?: (rawText: string) => { ok: boolean; message: string };
     handleNewShift: () => void;
     handleUpdateRun: (runId: string, patch: { fee?: number; durationSeconds?: number; platformPaid?: number }) => void;
     /** 修正「單筆」金額（連動重算整趟與補足）。 */
@@ -57,6 +66,8 @@ export const HistoryView = ({
     vehicles,
     activeVehicleId,
     handleExportCSV,
+    handleExportBackupJson,
+    handleImportBackupJson,
     handleNewShift,
     handleUpdateRun,
     handleUpdateOrderFee,
@@ -87,7 +98,7 @@ export const HistoryView = ({
         [monthlyMaintenanceCosts]
     );
     const vehicleList = useMemo<VehicleProfile[]>(() => (Array.isArray(vehicles) ? vehicles : []), [vehicles]);
-    const vehicleMap = new Map(vehicleList.map((vehicle) => [vehicle.id, vehicle]));
+    const vehicleMap = useMemo(() => new Map(vehicleList.map((vehicle) => [vehicle.id, vehicle])), [vehicleList]);
     const activeVehicle = vehicleMap.get(activeVehicleId as VehicleId) || vehicleList[0] || createDefaultVehicle('vehicle1', 'ev_flat', '預設車輛', '預設');
     const fallbackVariableCostPerKm = calcVehicleVariableCostPerKm(activeVehicle);
     /*
@@ -123,20 +134,29 @@ export const HistoryView = ({
         };
     }, []);
     const currentMonthKey = todayDateKey.slice(0, 7);
-    const runDateKey = (run: HistoryRun): string => {
-        const fromRun = runArchiveDateKey(run as Run);
-        if (fromRun) return fromRun;
-        const rawId = String((run as any)?.id ?? '');
-        if (rawId.startsWith('run-')) {
-            const epoch = Number(rawId.slice(4));
-            if (Number.isFinite(epoch) && epoch > 0) return toTaipeiDateKey(epoch);
-        }
-        return '';
-    };
-    const monthKeyOfRun = (run: HistoryRun): string => {
-        const key = runDateKey(run);
+    const runDateKey = useCallback((run: HistoryRun): string => resolveHistoryRunDateKey(run), []);
+    const monthKeyOfRun = useCallback((run: HistoryRun): string => {
+        const key = resolveHistoryRunDateKey(run);
         return key ? key.slice(0, 7) : '';
-    };
+    }, []);
+    const availableDateKeys = useMemo(() => {
+        const keys = new Set<string>([todayDateKey]);
+        for (const key of listArchiveDateKeys(records as Run[])) {
+            if (key) keys.add(key);
+        }
+        return Array.from(keys).sort((a, b) => b.localeCompare(a));
+    }, [records, todayDateKey]);
+    const [historyScope, setHistoryScope] = useState<'day' | 'month'>('day');
+    const [selectedDateKey, setSelectedDateKey] = useState<string>(() => pickInitialDateKey([], Date.now()));
+    const prevTodayKeyRef = useRef<string>(todayDateKey);
+    // 跨午夜自動切換：若使用者原本就在看「今天」，自動切到新的一天；若正在看某特定歷史日則不打斷。
+    useEffect(() => {
+        if (prevTodayKeyRef.current !== todayDateKey) {
+            setSelectedDateKey((current) => (current === prevTodayKeyRef.current ? todayDateKey : current));
+            prevTodayKeyRef.current = todayDateKey;
+        }
+    }, [todayDateKey]);
+    const backupFileInputRef = useRef<HTMLInputElement | null>(null);
     const availableMonthKeys = useMemo(() => {
         const monthSet = new Set<string>([currentMonthKey]);
         records.forEach((run) => {
@@ -151,7 +171,7 @@ export const HistoryView = ({
             if (monthKey) monthSet.add(monthKey);
         });
         return Array.from(monthSet).sort((a, b) => b.localeCompare(a));
-    }, [records, currentMonthKey, snapshotRecords, maintenanceByMonth]);
+    }, [records, currentMonthKey, snapshotRecords, maintenanceByMonth, monthKeyOfRun]);
     const [selectedMonthKey, setSelectedMonthKey] = useState(currentMonthKey);
     // 戰績紀錄的行內編輯（收入／工時／平台實付）。舊版「編輯紀錄」實際會刪除該筆，已改為真正更新。
     const [editingRunId, setEditingRunId] = useState<string | null>(null);
@@ -188,40 +208,64 @@ export const HistoryView = ({
         return 0;
     };
 
-    const resolveRunVariableCostPerKm = (run: HistoryRun) => {
+    const resolveRunVariableCostPerKm = useCallback((run: HistoryRun) => {
         if (typeof run.variableCostPerKm === 'number' && run.variableCostPerKm >= 0) {
             return run.variableCostPerKm;
         }
         const runVehicle = vehicleMap.get(run.vehicleId as VehicleId);
         if (runVehicle) return calcVehicleVariableCostPerKm(runVehicle);
         return fallbackVariableCostPerKm;
-    };
+    }, [vehicleMap, fallbackVariableCostPerKm]);
 
-    const todayRecords = records.filter((run) => runDateKey(run) === todayDateKey);
-    const todayOrderCount = todayRecords.reduce((sum: number, run) => sum + Number(run.orderCount || 0), 0);
-    const todayTotalFee = todayRecords.reduce((sum: number, run) => sum + Number(run.fee || 0), 0);
+    const todayRecords = useMemo(() => records.filter((run) => runDateKey(run) === todayDateKey), [records, runDateKey, todayDateKey]);
+    const todaySummary = useMemo(() => summarizeDay(records as Run[], todayDateKey), [records, todayDateKey]);
+    const selectedDaySummary = useMemo(() => summarizeDay(records as Run[], selectedDateKey), [records, selectedDateKey]);
+    const todayOrderCount = todaySummary.orderCount;
+    const todayTotalFee = todaySummary.grossIncome;
     const currentRunRideKm = appState === 'running' ? Math.max(0, Number(currentRunDistanceKm || 0)) : 0;
-    const todayVariableCost = todayRecords.reduce((sum: number, r: any) => {
-        const distanceKm = resolveRunDistanceKm(r);
-        const variableCostPerKm = resolveRunVariableCostPerKm(r);
-        return sum + distanceKm * variableCostPerKm;
-    }, 0);
+    const todayVariableCost = useMemo(
+        () =>
+            todayRecords.reduce((sum: number, r: any) => {
+                const distanceKm = resolveRunDistanceKm(r);
+                const variableCostPerKm = resolveRunVariableCostPerKm(r);
+                return sum + distanceKm * variableCostPerKm;
+            }, 0),
+        [todayRecords, resolveRunVariableCostPerKm]
+    );
     const todayNetProfit = todayTotalFee - todayVariableCost;
     // 專法報酬只看時間：今日工時與平均時薪才是主指標（距離僅供 GPS 對照）。
-    const todayWorkSeconds = todayRecords.reduce((sum: number, run) => sum + Number((run as any).duration || 0), 0);
-    const todayHourlyRate = todayWorkSeconds > 0 ? todayTotalFee / (todayWorkSeconds / 3600) : 0;
+    const todayWorkSeconds = todaySummary.serviceSeconds;
+    const todayHourlyRate = todaySummary.avgHourly;
     const todayMinutesPerOrder = todayOrderCount > 0 ? todayWorkSeconds / 60 / todayOrderCount : 0;
 
-    const monthRecords = records.filter((run) => monthKeyOfRun(run) === selectedMonthKey);
-    const monthLiveTotalFee = monthRecords.reduce((sum: number, run) => sum + Number(run.fee || 0), 0);
-    const monthLiveVariableCost = monthRecords.reduce((sum: number, r: any) => {
-        const distanceKm = resolveRunDistanceKm(r);
-        const variableCostPerKm = resolveRunVariableCostPerKm(r);
-        return sum + distanceKm * variableCostPerKm;
-    }, 0);
-    const monthSnapshotRecords = snapshotRecords.filter((snapshot) => toMonthKeyFromDateKey(snapshot.date) === selectedMonthKey);
-    const monthSnapshotTotalFee = monthSnapshotRecords.reduce((sum: number, snapshot) => sum + Number(snapshot.grossIncome || 0), 0);
-    const monthSnapshotVariableCost = monthSnapshotRecords.reduce((sum: number, snapshot) => sum + Number(snapshot.variableCost || 0), 0);
+    const monthRecords = useMemo(() => records.filter((run) => monthKeyOfRun(run) === selectedMonthKey), [records, monthKeyOfRun, selectedMonthKey]);
+    const monthLiveTotalFee = useMemo(() => monthRecords.reduce((sum: number, run) => sum + Number(run.fee || 0), 0), [monthRecords]);
+    const monthLiveVariableCost = useMemo(
+        () =>
+            monthRecords.reduce((sum: number, r: any) => {
+                const distanceKm = resolveRunDistanceKm(r);
+                const variableCostPerKm = resolveRunVariableCostPerKm(r);
+                return sum + distanceKm * variableCostPerKm;
+            }, 0),
+        [monthRecords, resolveRunVariableCostPerKm]
+    );
+    const monthSnapshotRecords = useMemo(
+        () => snapshotRecords.filter((snapshot) => toMonthKeyFromDateKey(snapshot.date) === selectedMonthKey),
+        [snapshotRecords, selectedMonthKey]
+    );
+    // 去重：當月已在 live history 內的日期，不再重複加計 dailySnapshots（只補算已被截斷的更舊日期）。
+    const monthArchiveOnlySnapshots = useMemo(
+        () => filterNonOverlappingSnapshots(monthRecords, monthSnapshotRecords),
+        [monthRecords, monthSnapshotRecords]
+    );
+    const monthSnapshotTotalFee = useMemo(
+        () => monthArchiveOnlySnapshots.reduce((sum: number, snapshot) => sum + Number(snapshot.grossIncome || 0), 0),
+        [monthArchiveOnlySnapshots]
+    );
+    const monthSnapshotVariableCost = useMemo(
+        () => monthArchiveOnlySnapshots.reduce((sum: number, snapshot) => sum + Number(snapshot.variableCost || 0), 0),
+        [monthArchiveOnlySnapshots]
+    );
     const monthTotalFee = monthLiveTotalFee + monthSnapshotTotalFee;
     const monthVariableCost = monthLiveVariableCost + monthSnapshotVariableCost;
     const monthMaintenanceCost = Math.max(0, Number(maintenanceByMonth[selectedMonthKey] || 0));
@@ -234,7 +278,13 @@ export const HistoryView = ({
     const deliveryHourly = deliveryHours > 0 ? todayTotalFee / deliveryHours : 0;
     const idleRate = onlineSeconds > 0 ? (idleSeconds / onlineSeconds) * 100 : 0;
 
-    const displayedRuns = records.filter((run) => monthKeyOfRun(run) === selectedMonthKey);
+    const displayedRuns = useMemo(
+        () =>
+            historyScope === 'day'
+                ? records.filter((run) => runDateKey(run) === selectedDateKey)
+                : records.filter((run) => monthKeyOfRun(run) === selectedMonthKey),
+        [historyScope, records, runDateKey, selectedDateKey, monthKeyOfRun, selectedMonthKey]
+    );
     const monthSnapshotSummary = monthSnapshotRecords.reduce((acc, item) => {
         acc.orderCount += Number(item.orderCount || 0);
         acc.distanceKm += Number(item.distanceKm || 0);
@@ -551,26 +601,30 @@ export const HistoryView = ({
                                         <Label className="text-xs">淨利</Label>
                                         <p className="text-2xl font-bold text-primary">${todayNetProfit.toFixed(2)}</p>
                                     </div>
-                                    <div className="rounded-lg bg-muted p-3 text-center">
-                                        <Label className="text-xs">閒置時間</Label>
-                                        <p className="text-lg font-bold">{formatDurationText(idleSeconds)}</p>
-                                    </div>
-                                    <div className="rounded-lg bg-muted p-3 text-center">
-                                        <Label className="text-xs">上線時間</Label>
-                                        <p className="text-lg font-bold">{formatDurationText(onlineSeconds)}</p>
-                                    </div>
-                                    <div className="rounded-lg bg-muted p-3 text-center">
-                                        <Label className="text-xs">毛收入時薪</Label>
-                                        <p className="text-lg font-bold">${effectiveHourly.toFixed(0)}/時</p>
-                                        <p className="text-[11px] text-muted-foreground">淨利 ${netHourly.toFixed(0)}/時</p>
-                                    </div>
+                                    {onlineSeconds > 0 && (
+                                        <>
+                                            <div className="rounded-lg bg-muted p-3 text-center">
+                                                <Label className="text-xs">閒置時間</Label>
+                                                <p className="text-lg font-bold">{formatDurationText(idleSeconds)}</p>
+                                            </div>
+                                            <div className="rounded-lg bg-muted p-3 text-center">
+                                                <Label className="text-xs">上線時間</Label>
+                                                <p className="text-lg font-bold">{formatDurationText(onlineSeconds)}</p>
+                                            </div>
+                                            <div className="rounded-lg bg-muted p-3 text-center">
+                                                <Label className="text-xs">毛收入時薪</Label>
+                                                <p className="text-lg font-bold">${effectiveHourly.toFixed(0)}/時</p>
+                                                <p className="text-[11px] text-muted-foreground">淨利 ${netHourly.toFixed(0)}/時</p>
+                                            </div>
+                                            <div className="rounded-lg bg-muted p-3 text-center">
+                                                <Label className="text-xs">閒置率</Label>
+                                                <p className="text-lg font-bold">{idleRate.toFixed(0)}%</p>
+                                            </div>
+                                        </>
+                                    )}
                                     <div className="rounded-lg bg-muted p-3 text-center">
                                         <Label className="text-xs">跑單時薪</Label>
                                         <p className="text-lg font-bold">${deliveryHourly.toFixed(0)}/時</p>
-                                    </div>
-                                    <div className="rounded-lg bg-muted p-3 text-center">
-                                        <Label className="text-xs">閒置率</Label>
-                                        <p className="text-lg font-bold">{idleRate.toFixed(0)}%</p>
                                     </div>
                                 </CardContent>
                             </Card>
@@ -807,12 +861,115 @@ export const HistoryView = ({
                         <AccordionContent className="space-y-3 pt-2">
                             <div className="grid grid-cols-2 gap-2">
                                 <Button variant="secondary" onClick={handleExportCSV}><FileDown className="mr-2 h-4 w-4" />匯出 CSV</Button>
-                                <Button variant="destructive" onClick={handleNewShift}><RotateCcw className="mr-2 h-4 w-4" />開啟新班</Button>
+                                <Button
+                                    variant="destructive"
+                                    onClick={() => {
+                                        if (typeof window !== 'undefined' && !window.confirm('確定開啟新班？過往日期將自動歸檔，並歸零本班暫存計數。')) {
+                                            return;
+                                        }
+                                        handleNewShift();
+                                    }}
+                                >
+                                    <RotateCcw className="mr-2 h-4 w-4" />開啟新班
+                                </Button>
                             </div>
-                            <Button variant="outline" className="w-full border-destructive/40 text-destructive hover:text-destructive" onClick={handleClearPerformance}>
+                            {(handleExportBackupJson || handleImportBackupJson) && (
+                                <div className="grid grid-cols-2 gap-2">
+                                    {handleExportBackupJson && (
+                                        <Button variant="outline" onClick={handleExportBackupJson}>
+                                            <FileDown className="mr-2 h-4 w-4" />完整備份 JSON
+                                        </Button>
+                                    )}
+                                    {handleImportBackupJson && (
+                                        <>
+                                            <input
+                                                ref={backupFileInputRef}
+                                                type="file"
+                                                accept=".json,application/json"
+                                                className="hidden"
+                                                onChange={(event) => {
+                                                    const file = event.target.files?.[0];
+                                                    event.target.value = '';
+                                                    if (!file) return;
+                                                    const reader = new FileReader();
+                                                    reader.onload = () => {
+                                                        const text = typeof reader.result === 'string' ? reader.result : '';
+                                                        const result = handleImportBackupJson(text);
+                                                        if (typeof window !== 'undefined') window.alert(result.message);
+                                                    };
+                                                    reader.onerror = () => {
+                                                        if (typeof window !== 'undefined') window.alert('讀取備份檔案失敗。');
+                                                    };
+                                                    reader.readAsText(file, 'utf-8');
+                                                }}
+                                            />
+                                            <Button variant="outline" onClick={() => backupFileInputRef.current?.click()}>
+                                                <Upload className="mr-2 h-4 w-4" />匯入還原
+                                            </Button>
+                                        </>
+                                    )}
+                                </div>
+                            )}
+                            <Button
+                                variant="outline"
+                                className="w-full border-destructive/40 text-destructive hover:text-destructive"
+                                onClick={() => {
+                                    if (typeof window !== 'undefined' && !window.confirm('確定清除全部歷史戰績？此動作無法復原，建議先匯出完整備份 JSON。')) {
+                                        return;
+                                    }
+                                    handleClearPerformance();
+                                }}
+                            >
                                 <Trash2 className="mr-2 h-4 w-4" />
                                 清除所有統計
                             </Button>
+                            {/* 每日歸檔查詢：預設顯示今天（台北時區），可切換查歷史單日或整月 */}
+                            <div className="space-y-2 rounded-xl border border-border/60 bg-background/50 p-2.5">
+                                <div className="flex items-center justify-between gap-2">
+                                    <div className="grid grid-cols-2 gap-1">
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant={historyScope === 'day' ? 'default' : 'outline'}
+                                            className="h-7 px-2.5 text-xs"
+                                            onClick={() => setHistoryScope('day')}
+                                        >
+                                            按日查看
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant={historyScope === 'month' ? 'default' : 'outline'}
+                                            className="h-7 px-2.5 text-xs"
+                                            onClick={() => setHistoryScope('month')}
+                                        >
+                                            按月查看
+                                        </Button>
+                                    </div>
+                                    {historyScope === 'day' ? (
+                                        <Select value={selectedDateKey} onValueChange={setSelectedDateKey}>
+                                            <SelectTrigger className="h-8 w-[142px] text-xs">
+                                                <SelectValue placeholder="選擇日期" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {availableDateKeys.map((dateKey) => (
+                                                    <SelectItem key={dateKey} value={dateKey} className="text-xs">
+                                                        {dateKey === todayDateKey ? `${dateKey}（今日）` : dateKey}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    ) : (
+                                        <span className="text-xs font-semibold text-muted-foreground">{selectedMonthKey}</span>
+                                    )}
+                                </div>
+                                {historyScope === 'day' && (
+                                    <p className="text-[11px] text-muted-foreground">
+                                        {selectedDateKey}：{selectedDaySummary.orderCount} 單 · ${selectedDaySummary.grossIncome.toFixed(2)} · 工時 {formatDurationText(selectedDaySummary.serviceSeconds)}
+                                        {selectedDaySummary.avgHourly > 0 ? ` · 時薪 $${selectedDaySummary.avgHourly.toFixed(0)}/時` : ''}
+                                    </p>
+                                )}
+                            </div>
                             <div className="history-list px-1">
                                 {displayedRuns.length === 0 ? (
                                     <div className="py-10 text-center text-muted-foreground">目前沒有紀錄</div>
@@ -916,11 +1073,13 @@ export const HistoryView = ({
                                                             ? `${Math.round(Number((run as any).duration) / 60 / Number((run as any).orderCount))} 分`
                                                             : '--'}
                                                     </div>
-                                                    {((run as any)?.platformPaid !== undefined || (run as any)?.payoutAdjustment !== undefined) && (
+                                                    {((run as any)?.platformPaid !== undefined || (run as any)?.payoutAdjustment !== undefined || (run as any)?.tipAmount > 0 || (run as any)?.bonusFee > 0) && (
                                                         <div className="mt-1 px-2 text-xs text-muted-foreground">
                                                             平台實付 {(run as any)?.platformPaid !== undefined ? `$${Number((run as any).platformPaid).toFixed(2)}` : '--'}
                                                             {' / '}
                                                             補差 ${Number((run as any)?.payoutAdjustment || 0).toFixed(2)}
+                                                            {(run as any)?.tipAmount > 0 ? ` / 小費 $${Number((run as any).tipAmount).toFixed(2)}` : ''}
+                                                            {(run as any)?.bonusFee > 0 ? ` / 獎金 $${Number((run as any).bonusFee).toFixed(2)}` : ''}
                                                         </div>
                                                     )}
                                                     {/* 修正各單金額：一次改完這一趟的每一單（不必找小連結） */}

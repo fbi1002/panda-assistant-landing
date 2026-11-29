@@ -33,6 +33,18 @@ import { maskMoneyInput } from '@/features/delivery/main/lib/fee-mask';
 import { buildUndoRestore } from '@/features/delivery/main/lib/undo-restore';
 import { normalizeEstimateSource, nextSourceOnTypedInput, type EstimateSource } from '@/features/delivery/main/lib/estimate-source';
 import {
+  summarizeDay,
+  syncDailySnapshotsFromRuns,
+  toTaipeiDateKey,
+} from '@/features/delivery/main/lib/archive-date';
+import {
+  buildBackupFileName,
+  buildBackupJson,
+  mergeDailySnapshots,
+  mergeHistoryRuns,
+  parseBackupJson,
+} from '@/features/delivery/main/lib/backup-utils';
+import {
   advanceLeg,
   buildSyncStatePayload,
   countPendingAfter,
@@ -106,6 +118,8 @@ import {
   requestOverlayPermission,
   requestBatteryExemption,
   getEngineSnapshot,
+  listPendingRuns,
+  ackPendingRun,
   runEngineCommand,
   reportEvent,
   resetEngineState,
@@ -241,7 +255,7 @@ const createDefaultData = (): PersistedData => ({
   dailySnapshots: [],
   monthlyMaintenanceCosts: {},
   settings: DEFAULT_SETTINGS,
-  dayDate: toDateKeyFromDate(new Date()),
+  dayDate: toTaipeiDateKey(Date.now()),
   dayOrders: 0,
   dayTotal: 0,
   onlineSeconds: 0,
@@ -342,6 +356,16 @@ export default function DeliveryDashboard() {
   /** 最近一次要寫進磁碟的資料；存檔失敗時靠它重試。 */
   const dataRef = useRef<PersistedData | null>(null);
   const saveRetryTimerRef = useRef<number | null>(null);
+  /** 待 localStorage 確認寫入成功後才通知原生移除的 outbox 鍵清單。 */
+  const pendingAckRunKeysRef = useRef<string[]>([]);
+  /** 台北時區的今日日期鍵（每分鐘 + 回前景自動更新，跨午夜同步重置首頁與歸檔）。 */
+  const [todayDateKey, setTodayDateKey] = useState<string>(() => toTaipeiDateKey(Date.now()));
+  /** 最近採用的原生引擎 revision（隨 payload 帶回原生，防遲到舊 payload 把 HUD 拉回跑單）。 */
+  const [engineRevision, setEngineRevision] = useState(0);
+  /** 主頁夾單 Modal 是否已由使用者手動修改分鐘（為 true 時改金額不得覆蓋）。 */
+  const [addOnMinutesManual, setAddOnMinutesManual] = useState(false);
+  /** 靜態店家字典是否已送給原生 HUD（每趟背景期僅需送一次，避免每秒重複序列化）。 */
+  const hudDictionariesSentRef = useRef(false);
   const [now, setNow] = useState(() => Date.now());
   const [addOnDraft, setAddOnDraft] = useState<{ feeInput: string; count: number; minutes: string }>({
     // 使用者指定：夾單預設 1 單、45 元、11 分（45 元＝專法地板，11 分內都是 45）。
@@ -437,11 +461,17 @@ export default function DeliveryDashboard() {
           snapshot !== null,
         ),
       };
-      if (merged.dayDate !== toDateKeyFromDate(new Date())) {
-        merged.dayDate = toDateKeyFromDate(new Date());
-        merged.dayOrders = 0;
-        merged.dayTotal = 0;
-      }
+      const todayKey = toTaipeiDateKey(nowMs);
+      merged.dailySnapshots = syncDailySnapshotsFromRuns(
+        merged.history,
+        merged.dailySnapshots,
+        todayKey,
+        nowMs
+      );
+      const todayStats = summarizeDay(merged.history as Run[], todayKey);
+      merged.dayDate = todayKey;
+      merged.dayOrders = todayStats.orderCount;
+      merged.dayTotal = todayStats.grossIncome;
       // 訊息範本遷移：
       //   1. panda_data_v28.messageTemplates 有陣列就沿用（含使用者刪到空陣列）。
       //   2. 沒有欄位才依序往回找舊 key（v27～v22）裡的同名欄位。
@@ -497,6 +527,12 @@ export default function DeliveryDashboard() {
     const ok = writeJson(DATA_KEY, data);
     if (ok) {
       if (saveStatus === 'error') setSaveStatus('idle');
+      if (pendingAckRunKeysRef.current.length > 0) {
+        const keysToAck = pendingAckRunKeysRef.current.splice(0);
+        for (const runKey of keysToAck) {
+          void ackPendingRun(runKey);
+        }
+      }
       const finalize = pendingFinalizeRef.current;
       if (finalize) {
         // 只有確認寫進磁碟了，才允許清掉畫面上的跑單資料。
@@ -507,11 +543,64 @@ export default function DeliveryDashboard() {
         }
         setSaveStatus('idle');
         finalize();
+      } else if (saveStatus === 'saving') {
+        setSaveStatus('idle');
       }
     } else if (saveStatus !== 'error') {
       setSaveStatus('error');
     }
   }, [data, hydrated, saveStatus]);
+
+  // 台北時區跨午夜自動換日 + 自動將過往日期歸檔到 dailySnapshots。
+  useEffect(() => {
+    if (!hydrated) return;
+    const checkDateRollover = () => {
+      const nextKey = toTaipeiDateKey(Date.now());
+      if (!nextKey) return;
+      setTodayDateKey((prev) => (prev === nextKey ? prev : nextKey));
+    };
+    checkDateRollover();
+    const timer = window.setInterval(checkDateRollover, 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') checkDateRollover();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [hydrated]);
+
+  useEffect(() => {
+    if (!hydrated || !todayDateKey) return;
+    setData((prev) => {
+      const nextSnapshots = syncDailySnapshotsFromRuns(
+        prev.history,
+        prev.dailySnapshots,
+        todayDateKey,
+        Date.now()
+      );
+      const todayStats = summarizeDay(prev.history as Run[], todayDateKey);
+      const sameSnapshots =
+        nextSnapshots.length === prev.dailySnapshots.length &&
+        nextSnapshots.every((s, idx) => s === prev.dailySnapshots[idx]);
+      if (
+        prev.dayDate === todayDateKey &&
+        prev.dayOrders === todayStats.orderCount &&
+        prev.dayTotal === todayStats.grossIncome &&
+        sameSnapshots
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        dayDate: todayDateKey,
+        dayOrders: todayStats.orderCount,
+        dayTotal: todayStats.grossIncome,
+        dailySnapshots: nextSnapshots,
+      };
+    });
+  }, [hydrated, todayDateKey]);
 
   // 目標每分鐘收入：使用者的個人門檻，單獨存放（不隨資料快照走）
   useEffect(() => {
@@ -855,10 +944,13 @@ export default function DeliveryDashboard() {
     setDistanceResetUsed(false);
     setPendingUndo(null);
     setAppState('idle');
-    // 取消後不要讓上一趟的金額/時間留在 HUD 待機畫面上（新趟不帶舊值）。
+    // 取消後不要讓上一趟的金額/時間/小費留在 HUD 或算單頁（新趟不帶舊值）。
     setFeeInput('');
     setEstTimeInput('');
     setEstTimeSource('history');
+    setTipInput('');
+    setBonusInput('');
+    autoEstimateMinutesRef.current = '';
   }, []);
 
   const handleBatchCountChange = useCallback((value: string) => {
@@ -871,13 +963,25 @@ export default function DeliveryDashboard() {
     setBonusInput('');
     setOrderTimeInputs([]);
     setEstTimeInput('');
+    setEstTimeSource('history');
+    autoEstimateMinutesRef.current = '';
     setBatchCount(1);
     setMultiplierBaseFeeInput('');
     setBlacklistCheckInput('');
   }, []);
 
   const commitRunToHistory = useCallback(
-    (finalOrders: Order[], distanceKm: number, options?: { startedAt?: number }) => {
+    (
+      finalOrders: Order[],
+      distanceKm: number,
+      options?: {
+        startedAt?: number;
+        endedAt?: number;
+        runId?: string;
+        tipAmount?: number;
+        bonusFee?: number;
+      }
+    ) => {
       // 一律取「最新值」，不要用閉包裡的值：HUD 觸發的結算曾因此把工時／里程／成本寫成 0。
       const latest = latestRunRef.current;
       const effectiveRules = latest.rules;
@@ -894,15 +998,29 @@ export default function DeliveryDashboard() {
       const actualRewardTotal = payouts.reduce((sum, item) => sum + item.actualReward, 0);
       const payoutAdjustment = payouts.reduce((sum, item) => sum + item.adjustment, 0);
       const fee = payouts.reduce((sum, item) => sum + item.payout, 0);
-      const endedAt = Date.now();
+      const endedAt =
+        typeof options?.endedAt === 'number' && options.endedAt > 0
+          ? options.endedAt
+          : Date.now();
       const duration = startedAt > 0 ? Math.max(0, (endedAt - startedAt) / 1000) : 0;
       const estimated = finalOrders.reduce((sum, order) => sum + Math.max(0, order.estTime) * 60, 0);
       const variableCostTotal = distanceKm * latest.variableCostPerKm;
+      const stableId =
+        options?.runId ||
+        (startedAt > 0 ? `run-${startedAt}` : `run-${endedAt}`);
+      const tipVal =
+        typeof options?.tipAmount === 'number' && Number.isFinite(options.tipAmount) && options.tipAmount > 0
+          ? Math.round(options.tipAmount * 100) / 100
+          : undefined;
+      const bonusVal =
+        typeof options?.bonusFee === 'number' && Number.isFinite(options.bonusFee) && options.bonusFee > 0
+          ? Math.round(options.bonusFee * 100) / 100
+          : undefined;
       const run: Run = {
-        id: `run-${endedAt}`,
+        id: stableId,
         startedAt: startedAt > 0 ? startedAt : undefined,
         endedAt,
-        time: formatRunTimeLabel(new Date(startedAt || Date.now())),
+        time: formatRunTimeLabel(new Date(startedAt || endedAt)),
         fee,
         duration: Math.round(duration),
         estimatedDuration: Math.round(estimated),
@@ -932,13 +1050,29 @@ export default function DeliveryDashboard() {
         estimatedReward: Number(estimatedRewardTotal.toFixed(2)),
         actualReward: Number(actualRewardTotal.toFixed(2)),
         payoutAdjustment: Number(payoutAdjustment.toFixed(2)),
+        ...(tipVal !== undefined ? { tipAmount: tipVal } : {}),
+        ...(bonusVal !== undefined ? { bonusFee: bonusVal } : {}),
       };
-      patchData((prev) => ({
-        history: [run, ...prev.history].slice(0, 500),
-        dayOrders: prev.dayOrders + finalOrders.length,
-        dayTotal: prev.dayTotal + fee,
-        deliverySeconds: prev.deliverySeconds + Math.round(duration),
-      }));
+      patchData((prev) => {
+        // 跨重啟與 outbox 重送去重：同一個 run.id 絕不重複寫入。
+        if (prev.history.some((existing) => existing.id === run.id)) {
+          return {};
+        }
+        const todayKey = toTaipeiDateKey(Date.now());
+        const combined = [run, ...prev.history];
+        // 在 500 筆截斷之前，先把所有早於今日的日期自動歸檔進 dailySnapshots，確保舊日統計永不蒸發。
+        const nextSnapshots = syncDailySnapshotsFromRuns(combined, prev.dailySnapshots, todayKey, endedAt);
+        const nextHistory = combined.slice(0, 500);
+        const todayStats = summarizeDay(nextHistory as Run[], todayKey);
+        return {
+          history: nextHistory,
+          dailySnapshots: nextSnapshots,
+          dayDate: todayKey,
+          dayOrders: todayStats.orderCount,
+          dayTotal: todayStats.grossIncome,
+          deliverySeconds: prev.deliverySeconds + Math.round(duration),
+        };
+      });
       // 記下來給「復原」用：使用者按下完成後 8 秒內反悔，要把這一趟整個撤掉。
       lastCommittedRunRef.current = {
         id: run.id,
@@ -1086,32 +1220,49 @@ export default function DeliveryDashboard() {
   }, [batchCount, estTimeInput, estTimeSource, feeValue, startDeliveryWith]);
 
   const finishRun = useCallback(
-    (finalOrders: Order[], distanceKm: number) => {
+    (
+      finalOrders: Order[],
+      distanceKm: number,
+      options?: { startedAt?: number; endedAt?: number; runId?: string; ackRunKey?: string }
+    ) => {
       /*
        * 冪等：HUD 的「完成」在背景可能被按兩次（或 JS 收到兩筆 complete），
-       * 原本會 commit 兩次 → 戰績出現重複趟次。以「這趟的開始時間」當鍵，只結算一次。
+       * 以「這趟的開始時間」當鍵，只結算一次。
        */
-      const key = latestRunRef.current.runStartTime > 0
-        ? latestRunRef.current.runStartTime
-        : finalOrders[0]?.acceptedAt ?? 0;
+      const anchorStartedAt =
+        typeof options?.startedAt === 'number' && options.startedAt > 0
+          ? options.startedAt
+          : latestRunRef.current.runStartTime > 0
+            ? latestRunRef.current.runStartTime
+            : finalOrders[0]?.acceptedAt ?? 0;
+      const key = anchorStartedAt;
       if (key > 0 && finishedRunKeyRef.current === key) {
         setAppState('summary');
         return;
       }
       finishedRunKeyRef.current = key;
+      if (options?.ackRunKey && !pendingAckRunKeysRef.current.includes(options.ackRunKey)) {
+        pendingAckRunKeysRef.current.push(options.ackRunKey);
+      }
       /*
        * 順序很重要：先把「收尾」排進 pendingFinalizeRef，再寫入。
-       * persist effect 只有在 localStorage 真的寫成功時才會呼叫它，
-       * 所以「畫面清空」一定會晚於「資料落地」；寫失敗就什麼都不清，資料留在畫面上。
+       * persist effect 只有在 localStorage 真的寫成功時才會呼叫它（含 HUD 觸發的完成！），
+       * 所以「畫面清空與引擎歸零」一定晚於「資料落地」；寫失敗就什麼都不清，資料留在畫面上。
        */
       setSaveStatus('saving');
       pendingFinalizeRef.current = () => {
         setAppState('summary');
         resetRunStateKeepSummary();
       };
-      commitRunToHistory(finalOrders, distanceKm);
+      commitRunToHistory(finalOrders, distanceKm, {
+        startedAt: anchorStartedAt,
+        endedAt: options?.endedAt,
+        runId: options?.runId,
+        tipAmount: Number(tipInput || 0) || undefined,
+        bonusFee: Number(bonusInput || 0) || undefined,
+      });
       /*
-       * 保險：若資料內容剛好沒變（例如極端情況下 history 相同），persist effect 不會重跑，
+       * 保險：若資料內容剛好沒變（例如重複 id 已被寫入），persist effect 不會重跑，
        * 狀態就會卡在 saving。1.5 秒後自己補寫一次，仍然失敗才報錯。
        */
       if (saveRetryTimerRef.current !== null) window.clearTimeout(saveRetryTimerRef.current);
@@ -1120,6 +1271,12 @@ export default function DeliveryDashboard() {
         const finalize = pendingFinalizeRef.current;
         if (!finalize) return;
         if (writeJson(DATA_KEY, dataRef.current)) {
+          if (pendingAckRunKeysRef.current.length > 0) {
+            const keysToAck = pendingAckRunKeysRef.current.splice(0);
+            for (const runKey of keysToAck) {
+              void ackPendingRun(runKey);
+            }
+          }
           pendingFinalizeRef.current = null;
           setSaveStatus('idle');
           finalize();
@@ -1128,7 +1285,7 @@ export default function DeliveryDashboard() {
         }
       }, 1500);
     },
-    [commitRunToHistory]
+    [bonusInput, commitRunToHistory, tipInput]
   );
 
   function resetRunStateKeepSummary() {
@@ -1147,17 +1304,14 @@ export default function DeliveryDashboard() {
       setRunDistanceKm(0);
       setHasGpsFix(false);
       setDistanceResetUsed(false);
-      /*
-       * 這裡刻意不清 pendingUndo。
-       * 復原列顯示 8 秒，但舊版在 900ms 就把 pendingUndo 清掉 ——
-       * 使用者看得到倒數，實際上 0.9 秒後就按不到（而且按了也還原不了）。
-       * 交給 UndoBar 自己的倒數到期時清除。
-       */
       setAppState('idle');
-      // 這趟結束後清掉輸入，避免下一趟的 HUD 待機畫面帶著上一趟的金額。
+      // 這趟結束後清掉輸入與小費／獎金，避免下一趟的 HUD 待機畫面帶著上一趟的金額。
       setFeeInput('');
       setEstTimeInput('');
       setEstTimeSource('history');
+      setTipInput('');
+      setBonusInput('');
+      autoEstimateMinutesRef.current = '';
     }, 900);
   }
 
@@ -1346,6 +1500,8 @@ export default function DeliveryDashboard() {
       appState: 'idle' | 'running' | 'summary';
       currentLeg: number;
       runStartedAt: number;
+      endedAt?: number;
+      runKey?: string;
       orders: Array<{
         id: string;
         fee: number;
@@ -1353,6 +1509,7 @@ export default function DeliveryDashboard() {
         acceptedAt: number;
         status: 'pending' | 'active' | 'completed';
         actualSeconds: number;
+        estTimeSource?: string;
       }>;
     } | null = null;
     try {
@@ -1361,7 +1518,14 @@ export default function DeliveryDashboard() {
       return;
     }
     if (!snap || !Array.isArray(snap.orders)) return;
-    if (snap.appState === 'idle' && snap.orders.length === 0) return;
+    if (snap.appState === 'idle' && snap.orders.length === 0) {
+      const idleRev = Number(snap.revision) || 0;
+      if (idleRev > engineRevisionRef.current) {
+        engineRevisionRef.current = idleRev;
+        setEngineRevision(idleRev);
+      }
+      return;
+    }
 
     /*
      * 丟掉「比已套用過的還舊」的快照。
@@ -1370,26 +1534,24 @@ export default function DeliveryDashboard() {
      */
     const revision = Number(snap.revision) || 0;
     if (revision > 0 && revision < engineRevisionRef.current) return;
-    if (revision > 0) engineRevisionRef.current = revision;
+    if (revision > 0) {
+      engineRevisionRef.current = revision;
+      setEngineRevision(revision);
+    }
 
     /*
-     * P0（2026-11-24）：HUD 按「送達」時走的是原生引擎，React 只會「收下」快照，
-     * 不會經過 finishRun，所以戰績從來沒被寫入（HUD 完成後戰績 0 筆）。
-     * 這裡補「先存後重置」：用引擎快照當唯一真相寫戰績，成功才清掉本趟狀態，
-     * 並以 runStartedAt 當幂等鍵，避免重複記錄。
+     * P0：HUD 按「送達」走原生引擎並廣播 summary 快照。
+     * 統一收斂進 finishRun（saveStatus 狀態機）：必須等 localStorage 確認寫入成功後，
+     * 才通知原生 ackPendingRun + resetEngineState 並清空畫面，杜絕寫入失敗時遺失戰績。
      */
     if (snap.appState === 'summary') {
       const finishedKey = snap.runStartedAt > 0 ? snap.runStartedAt : snap.orders[0]?.acceptedAt ?? 0;
+      const runKey = snap.runKey || (finishedKey > 0 ? `run-${finishedKey}` : '');
       if (finishedKey > 0 && finishedRunKeyRef.current !== finishedKey) {
-        /*
-         * 引擎不知道「這分鐘數是平台給的還是自己填的」，它的 snapshot 沒有這個欄位。
-         * 所以從引擎重建訂單時一定要用 id 把前端語意欄位接回來，
-         * 否則每收到一次 snapshot，來源就被洗成 undefined（→ 一律當歷史推估），
-         * 使用者手動覆寫的資訊會在背景無聲消失。
-         */
         const previousByIdForSummary = new Map(latestRunRef.current.orders.map((order) => [order.id, order]));
         const engineOrders: Order[] = snap.orders.map((order) => {
           const previous = previousByIdForSummary.get(order.id);
+          const resolvedSource = normalizeEstimateSource(order.estTimeSource ?? previous?.estTimeSource);
           return {
             id: order.id,
             fee: order.fee,
@@ -1399,17 +1561,10 @@ export default function DeliveryDashboard() {
             acceptedAt: order.acceptedAt,
             actualDuration: order.actualSeconds,
             ...(previous?.feeSplit ? { feeSplit: previous.feeSplit } : {}),
-            ...(previous?.estTimeSource ? { estTimeSource: previous.estTimeSource } : {}),
+            estTimeSource: resolvedSource,
           };
         });
-        finishedRunKeyRef.current = finishedKey;
         void reportEvent('adoptSummary', `key=${finishedKey} orders=${engineOrders.length}`);
-        /*
-         * HUD 觸發的完成也要能在 8 秒內復原。
-         * 舊版這條路徑沒有建復原快照 —— 在 HUD 上按完成就完全沒有反悔機會
-         * （主頁按鈕有、HUD 沒有，行為不一致）。
-         * 快照要用「套用 summary 之前」的 React 狀態，也就是跑單中的樣子。
-         */
         const beforeOrders = latestRunRef.current.orders;
         const beforeLeg = latestRunRef.current.currentLegIndex;
         const anchorOrder = beforeOrders[beforeLeg] ?? beforeOrders[beforeOrders.length - 1];
@@ -1429,30 +1584,27 @@ export default function DeliveryDashboard() {
             distanceResetUsedBefore: latestRunRef.current.distanceResetUsed,
           });
         }
-        // 工時以「引擎記的開始時間」為準（App 重啟後 React 的 runStartTime 可能是 0）。
-        commitRunToHistory(engineOrders, latestRunRef.current.runDistanceKm, {
+        finishRun(engineOrders, latestRunRef.current.runDistanceKm, {
           startedAt: snap.runStartedAt,
+          endedAt: snap.endedAt,
+          runId: runKey || undefined,
+          ackRunKey: runKey || undefined,
         });
         void reportEvent('historyCommitted', `key=${finishedKey} fee=${engineOrders.reduce((sum, order) => sum + order.fee, 0)}`);
-        // 先存後重置：寫入完成後才清狀態，並通知原生引擎歸零（HUD 回待命）。
-        resetRunStateKeepSummary();
         return;
       }
-      // 已經結算過的 summary 不要重複結算，但也不能什麼都不做 —— 引擎會停在 summary，
-      // 必須再送一次 reset，否則 HUD 的數字會一直停在完成畫面（實機回報「按完成後數字沒重置」）。
-      if (finishedRunKeyRef.current === finishedKey && revision >= engineRevisionRef.current) {
+      // 已經結算過的 summary：只有在非 saving/error 狀態才可再次送出 resetEngineState。
+      if (finishedRunKeyRef.current === finishedKey && revision >= engineRevisionRef.current && !pendingFinalizeRef.current) {
+        if (runKey) void ackPendingRun(runKey);
         void resetEngineState().catch(() => {});
       }
       return;
     }
 
-    // 用 id 對回本地既有的單，保留只有前端知道的欄位（feeSplit＝金額是分攤出來的）。
-    // 用 id 對回本地既有的單，保留只有前端知道的欄位
-    // （feeSplit＝金額是分攤出來的、estTimeSource＝這分鐘數誰給的）。
-    // 這兩個欄位引擎都沒有，不接回來就會被 snapshot 洗掉。
     const previousById = new Map(latestRunRef.current.orders.map((order) => [order.id, order]));
     const adopted: Order[] = snap.orders.map((order) => {
       const previous = previousById.get(order.id);
+      const resolvedSource = normalizeEstimateSource(order.estTimeSource ?? previous?.estTimeSource);
       return {
         id: order.id,
         fee: order.fee,
@@ -1462,22 +1614,81 @@ export default function DeliveryDashboard() {
         acceptedAt: order.acceptedAt,
         actualDuration: order.actualSeconds,
         ...(previous?.feeSplit ? { feeSplit: previous.feeSplit } : {}),
-        ...(previous?.estTimeSource ? { estTimeSource: previous.estTimeSource } : {}),
+        estTimeSource: resolvedSource,
       };
     });
     setOrders(adopted);
-    /*
-     * 引擎的 currentLeg 可能指到「已完成」的單
-     * （例如使用者在 HUD 按完成、但後面那單早就被標成已送達）。
-     * 這裡以前端語意校正：站點一律落在第一個未完成的單上。
-     */
     const snapshotLeg = Math.max(0, Math.min(snap.currentLeg, adopted.length - 1));
-    // 引擎的站點可能落在已完成的單上（HUD 完成時後面那單早已標記送達）→ 校正到第一個未完成。
     setCurrentLegIndex(normalizeLegIndex(adopted, snapshotLeg));
     if (snap.runStartedAt > 0) setRunStartTime(snap.runStartedAt);
-    // summary 已經在上面 return，這裡只可能是 running 或 idle。
     setAppState(snap.appState === 'running' ? 'running' : 'idle');
-  }, [commitRunToHistory, resetRunStateKeepSummary]);
+  }, [finishRun]);
+
+  /**
+   * 排空原生 SQLite completed_runs_outbox：
+   * 若背景 WebView 凍結期間使用者在 HUD 連續完成第 1 趟並開跑第 2 趟，
+   * 第 1 趟仍安全躺在 outbox 中，這裡於啟動與回前景時逐筆補寫至 localStorage 並 ack。
+   */
+  const drainPendingEngineRuns = useCallback(async () => {
+    if (!isAndroidNative()) return;
+    const pendingList = await listPendingRuns();
+    if (!pendingList.length) return;
+    const existingIds = new Set((dataRef.current?.history ?? []).map((r) => r.id));
+    for (const item of pendingList) {
+      const runKey = String(item?.runKey || '');
+      if (!runKey) continue;
+      if (existingIds.has(runKey)) {
+        void ackPendingRun(runKey);
+        continue;
+      }
+      const payload = (typeof item.payload === 'string'
+        ? (() => {
+            try {
+              return JSON.parse(item.payload);
+            } catch {
+              return null;
+            }
+          })()
+        : item.payload) as {
+        runStartedAt?: number;
+        endedAt?: number;
+        orders?: Array<{
+          id: string;
+          fee: number;
+          estMinutes: number;
+          acceptedAt: number;
+          status: 'pending' | 'active' | 'completed';
+          actualSeconds: number;
+          estTimeSource?: string;
+        }>;
+      } | null;
+      if (!payload || !Array.isArray(payload.orders) || payload.orders.length === 0) {
+        void ackPendingRun(runKey);
+        continue;
+      }
+      const outboxOrders: Order[] = payload.orders.map((order) => ({
+        id: order.id,
+        fee: Number(order.fee) || 0,
+        estTime: Math.max(1, Number(order.estMinutes) || 20),
+        status: 'completed',
+        startTime: Number(order.acceptedAt) || 0,
+        acceptedAt: Number(order.acceptedAt) || 0,
+        actualDuration: Math.max(0, Number(order.actualSeconds) || 0),
+        estTimeSource: normalizeEstimateSource(order.estTimeSource),
+      }));
+      if (!pendingAckRunKeysRef.current.includes(runKey)) {
+        pendingAckRunKeysRef.current.push(runKey);
+      }
+      setSaveStatus('saving');
+      commitRunToHistory(outboxOrders, 0, {
+        startedAt: Number(payload.runStartedAt) || outboxOrders[0]?.acceptedAt || 0,
+        endedAt: Number(payload.endedAt) || Number(item.createdAt) || Date.now(),
+        runId: runKey,
+      });
+      existingIds.add(runKey);
+      void reportEvent('outboxCommitted', `key=${runKey} orders=${outboxOrders.length}`);
+    }
+  }, [commitRunToHistory]);
   /** 主頁夾單面板的即時建議（與 HUD 原生端同一套算式）。 */
   const addOnAdvice = useMemo(
     () =>
@@ -1499,16 +1710,18 @@ export default function DeliveryDashboard() {
       addOnDraft.feeInput,
       addOnDraft.minutes,
       addOnRoute,
+      settings.feeInputCents,
       settings.addOnTargetPerMinute,
       settings.addOnDilutionPercent,
       rules,
     ],
   );
   const handleAddOnConfirm = useCallback(
-    (feeText: string, count: number, providedFees?: number[] | null, hudMinutes?: number) => {
-      const fee = Number(feeText || 0);
+    (feeText: string, count: number, providedFees?: number[] | null, hudMinutes?: number, minutesManual?: boolean) => {
+      const fee = parseFeeInput(feeText, settings.feeInputCents);
       if (!Number.isFinite(fee) || fee <= 0) {
         setActiveModal(null);
+        setAddOnMinutesManual(false);
         return;
       }
       const safeCount = clampBatchCount(count);
@@ -1521,11 +1734,16 @@ export default function DeliveryDashboard() {
       const fees = provided ?? splitFeeAcrossOrders(fee, safeCount);
       setAddOnFees(null);
       const acceptedAt = Date.now();
-      // 加單時若 HUD 有填分鐘數，那是使用者自己填的 → 標成 manual；否則沿用目前的來源。
+      // 加單時若明確手動修改分鐘（或 HUD 帶入分鐘），標成 manual；否則依目前自動來源。
       const addMinutes = (Number(hudMinutes) || 0) > 0 ? Number(hudMinutes) : (Number(estTimeInput || 0) || 20);
-      const addSource: EstimateSource = (Number(hudMinutes) || 0) > 0
-        ? 'manual'
-        : normalizeEstimateSource(estTimeSource);
+      const addSource: EstimateSource =
+        minutesManual === true
+          ? 'manual'
+          : minutesManual === false
+            ? 'history'
+            : (Number(hudMinutes) || 0) > 0
+              ? 'manual'
+              : normalizeEstimateSource(estTimeSource);
       const added: Order[] = fees.map((item) =>
         createOrder({
           fee: item,
@@ -1538,15 +1756,11 @@ export default function DeliveryDashboard() {
       );
       const nextOrders = [...orders, ...added];
       setOrders(nextOrders);
-      /*
-       * 用 sync_state 而不是 add_order：add_order 由原生自己產生 UUID，
-       * 前後端就是兩組不同 id，之後任何一次快照合併都會對不上
-       * （feeSplit 標記消失、同一單變兩筆）。sync_state 沿用前端的 id。
-       */
       syncEngineOrders(nextOrders, currentLegIndex);
       setActiveModal(null);
+      setAddOnMinutesManual(false);
     },
-    [currentLegIndex, estTimeInput, orders, syncEngineOrders]
+    [addOnFees, currentLegIndex, estTimeInput, estTimeSource, orders, settings.feeInputCents, syncEngineOrders]
   );
 
   const handleDeliverOrder = useCallback(
@@ -1667,8 +1881,11 @@ export default function DeliveryDashboard() {
   }, [currentLegIndex, orders, syncEngineOrders]);
 
   const handleNewShift = useCallback(() => {
-    patchData({
-      dayDate: toDateKeyFromDate(new Date()),
+    const nowMs = Date.now();
+    const todayKey = toTaipeiDateKey(nowMs);
+    patchData((prev) => ({
+      dayDate: todayKey,
+      dailySnapshots: syncDailySnapshotsFromRuns(prev.history, prev.dailySnapshots, todayKey, nowMs, 'shift_reset_auto'),
       dayOrders: 0,
       dayTotal: 0,
       onlineSeconds: 0,
@@ -1676,7 +1893,7 @@ export default function DeliveryDashboard() {
       deliverySeconds: 0,
       acceptedOfferCount: 0,
       appearedOfferCount: 0,
-    });
+    }));
   }, [patchData]);
 
   const handleClearPerformance = useCallback(() => {
@@ -1738,8 +1955,65 @@ export default function DeliveryDashboard() {
     [patchData, rules],
   );
   const handleDeleteRun = useCallback((runId: string) => {
-    setData((prev) => ({ ...prev, history: prev.history.filter((run) => run.id !== runId) }));
-  }, []);
+    patchData((prev) => ({ history: prev.history.filter((run) => run.id !== runId) }));
+  }, [patchData]);
+
+  const handleExportBackupJson = useCallback(async () => {
+    const todayKey = toTaipeiDateKey(Date.now());
+    const content = buildBackupJson(APP_VERSION, {
+      vehicles: data.vehicles,
+      activeVehicleId: data.activeVehicleId,
+      history: data.history,
+      dailySnapshots: data.dailySnapshots,
+      monthlyMaintenanceCosts: data.monthlyMaintenanceCosts,
+      settings: data.settings,
+      messageTemplates: data.messageTemplates,
+    });
+    const fileName = buildBackupFileName(todayKey);
+    const result = await CsvExport.exportCsv({ filename: fileName, content });
+    if (!result.success && typeof window !== 'undefined') {
+      const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = fileName;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    }
+  }, [data]);
+
+  const handleImportBackupJson = useCallback(
+    (rawText: string): { ok: boolean; message: string } => {
+      const parsed = parseBackupJson(rawText);
+      if (!parsed.ok) return { ok: false, message: parsed.reason };
+      const nowMs = Date.now();
+      const todayKey = toTaipeiDateKey(nowMs);
+      patchData((prev) => {
+        const mergedHistory = mergeHistoryRuns(prev.history, parsed.history, 500);
+        const mergedSnapshots = syncDailySnapshotsFromRuns(
+          mergedHistory,
+          mergeDailySnapshots(prev.dailySnapshots, parsed.dailySnapshots),
+          todayKey,
+          nowMs
+        );
+        const todayStats = summarizeDay(mergedHistory as Run[], todayKey);
+        return {
+          history: mergedHistory,
+          dailySnapshots: mergedSnapshots,
+          monthlyMaintenanceCosts: { ...prev.monthlyMaintenanceCosts, ...parsed.monthlyMaintenanceCosts },
+          dayDate: todayKey,
+          dayOrders: todayStats.orderCount,
+          dayTotal: todayStats.grossIncome,
+          ...(parsed.messageTemplates ? { messageTemplates: parsed.messageTemplates } : {}),
+        };
+      });
+      return {
+        ok: true,
+        message: `已匯入 ${parsed.history.length} 筆戰績與 ${parsed.dailySnapshots.length} 筆每日快照（已自動去重合併）。`,
+      };
+    },
+    [patchData]
+  );
 
   const handleExportCSV = useCallback(async () => {
     const built = buildHistoryCsv(data.history);
@@ -1806,6 +2080,11 @@ export default function DeliveryDashboard() {
     setEstTimeInput(value);
     setEstTimeSource(nextSourceOnTypedInput(value, autoEstimateMinutesRef.current));
   }, []);
+
+  /** 點擊估時來源膠囊：在「平台時間／手動設定」間切換（讓使用者能明確標記平台實際顯示的 ETA）。 */
+  const handleToggleEstTimeSource = useCallback(() => {
+    setEstTimeSource((prev) => (prev === 'platform' ? 'manual' : 'platform'));
+  }, []);
   /** 跑單結束後的「回到待機」計時器；開始新趟時要取消它。 */
   const resetRunTimerRef = useRef<number | null>(null);
   /** 已結算過的趟次鍵（runStartTime）：防止同一趟被重複寫入戰績。 */
@@ -1817,8 +2096,10 @@ export default function DeliveryDashboard() {
    */
   const forceHudSyncRef = useRef<() => void>(() => {});
   const hudShownRef = useRef(false);
-  const hudSeedBase = useMemo<Omit<HudPayloadSeed, 'hudPayloadSeq'>>(
-    () => ({
+  const hudSeedBase = useMemo<Omit<HudPayloadSeed, 'hudPayloadSeq'>>(() => {
+    const snapNow = Date.now();
+    const initialRunElapsed = appState === 'running' && runStartTime ? Math.max(0, (snapNow - runStartTime) / 1000) : 0;
+    return {
       mode: hudMode,
       hudState: appState === 'running' ? 'running' : 'idle',
       activeOrderId: activeOrder?.id,
@@ -1832,59 +2113,54 @@ export default function DeliveryDashboard() {
       idleInputMode: 'overlay_input',
       idleEvalLevel: idleEval.level,
       runningEvalLevel: idleEval.level,
-      runElapsedSeconds,
+      // 背景跑單期間改由原生 HudOverlayService.tickHudClock() 每秒自走計時，
+      // 這裡只在狀態／訂單／設定變化時帶入當下基準秒數，不再每秒喚醒 startForegroundService。
+      runElapsedSeconds: initialRunElapsed,
       projectedTotalSeconds: plannedMinutes * 60,
       variableCostPerKm,
       currentLeg: currentLegIndex + 1,
       totalLegs: Math.max(1, orders.length || batchCount),
-      // HUD 加單面板：常用店 chips 與店家係數（原生端要跟主頁同一套估時）。
-      commonStores: [...COMMON_STORES],
-      storeRatios: Object.fromEntries(
-        COMMON_STORES.map((prefix) => [prefix, STORE_TIME_RATIO[prefix]?.ratio ?? 1]),
-      ),
-      storeSamples: Object.fromEntries(
-        COMMON_STORES.map((prefix) => [prefix, STORE_TIME_RATIO[prefix]?.orders ?? 0]),
-      ),
-      // 金額輸入規則：末兩位為分（HUD 數字鍵要跟主頁同一條規則）。
       feeInputCents: settings.feeInputCents,
-      // HUD 加單建議的門檻（使用者指定 4.1 元/分）。
       targetPerMinute,
       addOnTargetPerMinute: settings.addOnTargetPerMinute,
       hudOpacityPercent: settings.hudOpacityPercent,
       dilutionTolerance: settings.addOnDilutionPercent / 100,
-      // JS 被凍結時，原生靠這三個值自己更新「本單已服務時間」與「本單法定金額」。
       legAcceptedAt: appState === 'running' && activeOrder
         ? (activeOrder.acceptedAt ?? activeOrder.startTime ?? 0)
         : 0,
       legalPerMinute: rules.legalPerMinuteRate,
       legalFloor: rules.legalMinBasicRewardPerOrder,
+      engineRevision,
       feeValue: appState === 'running' ? totalPlannedFee : feeValue,
       distanceKmValue: runDistanceKm,
       multiplierValue: Number(multiplier.toFixed(2)),
-    }),
-    [
-      hudMode,
-      activeOrder?.id,
-      hudAutoSimplified,
-      appState,
-      settings.hudSizePercent,
-      hudLayout,
-      idleEval.level,
-      runElapsedSeconds,
-      plannedMinutes,
-      variableCostPerKm,
-      currentLegIndex,
-      orders.length,
-      batchCount,
-      totalPlannedFee,
-      feeValue,
-      runDistanceKm,
-      rules,
-      multiplier,
-      rules,
-      targetPerMinute,
-    ]
-  );
+    };
+  }, [
+    hudMode,
+    activeOrder,
+    hudAutoSimplified,
+    appState,
+    settings.hudSizePercent,
+    settings.feeInputCents,
+    settings.addOnTargetPerMinute,
+    settings.hudOpacityPercent,
+    settings.addOnDilutionPercent,
+    hudLayout,
+    idleEval.level,
+    runStartTime,
+    plannedMinutes,
+    variableCostPerKm,
+    currentLegIndex,
+    orders.length,
+    batchCount,
+    totalPlannedFee,
+    feeValue,
+    runDistanceKm,
+    rules,
+    multiplier,
+    targetPerMinute,
+    engineRevision,
+  ]);
 
   // 待機草稿的效率：報價 ÷ 預估分鐘（沒填時間就 0，畫面顯示 $0，不亂補 20 分）。
   const draftCpm = estMinutes > 0 ? feeValue / estMinutes : 0;
@@ -1900,14 +2176,17 @@ export default function DeliveryDashboard() {
     return `法定下限 ${minimum} · 已達標`;
   }, [idleEval]);
 
-  const hudDisplay = useMemo(
-    () => ({
-      runTime: formatStopwatch(runElapsedSeconds),
-      // 待機時用「草稿」算效率（報價 ÷ 預估分鐘）；跑單中才用實際累計。
+  const hudDisplay = useMemo(() => {
+    const snapNow = Date.now();
+    const snapRunElapsed = appState === 'running' && runStartTime ? Math.max(0, (snapNow - runStartTime) / 1000) : 0;
+    const snapLegElapsed = appState === 'running' && activeOrder
+      ? Math.max(0, (snapNow - (activeOrder.acceptedAt || activeOrder.startTime || runStartTime || snapNow)) / 1000)
+      : 0;
+    return {
+      runTime: formatStopwatch(snapRunElapsed),
       timeEfficiency: String(Math.round(appState === 'running' ? globalCpm : draftCpm)),
       distanceEfficiency: String(Math.round((appState === 'running' ? globalCpm : draftCpm) * 60)),
       distanceKm: runDistanceKm.toFixed(1),
-      // 待機（尚未開始）時不顯示上一趟的金額：沒有草稿就顯示「--」。
       feeText: appState === 'running'
         ? `$${totalPlannedFee.toFixed(0)}`
         : feeValue > 0
@@ -1919,80 +2198,65 @@ export default function DeliveryDashboard() {
           ? `${batchCount} 單`
           : '待命',
       estimatedKmText: idleEval.estimatedKm > 0 ? idleEval.estimatedKm.toFixed(1) : '--',
-      // 完整版 HUD 以「眼前這一單」為主：第幾單、本單已服務時間、本單報價、本單試算；
-      // 整趟的金額與時間退到次要一行。
       legText: appState === 'running'
         ? `第 ${Math.min(currentLegIndex + 1, orders.length)} / ${orders.length} 單`
         : feeValue > 0
           ? `${batchCount} 單`
           : '待命',
-      legElapsedText: appState === 'running'
-        ? formatStopwatch(
-            Math.max(0, (now - (activeOrder?.acceptedAt || activeOrder?.startTime || runStartTime || now)) / 1000)
-          )
-        : '--',
+      legElapsedText: appState === 'running' ? formatStopwatch(snapLegElapsed) : '--',
       legFeeText: appState === 'running'
         ? (activeOrder && activeOrder.fee > 0 ? `$${activeOrder.fee.toFixed(2)}` : '本單報價待補')
         : feeValue > 0
           ? `$${feeValue.toFixed(2)}`
           : '--',
       legTrialText: appState === 'running' && activeOrder
-        ? `本單試算 $${minimumBasicRewardForOrder(
-            Math.max(0, (now - (activeOrder.acceptedAt || activeOrder.startTime || runStartTime || now)) / 1000),
-            rules
-          ).toFixed(2)}`
+        ? `本單試算 $${minimumBasicRewardForOrder(snapLegElapsed, rules).toFixed(2)}`
         : '',
-      // HUD 大字＝實際金額（從 45 元起、隨服務時間往上加）；預估金額退到第二行。
       legActualText: appState === 'running' && activeOrder
-        ? `$${minimumBasicRewardForOrder(
-            Math.max(0, (now - (activeOrder.acceptedAt || activeOrder.startTime || runStartTime || now)) / 1000),
-            rules
-          ).toFixed(2)}`
+        ? `$${minimumBasicRewardForOrder(snapLegElapsed, rules).toFixed(2)}`
         : '--',
       legEstimateText: appState === 'running' && activeOrder && activeOrder.fee > 0
         ? `預估 $${activeOrder.fee.toFixed(2)}`
         : '',
-      // 本單預估分鐘（平台）與模型預估。
       legEstMinutes: appState === 'running' && activeOrder ? Math.max(1, activeOrder.estTime) : 0,
-      /*
-       * 模型預估＝金額帶的實際分鐘 P80（2026-11-23 使用者指定）。
-       * 例：45 元 → 14 分、110 元 → 28 分，直接來自 816 筆報酬明細，
-       * 不是用「金額 ÷ 4.0833」回推的公式值（公式值只是平台地板的換算）。
-       */
+      legEstSource: appState === 'running' && activeOrder ? normalizeEstimateSource(activeOrder.estTimeSource) : 'history',
       legModelMinutes: appState === 'running' && activeOrder && activeOrder.fee > 0
         ? estimateP80Minutes(activeOrder.fee)
         : 0,
-      // 同一組 P80 也用來當 HUD 的落後警示門檻。
       legP80Minutes: appState === 'running' && activeOrder && activeOrder.fee > 0
         ? estimateP80Minutes(activeOrder.fee)
         : 0,
-      runTotalText: appState === 'running' ? `整趟 $${totalPlannedFee.toFixed(2)}` : '',      isLastLeg,
-      // HUD 端的操作安全與便利性：
-      // - confirmLongPress：設定頁的「長按確認」要對 HUD 生效（避免騎車誤觸完成）
+      legP90Minutes: appState === 'running' && activeOrder && activeOrder.fee > 0
+        ? estimateP90Minutes(activeOrder.fee)
+        : 0,
+      runTotalText: appState === 'running' ? `整趟 $${totalPlannedFee.toFixed(2)}` : '',
+      isLastLeg,
       confirmLongPress: settings.longPressConfirmEnabled,
-      // 雙向草稿：主頁填到一半切到 HUD，編輯器直接接續同一組金額／分鐘／單數。
       editorAmount: feeInput,
       editorMinutes: estTimeInput,
+      editorMinutesSource: estTimeSource,
       editorCount: batchCount,
-    }),
-    [
-      appState,
-      batchCount,
-      currentLegIndex,
-      draftCpm,
-      estTimeInput,
-      feeInput,
-      feeValue,
-      globalCpm,
-      idleEval.estimatedKm,
-      isLastLeg,
-      orders.length,
-      runDistanceKm,
-      runElapsedSeconds,
-      settings.longPressConfirmEnabled,
-      totalPlannedFee,
-    ]
-  );
+    };
+  }, [
+    activeOrder,
+    appState,
+    batchCount,
+    currentLegIndex,
+    draftCpm,
+    estTimeInput,
+    estTimeSource,
+    feeInput,
+    feeValue,
+    globalCpm,
+    idleEval.estimatedKm,
+    isLastLeg,
+    orders.length,
+    rules,
+    runDistanceKm,
+    runStartTime,
+    settings.longPressConfirmEnabled,
+    totalPlannedFee,
+  ]);
 
   forceHudSyncRef.current = () => {
     hudSeqRef.current += 1;
@@ -2009,21 +2273,33 @@ export default function DeliveryDashboard() {
     // 仍由 WebView 端的 visibilitychange（isBackground）驅動；若實測發現背景時
     // WebView 被凍結導致浮窗沒出現，再改走 A2（由原生保存狀態並自行顯示）。
     if (!settings.hudEnabled || !hudPermission || !isBackground) {
-      /*
-       * 無條件收掉浮窗。
-       * 原本只在 hudShownRef 為 true 時才呼叫 hideHud()，於是「App 重開／回到前景」時
-       * 上一次留下的浮窗會蓋在自己的主畫面上（實測：HUD 疊在算單頁上方）。
-       */
       hudShownRef.current = false;
+      hudDictionariesSentRef.current = false;
       void hideHud().catch(() => {});
       return;
     }
     hudShownRef.current = true;
     hudSeqRef.current += 1;
-    void updateHud(buildHudUpdatePayload(
-      { ...hudSeedBase, hudPayloadSeq: hudSeqRef.current },
-      hudDisplay
-    )).then(() => setHudError(false)).catch(() => setHudError(true));
+    const includeDictionaries = !hudDictionariesSentRef.current;
+    hudDictionariesSentRef.current = true;
+    const seedWithDicts: HudPayloadSeed = {
+      ...hudSeedBase,
+      hudPayloadSeq: hudSeqRef.current,
+      ...(includeDictionaries
+        ? {
+            commonStores: [...COMMON_STORES],
+            storeRatios: Object.fromEntries(
+              COMMON_STORES.map((prefix) => [prefix, STORE_TIME_RATIO[prefix]?.ratio ?? 1])
+            ),
+            storeSamples: Object.fromEntries(
+              COMMON_STORES.map((prefix) => [prefix, STORE_TIME_RATIO[prefix]?.orders ?? 0])
+            ),
+          }
+        : {}),
+    };
+    void updateHud(buildHudUpdatePayload(seedWithDicts, hudDisplay))
+      .then(() => setHudError(false))
+      .catch(() => setHudError(true));
   }, [hydrated, hudDisplay, hudPermission, settings.hudEnabled, hudSeedBase, isBackground]);
 
   // Read one action per interval so the next action sees the committed React state.
@@ -2051,7 +2327,7 @@ export default function DeliveryDashboard() {
         inFlight = false;
       }
     };
-    const timer = window.setInterval(() => void pump(), 350);
+    const timer = window.setInterval(() => void pump(), 2500);
     // A1 之後 HUD 只在背景顯示，此時 WebView 的計時器會被系統節流，
     // 只靠 350ms 輪詢會讓「按了 HUD 卻要等好幾秒」甚至誤觸 4 秒無回應提示。
     // 原生每次 pushAction 都會廣播 hudEvent，收到就立刻抽一次（輪詢僅作備援）。
@@ -2090,13 +2366,15 @@ export default function DeliveryDashboard() {
         subscription = handle as { remove: () => Promise<void> | void };
       })
       .catch(() => {});
-    void getEngineSnapshot()
+    // 啟動時先排空原生 outbox（背景連跑未落帳的趟次），再同步目前快照。
+    void drainPendingEngineRuns()
+      .then(() => getEngineSnapshot())
       .then((snapshot) => adoptEngineSnapshot(snapshot))
       .catch(() => {});
     return () => {
       void subscription?.remove();
     };
-  }, [hydrated, adoptEngineSnapshot]);
+  }, [hydrated, adoptEngineSnapshot, drainPendingEngineRuns]);
 
   useEffect(() => {
     if (!isAndroidNative()) return;
@@ -2105,17 +2383,19 @@ export default function DeliveryDashboard() {
       setIsBackground(!isActive);
       if (isActive) {
         void refreshHudPermission().catch(() => setHudError(true));
-        /*
-         * 不再在回前景時補送 payload（#10）：updateHud 會讓原生 applyPayload → showOverlay，
-         * 等於「回到主程式先把浮窗畫出來，再被 hideHud 收掉」，實測會殘留一層浮窗蓋在介面上。
-         * 休眠狀態由 stopService/下一次背景 payload 自然清掉。
-         */
+        const nextKey = toTaipeiDateKey(Date.now());
+        if (nextKey) setTodayDateKey((prev) => (prev === nextKey ? prev : nextKey));
+        // 回前景時主動排空原生 outbox 並拉取最新引擎快照，避免背景凍結期間漏接廣播。
+        void drainPendingEngineRuns()
+          .then(() => getEngineSnapshot())
+          .then((snapshot) => adoptEngineSnapshot(snapshot))
+          .catch(() => {});
       }
     });
     return () => {
       void listener.then((handle) => handle.remove());
     };
-  }, [refreshHudPermission]);
+  }, [adoptEngineSnapshot, drainPendingEngineRuns, refreshHudPermission]);
 
   useEffect(() => {
     const enabled = shouldScheduleAutoSimplify({
@@ -2136,7 +2416,7 @@ export default function DeliveryDashboard() {
     if (hudAutoSimplified) return;
     const timer = window.setTimeout(() => setHudAutoSimplified(true), settings.hudAutoSimplifySeconds * 1000);
     return () => window.clearTimeout(timer);
-  }, [isBackground, settings.hudAutoSimplifySeconds, settings.hudEnabled, settings.hudMode, hudAutoSimplified]);
+  }, [isBackground, settings.hudAutoSimplifySeconds, settings.hudEnabled, settings.hudMode, hudAutoSimplified, hudForcedFull]);
 
   /**
    * HUD 開啟時要求「電池不受限制」。
@@ -2317,6 +2597,12 @@ export default function DeliveryDashboard() {
       setSaveStatus('error');
       return;
     }
+    if (pendingAckRunKeysRef.current.length > 0) {
+      const keysToAck = pendingAckRunKeysRef.current.splice(0);
+      for (const runKey of keysToAck) {
+        void ackPendingRun(runKey);
+      }
+    }
     setSaveStatus('idle');
     const finalize = pendingFinalizeRef.current;
     if (finalize) {
@@ -2326,8 +2612,14 @@ export default function DeliveryDashboard() {
   }, []);
 
   // ------------------------------------------------------------------- render
-  const dayOrders = data.dayOrders;
-  const dayTotal = data.dayTotal;
+  // 單一事實來源：首頁與戰績頁統一由 Asia/Taipei 的 todayDateKey 聚合今日單數與收入，
+  // 跨午夜、編輯、刪除與復原一律自動同步，不再使用易過期的獨立計數器。
+  const todaySummary = useMemo(
+    () => summarizeDay(data.history as Run[], todayDateKey),
+    [data.history, todayDateKey]
+  );
+  const dayOrders = todaySummary.orderCount;
+  const dayTotal = todaySummary.grossIncome;
 
   return (
     <div className="app-shell bg-background">
@@ -2377,6 +2669,7 @@ export default function DeliveryDashboard() {
             estTimeInput={estTimeInput}
             setEstTimeInput={handleEstTimeInputChange}
             estTimeSource={estTimeSource}
+            onToggleEstTimeSource={handleToggleEstTimeSource}
             lowFeeWarning={idleEval.lowFeeWarning}
             evalConfig={evalConfig}
             perMinute={draftCpm}
@@ -2478,9 +2771,12 @@ export default function DeliveryDashboard() {
           />
         )}
 
-        {tab === 'history' && (
+        {tab === 'history' && data.history.length > 0 && (
           <Card className="mb-3 border-border bg-card">
             <CardContent className="space-y-1 p-3 text-xs">
+              <p className="text-[11px] font-bold text-foreground/80">
+                全部留存紀錄對照（共 {data.history.length} 趟）
+              </p>
               <p className="flex flex-wrap justify-between gap-2">
                 <span className="text-muted-foreground">預估報酬合計（平台下單時顯示）</span>
                 <span className="font-bold tabular-nums">{'$' + periodSummary.estimated.toFixed(2)}</span>
@@ -2515,6 +2811,10 @@ export default function DeliveryDashboard() {
             handleExportCSV={() => {
               void handleExportCSV();
             }}
+            handleExportBackupJson={() => {
+              void handleExportBackupJson();
+            }}
+            handleImportBackupJson={handleImportBackupJson}
             handleNewShift={handleNewShift}
             handleUpdateRun={handleUpdateRun}
             handleUpdateOrderFee={handleUpdateOrderFee}
@@ -2613,7 +2913,13 @@ export default function DeliveryDashboard() {
       )}
 
       {activeModal === 'addOn' && (
-        <Modal title="夾單" onClose={() => setActiveModal(null)}>
+        <Modal
+          title="夾單"
+          onClose={() => {
+            setActiveModal(null);
+            setAddOnMinutesManual(false);
+          }}
+        >
           <div className="space-y-3">
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">夾單金額</Label>
@@ -2623,30 +2929,37 @@ export default function DeliveryDashboard() {
                 value={addOnDraft.feeInput}
                 onChange={(event) => {
                   const feeText = maskMoneyInput(event.target.value, settings.feeInputCents);
-                  // 夾單金額一改，預估時間就用專法費率自動重算（45 元＝11 分起）。
+                  // 夾單金額一改，只有未手動覆寫分鐘時才自動重算（人工優先）。
                   const estimated = estimateMinutesFromFee(parseFeeInput(feeText, settings.feeInputCents), rules);
                   setAddOnDraft((prev) => ({
                     ...prev,
                     feeInput: feeText,
-                    minutes: estimated > 0 ? String(estimated) : prev.minutes,
+                    minutes: !addOnMinutesManual && estimated > 0 ? String(estimated) : prev.minutes,
                   }));
                 }}
                 placeholder="輸入金額"
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">預估時間（分）</Label>
+              <Label className="text-xs font-semibold">
+                預估時間（分）
+                <span className={`ml-1.5 text-[10px] ${addOnMinutesManual ? 'text-amber-300' : 'text-muted-foreground'}`}>
+                  {addOnMinutesManual ? '手動設定' : '歷史參考'}
+                </span>
+              </Label>
               <Input
                 type="tel"
                 inputMode="numeric"
                 value={addOnDraft.minutes}
-                onChange={(event) =>
-                  setAddOnDraft((prev) => ({ ...prev, minutes: event.target.value.replace(/[^0-9]/g, "") }))
-                }
+                onChange={(event) => {
+                  const cleaned = event.target.value.replace(/[^0-9]/g, '');
+                  setAddOnMinutesManual(cleaned.trim().length > 0);
+                  setAddOnDraft((prev) => ({ ...prev, minutes: cleaned }));
+                }}
                 placeholder="11"
               />
               <p className="text-[11px] text-muted-foreground">
-                自動依金額估算（{describeTimeEstimateBasis(rules)}），可手動改。模型預估 {estimateP80Minutes(parseFeeInput(addOnDraft.feeInput, settings.feeInputCents))} 分（你 816 筆明細的 P80）。
+                自動依金額估算（{describeTimeEstimateBasis(rules)}），手動改後不隨金額覆蓋。模型預估 {estimateP80Minutes(parseFeeInput(addOnDraft.feeInput, settings.feeInputCents))} 分（你 816 筆明細的 P80）。
               </p>
             </div>
 
@@ -2684,7 +2997,7 @@ export default function DeliveryDashboard() {
             </div>
             <Button
               className="h-11 w-full rounded-xl font-black"
-              onClick={() => handleAddOnConfirm(addOnDraft.feeInput, addOnDraft.count, null, Number(addOnDraft.minutes) || 11)}
+              onClick={() => handleAddOnConfirm(addOnDraft.feeInput, addOnDraft.count, null, Number(addOnDraft.minutes) || 11, addOnMinutesManual)}
             >
               確認夾單
             </Button>

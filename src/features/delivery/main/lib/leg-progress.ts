@@ -1,4 +1,5 @@
 import type { Order } from '../types';
+import { normalizeEstimateSource } from './estimate-source';
 
 /**
  * 站點（leg）推進的純邏輯。
@@ -97,6 +98,7 @@ export interface EngineOrderPayload {
   acceptedAt: number;
   status: Order['status'];
   actualSeconds: number;
+  estTimeSource: 'platform' | 'history' | 'manual';
 }
 
 export interface EngineSyncPayload {
@@ -130,6 +132,7 @@ export function buildSyncStatePayload(
       acceptedAt: order.acceptedAt || order.startTime || 0,
       status: order.status,
       actualSeconds: Math.max(0, Math.round(order.actualDuration || 0)),
+      estTimeSource: normalizeEstimateSource(order.estTimeSource),
     })),
   };
 }

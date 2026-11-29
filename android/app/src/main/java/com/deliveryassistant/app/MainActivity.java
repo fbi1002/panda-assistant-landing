@@ -27,6 +27,9 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.webkit.WebViewAssetLoader;
 
 import org.json.JSONArray;
@@ -81,9 +84,29 @@ public class MainActivity extends AppCompatActivity {
 
         handleDebugIntent(getIntent());
 
+        if (isDebuggable()) {
+            WebView.setWebContentsDebuggingEnabled(true);
+        }
 
+        // Android 15 (targetSdk 35) 預設強制 Edge-to-Edge，用深色容器套用系統列安全邊距，
+        // 避免狀態列（時間／電量）重疊壓在 WebView 頂部標題與底部導覽列上。
+        android.widget.FrameLayout rootContainer = new android.widget.FrameLayout(this);
+        rootContainer.setBackgroundColor(android.graphics.Color.parseColor("#171318"));
         webView = new WebView(this);
-        setContentView(webView);
+        webView.setBackgroundColor(android.graphics.Color.parseColor("#171318"));
+        rootContainer.addView(webView, new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer, (view, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars()
+                            | WindowInsetsCompat.Type.displayCutout()
+                            | WindowInsetsCompat.Type.ime());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
+        setContentView(rootContainer);
+        ViewCompat.requestApplyInsets(rootContainer);
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -164,7 +187,7 @@ public class MainActivity extends AppCompatActivity {
      * 否則 adb 對「已經在跑的 Activity」送 extra 時（只會走 onNewIntent）會完全沒反應。
      */
     private void handleDebugIntent(Intent intent) {
-        if (intent == null) return;
+        if (!isDebuggable() || intent == null) return;
         if (intent.getBooleanExtra("engineSelfTest", false)) {
             DeliveryEngineSelfTest.run(this);
         }
@@ -483,6 +506,19 @@ public class MainActivity extends AppCompatActivity {
                 resolveBridge(id, true, json);
                 return;
             }
+            case "listPendingRuns": {
+                // 取出背景期間尚未被前端確認寫入 localStorage 的已完成趟次（outbox）。
+                String json = DeliveryEngine.get(this).listPendingRuns().toString();
+                resolveBridge(id, true, json);
+                return;
+            }
+            case "ackPendingRun": {
+                org.json.JSONObject ackArgs = new org.json.JSONObject(argsJson == null ? "{}" : argsJson);
+                String runKey = ackArgs.optString("runKey", "");
+                boolean removed = DeliveryEngine.get(this).ackPendingRun(runKey);
+                resolveBridge(id, true, "{\"ok\":" + removed + "}");
+                return;
+            }
             case "resetEngine": {
                 DeliveryEngine.get(this).reset(null);
                 // 通知 HUD 把畫面打回待命（否則會留著舊的「完成配送」）。
@@ -529,7 +565,11 @@ public class MainActivity extends AppCompatActivity {
     private void exportCsv(String id, String argsJson) {
         try {
             JSONObject args = new JSONObject(argsJson == null ? "{}" : argsJson);
-            String fileName = args.optString("filename", "接單輔助程式_戰績匯出.csv");
+            String rawFileName = args.optString("filename", "接單輔助程式_戰績匯出.csv");
+            String fileName = new File(rawFileName).getName();
+            if (fileName.isEmpty() || ".".equals(fileName) || "..".equals(fileName)) {
+                fileName = "接單輔助程式_戰績匯出.csv";
+            }
             String content = args.optString("content", "");
             File dir = getExternalFilesDir(null);
             if (dir == null) {

@@ -1,0 +1,125 @@
+name: CI - Web & Android Verification
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-quality:
+    name: Web Typecheck, Lint, Unit Tests & Export
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify version & encoding alignment
+        run: |
+          npm run check:version
+          npm run check:encoding
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      - name: ESLint check
+        run: npm run lint
+
+      - name: Unit tests (node:test via tsx)
+        run: npm run test:hud
+
+      - name: Build Next.js static export & sync Android assets
+        run: |
+          npm run build
+          node scripts/android-sync.mjs
+
+      - name: Upload synced Android web assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: synced-android-assets
+          path: android/app/src/main/assets/public
+          retention-days: 3
+
+  android-build:
+    name: Android Debug APK Build
+    needs: web-quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download synced web assets
+        uses: actions/download-artifact@v4
+        with:
+          name: synced-android-assets
+          path: android/app/src/main/assets/public
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew || true
+          gradle --no-daemon assembleDebug || ./gradlew --no-daemon assembleDebug
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
+
+  android-emulator-e2e:
+    name: Android Emulator WebView & HUD E2E (KVM)
+    needs: android-build
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download Debug APK
+        uses: actions/download-artifact@v4
+        with:
+          name: app-debug-apk
+          path: android/app/build/outputs/apk/debug
+
+      - name: Enable KVM permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run Emulator Self-Test & E2E
+        uses: reactivecircus/android-emulator-runner@v4
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          gpu: swiftshader_indirect
+          ram-size: 4G
+          disk-size: 4G
+          script: |
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -n com.deliveryassistant.app/.MainActivity --ez engineSelfTest true
+            sleep 4
+            adb logcat -d -s DeliveryEngineTest | grep -q "DeliveryEngine selftest PASS"
+            node scripts/local-emulator-qa.mjs --rounds 1 --no-local-llm

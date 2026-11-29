@@ -125,6 +125,16 @@ export interface HudBasePayload {
   legAcceptedAt?: number;
   legalPerMinute?: number;
   legalFloor?: number;
+  /** 前端最近採用的原生引擎版本號（防遲到舊 payload 把已待機的 HUD 拉回跑單中）。 */
+  engineRevision?: number;
+  commonStores?: string[];
+  storeRatios?: Record<string, number>;
+  storeSamples?: Record<string, number>;
+  feeInputCents?: boolean;
+  targetPerMinute?: number;
+  addOnTargetPerMinute?: number;
+  hudOpacityPercent?: number;
+  dilutionTolerance?: number;
   feeValue: number;
   distanceKmValue: number;
   multiplierValue: number;
@@ -151,6 +161,12 @@ export interface HudUpdatePayload extends HudBasePayload {
   legActualText?: string;
   /** 預估金額（第二行）。 */
   legEstimateText?: string;
+  /** 本單預估分鐘（平台／手動／歷史）與來源、模型 P80/P90 分鐘。 */
+  legEstMinutes?: number;
+  legEstSource?: string;
+  legModelMinutes?: number;
+  legP80Minutes?: number;
+  legP90Minutes?: number;
   /** 整趟金額（次要行）。 */
   runTotalText?: string;
   isLastLeg: boolean;
@@ -160,6 +176,7 @@ export interface HudUpdatePayload extends HudBasePayload {
   /** 雙向草稿：主頁目前的金額／預估分鐘／單數，HUD 編輯器開啟時接續。 */
   editorAmount?: string;
   editorMinutes?: string;
+  editorMinutesSource?: string;
   editorCount?: number;
 }
 
@@ -190,6 +207,13 @@ export interface HudAction {
   orderId?: string;
 }
 
+/** 原生 SQLite outbox 內待前端落帳的已完成趟次。 */
+export interface PendingEngineRun {
+  runKey: string;
+  payload: unknown;
+  createdAt: number;
+}
+
 /** HudOverlay plugin 介面。 */
 export interface HudOverlayPlugin {
   showHud: (payload: HudShowPayload) => Promise<void>;
@@ -204,6 +228,10 @@ export interface HudOverlayPlugin {
   requestBatteryExemption: () => Promise<{ ignoring: boolean }>;
   /** 讀取原生配送狀態機快照（唯一真相）。 */
   getEngineSnapshot: () => Promise<unknown>;
+  /** 取出背景期間尚未落帳的已完成趟次（outbox）。 */
+  listPendingRuns: () => Promise<PendingEngineRun[]>;
+  /** 確認前端已成功寫入 localStorage，從原生 outbox 移除該趟次。 */
+  ackPendingRun: (args: { runKey: string }) => Promise<{ ok: boolean }>;
   /** 測試可觀測性：把事件寫進 logcat（tag=JsEvent）。 */
   reportEvent: (args: { name: string; detail?: string }) => Promise<unknown>;
   /** 送命令進原生狀態機（action + payload + commandId）。 */
@@ -227,6 +255,8 @@ const browserHudOverlay: HudOverlayPlugin = {
   requestOverlayPermission: () => Promise.resolve({ granted: false }),
   requestBatteryExemption: () => Promise.resolve({ ignoring: false }),
   getEngineSnapshot: () => Promise.resolve(null),
+  listPendingRuns: () => Promise.resolve([]),
+  ackPendingRun: () => Promise.resolve({ ok: false }),
   reportEvent: () => Promise.resolve(null),
   runEngineCommand: () => Promise.resolve(null),
   resetEngine: () => Promise.resolve(null),
@@ -270,6 +300,27 @@ export const getEngineSnapshot = async (): Promise<unknown> => {
     return await getHudOverlay().getEngineSnapshot();
   } catch {
     return null;
+  }
+};
+
+/** 取出原生 outbox 中待落帳的已完成趟次；瀏覽器或失敗時回空陣列。 */
+export const listPendingRuns = async (): Promise<PendingEngineRun[]> => {
+  try {
+    const list = await getHudOverlay().listPendingRuns();
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+};
+
+/** 確認某筆 outbox 已成功落地至 localStorage，通知原生移除。 */
+export const ackPendingRun = async (runKey: string): Promise<boolean> => {
+  if (!runKey) return false;
+  try {
+    const res = await getHudOverlay().ackPendingRun({ runKey });
+    return Boolean(res?.ok);
+  } catch {
+    return false;
   }
 };
 
@@ -477,6 +528,18 @@ export interface HudPayloadSeed {
   variableCostPerKm: number;
   currentLeg: number;
   totalLegs: number;
+  legAcceptedAt?: number;
+  legalPerMinute?: number;
+  legalFloor?: number;
+  engineRevision?: number;
+  commonStores?: string[];
+  storeRatios?: Record<string, number>;
+  storeSamples?: Record<string, number>;
+  feeInputCents?: boolean;
+  targetPerMinute?: number;
+  addOnTargetPerMinute?: number;
+  hudOpacityPercent?: number;
+  dilutionTolerance?: number;
   feeValue: number;
   distanceKmValue: number;
   multiplierValue: number;

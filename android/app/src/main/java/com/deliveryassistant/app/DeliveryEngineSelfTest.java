@@ -28,6 +28,15 @@ public final class DeliveryEngineSelfTest {
         StringBuilder report = new StringBuilder();
         final StringBuilder failures = new StringBuilder();
         DeliveryEngine engine = DeliveryEngine.get(context);
+        java.util.Set<String> preExistingOutboxKeys = new java.util.HashSet<>();
+        try {
+            org.json.JSONArray initialPending = engine.listPendingRuns();
+            for (int i = 0; i < initialPending.length(); i++) {
+                String rk = initialPending.optJSONObject(i).optString("runKey", "");
+                if (!rk.isEmpty()) preExistingOutboxKeys.add(rk);
+            }
+        } catch (Exception ignored) {
+        }
 
         try {
             engine.reset("selftest-reset-1");
@@ -111,12 +120,78 @@ public final class DeliveryEngineSelfTest {
                     String.format(java.util.Locale.US, "%.2f", merged));
             check(failures, report, "12c. 沒有前綴的店回傳 1", Math.abs(engine.mergedStoreRatio("", 0, 1d) - 1d) < 0.001);
 
+            engine.reset("selftest-reset-outbox");
+            JSONObject outboxStart1 = new JSONObject();
+            outboxStart1.put("fee", 75);
+            outboxStart1.put("count", 1);
+            outboxStart1.put("minutes", 25);
+            outboxStart1.put("estTimeSource", "manual");
+            DeliveryEngine.Result r1 = engine.execute("selftest-outbox-start-1", DeliveryEngine.ACTION_START, outboxStart1);
+            check(failures, report, "13a. estTimeSource 保留 manual",
+                    r1.ok && "manual".equals(r1.snapshot.orders.get(0).estTimeSource));
+            DeliveryEngine.Result r1Done = engine.execute("selftest-outbox-done-1", DeliveryEngine.ACTION_COMPLETE, null);
+            String runKey1 = "run-" + r1Done.snapshot.runStartedAt;
+            JSONObject outboxStart2 = new JSONObject();
+            outboxStart2.put("fee", 50);
+            outboxStart2.put("count", 1);
+            outboxStart2.put("minutes", 12);
+            engine.execute("selftest-outbox-start-2", DeliveryEngine.ACTION_START, outboxStart2);
+            org.json.JSONArray pending = engine.listPendingRuns();
+            boolean foundRun1 = false;
+            for (int i = 0; i < pending.length(); i++) {
+                if (runKey1.equals(pending.optJSONObject(i).optString("runKey", ""))) {
+                    foundRun1 = true;
+                    break;
+                }
+            }
+            check(failures, report, "13b. 開第二單後第一單仍在 outbox", foundRun1);
+            engine.ackPendingRun(runKey1);
+            org.json.JSONArray pendingAfterAck = engine.listPendingRuns();
+            boolean stillThere = false;
+            for (int i = 0; i < pendingAfterAck.length(); i++) {
+                if (runKey1.equals(pendingAfterAck.optJSONObject(i).optString("runKey", ""))) {
+                    stillThere = true;
+                    break;
+                }
+            }
+            check(failures, report, "13c. ackPendingRun 後從 outbox 移除", !stillThere);
+
+            // 清理本輪自測在 #5/#9/#12 寫入 completed_runs_outbox 的測試單，避免污染正式戰績
+            org.json.JSONArray postTestPending = engine.listPendingRuns();
+            for (int i = 0; i < postTestPending.length(); i++) {
+                String rk = postTestPending.optJSONObject(i).optString("runKey", "");
+                if (!rk.isEmpty() && !preExistingOutboxKeys.contains(rk)) {
+                    engine.ackPendingRun(rk);
+                }
+            }
+            org.json.JSONArray verifyCleanPending = engine.listPendingRuns();
+            boolean hasLeakedSelfTestOutbox = false;
+            for (int i = 0; i < verifyCleanPending.length(); i++) {
+                String rk = verifyCleanPending.optJSONObject(i).optString("runKey", "");
+                if (!rk.isEmpty() && !preExistingOutboxKeys.contains(rk)) {
+                    hasLeakedSelfTestOutbox = true;
+                    break;
+                }
+            }
+            check(failures, report, "13d. 自測結束後不殘留測試 outbox", !hasLeakedSelfTestOutbox);
+
             engine.reset("selftest-reset-2");
             check(failures, report, "11. 收尾 reset 回 idle",
                     "idle".equals(engine.snapshot().appState));
         } catch (Exception error) {
             failures.append("EXCEPTION: ").append(error).append('\n');
             Log.e(TAG, "selftest exception", error);
+        } finally {
+            try {
+                org.json.JSONArray leftover = engine.listPendingRuns();
+                for (int i = 0; i < leftover.length(); i++) {
+                    String rk = leftover.optJSONObject(i).optString("runKey", "");
+                    if (!rk.isEmpty() && !preExistingOutboxKeys.contains(rk)) {
+                        engine.ackPendingRun(rk);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
         }
 
         String verdict = failures.length() == 0 ? "PASS" : "FAIL";

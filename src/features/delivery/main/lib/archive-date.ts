@@ -1,4 +1,4 @@
-import type { Run } from '../types';
+import type { DailySnapshot, OldRun, Run } from '../types';
 
 /**
  * 戰績「歸日」與單日統計的純函式。
@@ -202,4 +202,116 @@ export function isSameTaipeiDay(aMs: number, bMs: number): boolean {
   const aKey = toTaipeiDateKey(aMs);
   if (aKey === '') return false;
   return aKey === toTaipeiDateKey(bMs);
+}
+
+/**
+ * 統一解析 Run 或 OldRun 的歸日 key（補上 run-<epoch> id 退路）。
+ * HistoryView 與歸檔邏輯共用此規則，確保統計、列表與快照完全同源。
+ */
+export function resolveHistoryRunDateKey(run: Run | OldRun): string {
+  const fromRun = runArchiveDateKey(run as Run);
+  if (fromRun) return fromRun;
+  const rawId = String(run?.id ?? '');
+  if (rawId.startsWith('run-')) {
+    const epoch = Number(rawId.slice(4));
+    if (Number.isFinite(epoch) && epoch > 0) return toTaipeiDateKey(epoch);
+  }
+  return '';
+}
+
+/**
+ * 自動將「過去已完成日期（< todayDateKey）」從 history 歸檔為 DailySnapshot。
+ *
+ * - 只歸檔嚴格早於 todayDateKey 的日期（今日仍在進行中，維持由 live history 即時計算）。
+ * - 若 existingSnapshots 已有更早期（已被 500 筆截斷的）快照，原樣保留不覆蓋。
+ * - 若某個過去日期仍在 history 中，重新聚合 upsert（編輯／修正金額後快照也會同步正確）。
+ */
+export function syncDailySnapshotsFromRuns(
+  runs: readonly (Run | OldRun)[],
+  existingSnapshots: readonly DailySnapshot[],
+  todayDateKey: string,
+  nowMs: number = Date.now(),
+  source: string = 'daily_auto_archive'
+): DailySnapshot[] {
+  const byDate = new Map<string, DailySnapshot>();
+  if (Array.isArray(existingSnapshots)) {
+    for (const snap of existingSnapshots) {
+      if (snap && typeof snap.date === 'string' && snap.date.length >= 10) {
+        byDate.set(snap.date, snap);
+      }
+    }
+  }
+  const grouped = new Map<string, Array<Run | OldRun>>();
+  if (Array.isArray(runs)) {
+    for (const run of runs) {
+      const key = resolveHistoryRunDateKey(run);
+      if (!key || (todayDateKey && key >= todayDateKey)) continue;
+      const bucket = grouped.get(key);
+      if (bucket) bucket.push(run);
+      else grouped.set(key, [run]);
+    }
+  }
+  for (const [dateKey, dayRuns] of grouped.entries()) {
+    let orderCount = 0;
+    let grossIncome = 0;
+    let variableCost = 0;
+    let netProfit = 0;
+    let distanceKm = 0;
+    for (const run of dayRuns) {
+      orderCount += Number.isFinite(Number(run.orderCount)) ? Number(run.orderCount) : 0;
+      grossIncome += Number.isFinite(Number(run.fee)) ? Number(run.fee) : 0;
+      const dist = Number.isFinite(Number(run.distanceKm)) ? Number(run.distanceKm) : 0;
+      const cost = Number.isFinite(Number(run.variableCostTotal)) ? Number(run.variableCostTotal) : 0;
+      distanceKm += dist;
+      variableCost += cost;
+      netProfit += Number.isFinite(Number(run.netProfit)) ? Number(run.netProfit) : (Number(run.fee || 0) - cost);
+    }
+    const prev = byDate.get(dateKey);
+    const roundedOrders = round2(orderCount);
+    const roundedGross = round2(grossIncome);
+    const roundedCost = round2(variableCost);
+    const roundedNet = round2(netProfit);
+    const roundedDist = round2(distanceKm);
+    if (
+      prev &&
+      prev.orderCount === roundedOrders &&
+      prev.grossIncome === roundedGross &&
+      prev.variableCost === roundedCost &&
+      prev.netProfit === roundedNet &&
+      prev.distanceKm === roundedDist
+    ) {
+      continue;
+    }
+    byDate.set(dateKey, {
+      id: prev?.id || `snap-${dateKey}`,
+      date: dateKey,
+      orderCount: roundedOrders,
+      grossIncome: roundedGross,
+      variableCost: roundedCost,
+      netProfit: roundedNet,
+      distanceKm: roundedDist,
+      source: prev?.source || source,
+      createdAt: prev?.createdAt || nowMs,
+      updatedAt: nowMs,
+    });
+  }
+  return Array.from(byDate.values()).sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/**
+ * 過濾出「尚未被當月 live runs 覆蓋到的」每日快照，避免月統計對同一天重複加總。
+ */
+export function filterNonOverlappingSnapshots(
+  liveRuns: readonly (Run | OldRun)[],
+  snapshots: readonly DailySnapshot[]
+): DailySnapshot[] {
+  const liveDates = new Set<string>();
+  if (Array.isArray(liveRuns)) {
+    for (const run of liveRuns) {
+      const key = resolveHistoryRunDateKey(run);
+      if (key) liveDates.add(key);
+    }
+  }
+  if (!Array.isArray(snapshots)) return [];
+  return snapshots.filter((snap) => snap && snap.date && !liveDates.has(snap.date));
 }

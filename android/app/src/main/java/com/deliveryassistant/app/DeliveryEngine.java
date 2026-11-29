@@ -36,7 +36,7 @@ public final class DeliveryEngine {
 
     private static final String TAG = "DeliveryEngine";
     private static final String DB_NAME = "delivery.db";
-    private static final int DB_VERSION = 2;
+    private static final int DB_VERSION = 3;
 
     public static final String ACTION_START = "start_delivery";
     public static final String ACTION_ADD = "add_order";
@@ -80,6 +80,8 @@ public final class DeliveryEngine {
         public long actualSeconds;
         /** 店家前綴（訂單編號前 4 碼；沒有就空字串）。 */
         public String storePrefix = "";
+        /** 預估時間來源：platform | history | manual。 */
+        public String estTimeSource = "history";
         /** 依專法算出的法定最低報酬（元）。 */
         public double legalMinimum;
     }
@@ -129,6 +131,8 @@ public final class DeliveryEngine {
                     item.put("status", order.status);
                     item.put("completedAt", order.completedAt);
                     item.put("actualSeconds", order.actualSeconds);
+                    item.put("storePrefix", order.storePrefix == null ? "" : order.storePrefix);
+                    item.put("estTimeSource", normalizeEstimateSource(order.estTimeSource));
                     item.put("legalMinimum", order.legalMinimum);
                     array.put(item);
                 }
@@ -186,7 +190,7 @@ public final class DeliveryEngine {
             }
         }
         try (Cursor cursor = db.rawQuery(
-                "SELECT id, position, fee, est_minutes, accepted_at, status, completed_at, actual_seconds, store_prefix "
+                "SELECT id, position, fee, est_minutes, accepted_at, status, completed_at, actual_seconds, store_prefix, est_time_source "
                         + "FROM orders ORDER BY position ASC", null)) {
             while (cursor.moveToNext()) {
                 OrderSnapshot order = new OrderSnapshot();
@@ -199,6 +203,7 @@ public final class DeliveryEngine {
                 order.completedAt = cursor.getLong(6);
                 order.actualSeconds = cursor.getLong(7);
                 order.storePrefix = cursor.isNull(8) ? "" : cursor.getString(8);
+                order.estTimeSource = normalizeEstimateSource(cursor.isNull(9) ? "history" : cursor.getString(9));
                 order.legalMinimum = legalMinimum(order.actualSeconds > 0 ? order.actualSeconds
                         : Math.max(0L, (System.currentTimeMillis() - order.acceptedAt) / 1000L));
                 snapshot.orders.add(order);
@@ -242,6 +247,7 @@ public final class DeliveryEngine {
 
             long now = System.currentTimeMillis();
             long revision = current.revision + 1;
+            boolean completedRun = false;
             switch (action) {
                 case ACTION_START:
                     applyStart(db, payload, now);
@@ -250,10 +256,11 @@ public final class DeliveryEngine {
                     applyAdd(db, payload, current, now);
                     break;
                 case ACTION_NEXT:
-                    applyNext(db, current, now);
+                    completedRun = applyNext(db, current, now);
                     break;
                 case ACTION_COMPLETE:
                     applyComplete(db, payload, current, now);
+                    completedRun = true;
                     break;
                 case ACTION_SYNC:
                     applySync(db, payload, current, now);
@@ -264,6 +271,9 @@ public final class DeliveryEngine {
                     return Result.reject("unknown_action", current);
             }
             updateState(db, revision, now);
+            if (completedRun) {
+                enqueueCompletedRunOutbox(db, revision, now);
+            }
             recordCommand(db, id, action, "committed");
             db.setTransactionSuccessful();
             Log.i(TAG, "command " + action + " committed revision=" + revision + " id=" + id);
@@ -314,6 +324,7 @@ public final class DeliveryEngine {
         int offsetSeconds = Math.max(0, payload.optInt("acceptOffsetSeconds", 30));
         long acceptedAt = now - offsetSeconds * 1000L;
         JSONArray fees = payload.optJSONArray("fees");
+        String estTimeSource = normalizeEstimateSource(payload.optString("estTimeSource", "history"));
         long runStart = acceptedAt;
         for (int index = 0; index < count; index += 1) {
             double orderFee = fee;
@@ -322,7 +333,7 @@ public final class DeliveryEngine {
             } else if (count > 1) {
                 orderFee = Math.round((fee / count) * 100d) / 100d;
             }
-            insertOrder(db, index, orderFee, minutes, acceptedAt, payload.optString("storePrefix", ""));
+            insertOrder(db, index, orderFee, minutes, acceptedAt, payload.optString("storePrefix", ""), estTimeSource);
         }
         ContentValues values = new ContentValues();
         values.put("app_state", "running");
@@ -336,16 +347,17 @@ public final class DeliveryEngine {
         double fee = payload.optDouble("fee", 0);
         int minutes = Math.max(1, payload.optInt("minutes", 20));
         int count = Math.max(1, Math.min(3, payload.optInt("count", 1)));
+        String estTimeSource = normalizeEstimateSource(payload.optString("estTimeSource", "history"));
         int position = current.orders.size();
         for (int i = 0; i < count; i += 1) {
             insertOrder(db, position + i, count > 1 ? Math.round((fee / count) * 100d) / 100d : fee, minutes, now,
-                    payload.optString("storePrefix", ""));
+                    payload.optString("storePrefix", ""), estTimeSource);
         }
     }
 
-    private void applyNext(SQLiteDatabase db, Snapshot current, long now) {
+    private boolean applyNext(SQLiteDatabase db, Snapshot current, long now) {
         int size = current.orders.size();
-        if (size == 0) return;
+        if (size == 0) return false;
         int leg = Math.max(0, Math.min(current.currentLeg, size - 1));
         // 從 currentLeg 起找第一筆「未完成」的單：已完成的單不再重複結算、不再重複累加店家統計。
         int target = -1;
@@ -361,7 +373,7 @@ public final class DeliveryEngine {
             values.put("app_state", "summary");
             values.put("current_leg", size - 1);
             db.update("state", values, "id = 1", null);
-            return;
+            return true;
         }
         OrderSnapshot order = current.orders.get(target);
         long seconds = Math.max(0L, (now - order.acceptedAt) / 1000L);
@@ -385,11 +397,13 @@ public final class DeliveryEngine {
             values.put("app_state", "summary");
             values.put("current_leg", size - 1);
             db.update("state", values, "id = 1", null);
+            return true;
         } else {
             ContentValues values = new ContentValues();
             values.put("current_leg", next);
             db.update("state", values, "id = 1", null);
             markActive(db, next);
+            return false;
         }
     }
 
@@ -443,7 +457,8 @@ public final class DeliveryEngine {
             long completedAt = item == null ? 0L : item.optLong("completedAt", 0L);
             long actualSeconds = item == null ? 0L : item.optLong("actualSeconds", 0L);
             String storePrefix = item == null ? "" : item.optString("storePrefix", "");
-            insertOrderFull(db, id, index, fee, minutes, acceptedAt, status, completedAt, actualSeconds, storePrefix);
+            String estTimeSource = normalizeEstimateSource(item == null ? "history" : item.optString("estTimeSource", "history"));
+            insertOrderFull(db, id, index, fee, minutes, acceptedAt, status, completedAt, actualSeconds, storePrefix, estTimeSource);
             ids[index] = id;
             statuses[index] = status;
         }
@@ -505,16 +520,109 @@ public final class DeliveryEngine {
 
     /**
      * 專法最低報酬：max(45, 4.0833 × 服務分鐘)，服務分鐘套 30 秒規則，結果進位到 0.1 元。
-     * 這段刻意放在原生：即使 WebView 完全沒醒，HUD 顯示的金額也必須是對的。
+     * 公式與前端 rate-rules.ts minimumBasicRewardForOrder 完全對齊（先 floor 至分再 ceil 至角）。
      */
     public static double legalMinimum(long serviceSeconds) {
         if (serviceSeconds <= 0) return LEGAL_FLOOR;
         long wholeMinutes = serviceSeconds / 60L;
         long remainder = serviceSeconds % 60L;
         long minutes = wholeMinutes + (remainder >= 30 ? 1 : 0);
-        double raw = LEGAL_PER_MINUTE * 10d * minutes;
-        double value = Math.ceil(raw) / 10d;
+        long cents = (long) Math.floor(LEGAL_PER_MINUTE * 100d * minutes);
+        double value = Math.ceil(cents / 10d) / 10d;
         return Math.max(LEGAL_FLOOR, value);
+    }
+
+    /**
+     * 列出所有尚未被前端確認落帳的已完成趟次（防背景 WebView 凍結期間連開下一單掉戰績）。
+     */
+    public synchronized JSONArray listPendingRuns() {
+        JSONArray result = new JSONArray();
+        SQLiteDatabase db = helper.getReadableDatabase();
+        try (Cursor cursor = db.rawQuery(
+                "SELECT run_key, payload_json, created_at FROM completed_runs_outbox ORDER BY created_at ASC", null)) {
+            while (cursor.moveToNext()) {
+                try {
+                    JSONObject entry = new JSONObject();
+                    entry.put("runKey", cursor.getString(0));
+                    entry.put("payload", new JSONObject(cursor.getString(1)));
+                    entry.put("createdAt", cursor.getLong(2));
+                    result.put(entry);
+                } catch (JSONException error) {
+                    Log.w(TAG, "bad outbox row", error);
+                }
+            }
+        }
+        return result;
+    }
+
+    /** 前端確認 localStorage 寫入成功後移除對應 outbox 項目。 */
+    public synchronized boolean ackPendingRun(String runKey) {
+        if (runKey == null || runKey.isEmpty()) return false;
+        SQLiteDatabase db = helper.getWritableDatabase();
+        int deleted = db.delete("completed_runs_outbox", "run_key = ?", new String[]{runKey});
+        return deleted > 0;
+    }
+
+    private void enqueueCompletedRunOutbox(SQLiteDatabase db, long revision, long completedAtMs) {
+        Snapshot snap = readSnapshotInDb(db);
+        if (snap.orders.isEmpty()) return;
+        long anchor = snap.runStartedAt > 0
+                ? snap.runStartedAt
+                : (snap.orders.get(0).acceptedAt > 0 ? snap.orders.get(0).acceptedAt : completedAtMs);
+        String runKey = "run-" + anchor;
+        JSONObject payload = snap.toJson();
+        try {
+            payload.put("revision", revision);
+            payload.put("runKey", runKey);
+            payload.put("endedAt", completedAtMs);
+        } catch (JSONException error) {
+            Log.w(TAG, "outbox payload build failed", error);
+        }
+        ContentValues values = new ContentValues();
+        values.put("run_key", runKey);
+        values.put("payload_json", payload.toString());
+        values.put("created_at", completedAtMs);
+        db.insertWithOnConflict("completed_runs_outbox", null, values, SQLiteDatabase.CONFLICT_IGNORE);
+        Log.i(TAG, "enqueued completed run outbox key=" + runKey + " orders=" + snap.orders.size());
+    }
+
+    private Snapshot readSnapshotInDb(SQLiteDatabase db) {
+        Snapshot snapshot = new Snapshot();
+        try (Cursor cursor = db.rawQuery(
+                "SELECT revision, app_state, current_leg, run_started_at FROM state WHERE id = 1", null)) {
+            if (cursor.moveToFirst()) {
+                snapshot.revision = cursor.getLong(0);
+                snapshot.appState = cursor.getString(1);
+                snapshot.currentLeg = cursor.getInt(2);
+                snapshot.runStartedAt = cursor.getLong(3);
+            }
+        }
+        try (Cursor cursor = db.rawQuery(
+                "SELECT id, position, fee, est_minutes, accepted_at, status, completed_at, actual_seconds, store_prefix, est_time_source "
+                        + "FROM orders ORDER BY position ASC", null)) {
+            while (cursor.moveToNext()) {
+                OrderSnapshot order = new OrderSnapshot();
+                order.id = cursor.getString(0);
+                order.position = cursor.getInt(1);
+                order.fee = cursor.getDouble(2);
+                order.estMinutes = cursor.getInt(3);
+                order.acceptedAt = cursor.getLong(4);
+                order.status = cursor.getString(5);
+                order.completedAt = cursor.getLong(6);
+                order.actualSeconds = cursor.getLong(7);
+                order.storePrefix = cursor.isNull(8) ? "" : cursor.getString(8);
+                order.estTimeSource = normalizeEstimateSource(cursor.isNull(9) ? "history" : cursor.getString(9));
+                order.legalMinimum = legalMinimum(order.actualSeconds > 0 ? order.actualSeconds
+                        : Math.max(0L, (System.currentTimeMillis() - order.acceptedAt) / 1000L));
+                snapshot.orders.add(order);
+                snapshot.totalFee += order.fee;
+                snapshot.plannedMinutes += order.estMinutes;
+            }
+        }
+        int maxLeg = Math.max(0, snapshot.orders.size() - 1);
+        if (snapshot.currentLeg < 0) snapshot.currentLeg = 0;
+        if (snapshot.currentLeg > maxLeg) snapshot.currentLeg = maxLeg;
+        return snapshot;
     }
 
     /**
@@ -602,7 +710,7 @@ public final class DeliveryEngine {
 
     // ---------------------------------------------------------------- 內部
 
-    private void insertOrder(SQLiteDatabase db, int position, double fee, int estMinutes, long acceptedAt, String storePrefix) {
+    private void insertOrder(SQLiteDatabase db, int position, double fee, int estMinutes, long acceptedAt, String storePrefix, String estTimeSource) {
         ContentValues values = new ContentValues();
         values.put("id", UUID.randomUUID().toString());
         values.put("position", position);
@@ -613,6 +721,7 @@ public final class DeliveryEngine {
         values.put("completed_at", 0L);
         values.put("actual_seconds", 0L);
         values.put("store_prefix", storePrefix == null ? "" : storePrefix.trim().toLowerCase());
+        values.put("est_time_source", normalizeEstimateSource(estTimeSource));
         db.insert("orders", null, values);
     }
 
@@ -622,7 +731,8 @@ public final class DeliveryEngine {
      * 註：legal_minimum 沒有實體欄位，仍由 actualSeconds 即時推算，故不另存。
      */
     private void insertOrderFull(SQLiteDatabase db, String id, int position, double fee, int estMinutes,
-                                 long acceptedAt, String status, long completedAt, long actualSeconds, String storePrefix) {
+                                 long acceptedAt, String status, long completedAt, long actualSeconds,
+                                 String storePrefix, String estTimeSource) {
         ContentValues values = new ContentValues();
         values.put("id", id);
         values.put("position", position);
@@ -633,7 +743,14 @@ public final class DeliveryEngine {
         values.put("completed_at", completedAt);
         values.put("actual_seconds", actualSeconds);
         values.put("store_prefix", storePrefix == null ? "" : storePrefix.trim().toLowerCase());
+        values.put("est_time_source", normalizeEstimateSource(estTimeSource));
         db.insertWithOnConflict("orders", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    /** 只接受 platform / manual / history，其餘一律收斂為 history。 */
+    public static String normalizeEstimateSource(String source) {
+        if ("manual".equals(source) || "platform".equals(source)) return source;
+        return "history";
     }
 
     /** 只接受 pending / active / completed，其餘一律視為 pending。 */
@@ -718,12 +835,17 @@ public final class DeliveryEngine {
                     + "status TEXT NOT NULL DEFAULT 'pending',"
                     + "completed_at INTEGER NOT NULL DEFAULT 0,"
                     + "actual_seconds INTEGER NOT NULL DEFAULT 0,"
-                    + "store_prefix TEXT NOT NULL DEFAULT '')");
+                    + "store_prefix TEXT NOT NULL DEFAULT '',"
+                    + "est_time_source TEXT NOT NULL DEFAULT 'history')");
             db.execSQL("CREATE TABLE store_stats ("
                     + "prefix TEXT PRIMARY KEY,"
                     + "samples INTEGER NOT NULL DEFAULT 0,"
                     + "sum_ratio REAL NOT NULL DEFAULT 0,"
                     + "updated_at INTEGER NOT NULL DEFAULT 0)");
+            db.execSQL("CREATE TABLE completed_runs_outbox ("
+                    + "run_key TEXT PRIMARY KEY,"
+                    + "payload_json TEXT NOT NULL,"
+                    + "created_at INTEGER NOT NULL)");
             db.execSQL("CREATE TABLE commands ("
                     + "command_id TEXT PRIMARY KEY,"
                     + "action TEXT NOT NULL,"
@@ -748,6 +870,17 @@ public final class DeliveryEngine {
                         + "samples INTEGER NOT NULL DEFAULT 0,"
                         + "sum_ratio REAL NOT NULL DEFAULT 0,"
                         + "updated_at INTEGER NOT NULL DEFAULT 0)");
+            }
+            if (oldVersion < 3) {
+                // V3：訂單加估時來源 + 已完成趟次 outbox 表（防背景連續跑單遺失戰績）。
+                try {
+                    db.execSQL("ALTER TABLE orders ADD COLUMN est_time_source TEXT NOT NULL DEFAULT 'history'");
+                } catch (Exception ignored) {
+                }
+                db.execSQL("CREATE TABLE IF NOT EXISTS completed_runs_outbox ("
+                        + "run_key TEXT PRIMARY KEY,"
+                        + "payload_json TEXT NOT NULL,"
+                        + "created_at INTEGER NOT NULL)");
             }
         }
     }

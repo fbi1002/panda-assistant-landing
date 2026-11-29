@@ -279,8 +279,6 @@ export const SettingsView = ({
         </CardContent>
       </Card>
 
-      <Card className="border-primary/15 bg-card/90">
-        <CardHeader className="space-y-1 p-4 pb-2">
       {/* 加單建議的門檻（使用者可調） */}
       <Card className="border-border/60 bg-card/80">
         <CardHeader className="space-y-1 p-4 pb-2">
@@ -331,7 +329,7 @@ export const SettingsView = ({
           </CardDescription>
         </CardHeader>
         <CardContent className="grid grid-cols-4 gap-2 p-4 pt-0">
-          {[70, 85, 100, 60].map((percent) => (
+          {[60, 70, 85, 100].map((percent) => (
             <Button
               key={percent}
               variant={settings.hudOpacityPercent === percent ? 'default' : 'outline'}
@@ -381,6 +379,9 @@ export const SettingsView = ({
           ))}
         </CardContent>
       </Card>
+
+      <Card className="border-primary/15 bg-card/90">
+        <CardHeader className="space-y-1 p-4 pb-2">
           <CardTitle className="text-base font-black">提示與安全</CardTitle>
           <CardDescription className="text-xs">只保留日常會用到的開關</CardDescription>
         </CardHeader>

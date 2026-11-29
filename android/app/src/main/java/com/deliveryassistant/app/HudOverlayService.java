@@ -166,6 +166,12 @@ public class HudOverlayService extends Service {
                 result.put("addOnButton", rectOf(addOnButton));
                 result.put("startButton", rectOf(startButton));
             }
+            if (editorView != null) {
+                result.put("editorOpen", true);
+                result.put("editorKey4", rectOf(editorKey4Btn));
+                result.put("editorKey5", rectOf(editorKey5Btn));
+                result.put("editorConfirm", rectOf(editorConfirmBtn));
+            }
             Log.i("HUD_BOUNDS", result.toString());
         } catch (Exception error) {
             Log.w(TAG, "dumpBounds failed", error);
@@ -191,48 +197,89 @@ public class HudOverlayService extends Service {
         }
     }
 
+    /** 徹底清空顯示層與草稿欄位回待機狀態（完成配送與取消重置共用，杜絕舊數值殘留）。 */
+    private void resetDisplayToIdle() {
+        hudState = "idle";
+        nativeLegText = "";
+        nativeLegEstimateText = "";
+        legEstMinutes = 0;
+        legModelMinutes = 0;
+        legP80Minutes = 0;
+        legP90Minutes = 0;
+        legEstSource = "history";
+        legAcceptedAtMs = 0;
+        runStartedAtMs = 0;
+        activeOrderId = "";
+        optimisticRunning = false;
+        optimisticLeg = 0;
+        optimisticTotal = 0;
+        pendingSync = false;
+        pendingActionAt = 0;
+        lastLeg = false;
+        editorPrefillAmount = "";
+        editorPrefillMinutes = "";
+        editorPrefillCount = 1;
+        engineIdleSinceMs = System.currentTimeMillis();
+        try {
+            displayPayload.put("hudState", "idle");
+            displayPayload.put("orderText", "待命");
+            displayPayload.put("legText", "");
+            displayPayload.put("legFeeText", "");
+            displayPayload.put("legActualText", "");
+            displayPayload.put("legElapsedText", "");
+            displayPayload.put("legEstimateText", "");
+            displayPayload.put("legEstSource", "history");
+            displayPayload.put("feeText", "--");
+            displayPayload.put("feeValue", 0d);
+            displayPayload.put("projectedTotalSeconds", 0);
+            displayPayload.put("runElapsedSeconds", 0L);
+            displayPayload.put("runTime", "00:00");
+            displayPayload.put("runTotalText", "");
+            displayPayload.put("timeEfficiency", "--");
+            displayPayload.put("distanceEfficiency", "--");
+            displayPayload.put("isLastLeg", false);
+        } catch (org.json.JSONException ignored) {
+        }
+    }
+
     /** 把引擎快照寫回顯示層（引擎是唯一真相，前端 payload 只補裝飾欄位）。 */
     private void applyEngineSnapshotToDisplay(DeliveryEngine.Snapshot snapshot) {
         if (snapshot == null) return;
         try {
-            boolean running = "running".equals(snapshot.appState);
-            hudState = running ? "running" : "idle";
-            optimisticRunning = running;
+            boolean running = "running".equals(snapshot.appState) && !snapshot.orders.isEmpty();
+            if (!running) {
+                resetDisplayToIdle();
+                displayPayload.put("revision", snapshot.revision);
+                return;
+            }
+            hudState = "running";
+            optimisticRunning = true;
             optimisticTotal = Math.max(1, snapshot.orders.size());
             optimisticLeg = Math.max(1, Math.min(optimisticTotal, snapshot.currentLeg + 1));
-            lastLeg = running && optimisticLeg >= optimisticTotal;
-            if (running && snapshot.activeOrder() != null) {
-                legAcceptedAtMs = snapshot.activeOrder().acceptedAt;
+            lastLeg = optimisticLeg >= optimisticTotal;
+            DeliveryEngine.OrderSnapshot active = snapshot.activeOrder();
+            runStartedAtMs = snapshot.runStartedAt > 0 ? snapshot.runStartedAt
+                    : (active != null ? active.acceptedAt : runStartedAtMs);
+            if (active != null) {
+                activeOrderId = active.id == null ? "" : active.id;
+                legAcceptedAtMs = active.acceptedAt;
+                legEstMinutes = active.estMinutes;
+                legEstSource = DeliveryEngine.normalizeEstimateSource(active.estTimeSource);
                 nativeLegText = "第 " + optimisticLeg + " / " + optimisticTotal + " 單";
             }
             displayPayload.put("hudState", hudState);
-            displayPayload.put("orderText", running ? optimisticLeg + "/" + optimisticTotal : "待命");
-            displayPayload.put("legText", running ? nativeLegText : "");
+            displayPayload.put("orderText", optimisticLeg + "/" + optimisticTotal);
+            displayPayload.put("legText", nativeLegText);
+            displayPayload.put("legEstSource", legEstSource);
             displayPayload.put("isLastLeg", lastLeg);
             displayPayload.put("feeValue", snapshot.totalFee);
             displayPayload.put("projectedTotalSeconds", snapshot.plannedMinutes * 60);
             displayPayload.put("revision", snapshot.revision);
-            if (running && snapshot.activeOrder() != null) {
-                displayPayload.put("legFeeText", String.format(Locale.US, "$%.2f", snapshot.activeOrder().fee));
-            } else {
-                /*
-                 * 引擎結束（完成／重置）→ 把「上一趟的數字」全部清掉。
-                 * 舊版只清 legText，legFeeText / legActualText / legElapsedText 會留在畫面上，
-                 * 使用者看到的就是「HUD 按完成後數字沒有重置」。
-                 */
-                displayPayload.put("legFeeText", "");
-                displayPayload.put("legActualText", "");
-                displayPayload.put("legElapsedText", "");
-                nativeLegText = "";
-                legAcceptedAtMs = 0;
+            if (active != null) {
+                displayPayload.put("legFeeText", String.format(Locale.US, "$%.2f", active.fee));
+                displayPayload.put("legActualText", String.format(Locale.US, "$%.2f", active.legalMinimum));
             }
-            /*
-             * 記下「引擎回到待機」的時間點。
-             * WebView 被凍結前送出的舊 payload 可能晚一步才到，如果照單全收，
-             * 剛重置完的 HUD 會被拉回 running（數字又跳回來）。
-             * 5 秒內一律以引擎為準，之後才恢復讓 JS payload 決定。
-             */
-            engineIdleSinceMs = running ? 0 : System.currentTimeMillis();
+            engineIdleSinceMs = 0;
         } catch (org.json.JSONException error) {
             Log.w(TAG, "applyEngineSnapshot failed", error);
         }
@@ -256,7 +303,7 @@ public class HudOverlayService extends Service {
         String commandId = java.util.UUID.randomUUID().toString();
         DeliveryEngine.Result result = engine.execute(commandId, action, payload);
         Log.i(TAG, "engine " + action + " ok=" + result.ok + " duplicate=" + result.duplicate + " reason=" + result.reason);
-        if (result.snapshot != null) {
+        if (result.ok && result.snapshot != null) {
             applyEngineSnapshotToDisplay(result.snapshot);
             broadcastEngineSnapshot(result.snapshot);
             pendingSync = false;
@@ -264,13 +311,15 @@ public class HudOverlayService extends Service {
         } else {
             /*
              * 命令被拒（重複完成、狀態不符…）時一定要把按鈕還原。
-             * 舊版在這裡什麼都不做：按鈕已經被設成 disabled + 「已完成…」，
-             * 因為版型沒變也不會重建，HUD 就永久卡在不能按的狀態。
+             * 修正：DeliveryEngine.Result.reject 也會帶回非 null snapshot，必須檢查 result.ok。
              */
             Log.w(TAG, "engine " + action + " rejected: " + result.reason);
             if (completeButton != null) {
                 completeButton.setEnabled(true);
                 completeButton.setText(lastLeg ? "完成配送" : "下一站");
+            }
+            if (result.snapshot != null) {
+                applyEngineSnapshotToDisplay(result.snapshot);
             }
             showOverlay();
         }
@@ -314,7 +363,7 @@ public class HudOverlayService extends Service {
         if (!quietAction) {
             android.widget.Toast.makeText(this, "已送出：" + friendlyActionLabel(action), android.widget.Toast.LENGTH_SHORT).show();
         }
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+        mainHandler.postDelayed(() -> {
             if (uiAppliedSeq <= pendingActionSeq && pendingActionAt > 0) {
                 android.widget.Toast.makeText(this, "主程式尚未回應，請確認 App 在前景", android.widget.Toast.LENGTH_LONG).show();
             }
@@ -471,6 +520,7 @@ public class HudOverlayService extends Service {
     /** 三顆指標丸：平台預估 / 模型預估 / 剩餘（用顏色區分來源，避免全部糊成一行）。 */
     /** 三張指標卡：上排小標籤（平台預估／模型預估／剩餘）、下排大數字，各自配色。 */
     private LinearLayout platformCard, modelCard, remainCard;
+    private TextView platformLabel;
     private TextView platformValue, modelValue, remainValue;
     /** 待命時整列隱藏（顯示「平台 --／模型 --／剩 0 分」只會顯得粗糙）。 */
     private LinearLayout metricsRow;
@@ -494,6 +544,7 @@ public class HudOverlayService extends Service {
      * 與「本單法定金額」，這樣即使 JS 睡了，HUD 上的時間與金額仍會動。
      */
     private long legAcceptedAtMs = 0;
+    private long runStartedAtMs = 0;
     private double legalPerMinuteRate = 4.0833d;
     private double legalFloorReward = 45d;
     /** HUD 加單面板的常用店與係數（由前端 payload 帶進來，跟主頁同一套）。 */
@@ -513,6 +564,8 @@ public class HudOverlayService extends Service {
     private String nativeLegEstimateText = "";
     /** 本單預估分鐘與 P80 保守分鐘（HUD 顯示「還剩幾分鐘／八成幾分鐘」用）。 */
     private int legEstMinutes = 0;
+    /** 本單預估分鐘來源：platform | history | manual。 */
+    private String legEstSource = "history";
     /** 模型預估分鐘（P50，金額×費率反推）；要與「平台 ETA」分開顯示。 */
     private int legModelMinutes = 0;
     /** HUD 不透明度（0.4–1.0）。 */
@@ -561,6 +614,9 @@ public class HudOverlayService extends Service {
     private int editorPrefillCount = 1;
 
     private View editorView;
+    private Button editorKey4Btn;
+    private Button editorKey5Btn;
+    private Button editorConfirmBtn;
     private String pendingActionKind = "";
 
     @Override
@@ -595,38 +651,9 @@ public class HudOverlayService extends Service {
                 showOverlay();
             } else if (ACTION_ENGINE_RESET.equals(action)) {
                 /*
-                 * 取消跑單：引擎已 reset，但 HUD 若還握著舊的 running payload，
-                 * 回桌面就會看到「完成配送」（實機回報要再按一次）。
-                 * 這裡直接把顯示層打回待命並重畫。
+                 * 取消跑單：引擎已 reset，直接把顯示層與草稿徹底打回待命並重畫。
                  */
-                hudState = "idle";
-                nativeLegText = "";
-                legEstMinutes = 0;
-                legModelMinutes = 0;
-                legP80Minutes = 0;
-                legP90Minutes = 0;
-                legAcceptedAtMs = 0;
-                /*
-                 * 重置要把「原生先行顯示」的狀態一起清掉，否則按鈕／趟數會沿用上一趟，
-                 * 而且舊版沒有記錄「剛回待機」的時間點，遲到的舊 payload 會把畫面拉回跑單中。
-                 */
-                optimisticRunning = false;
-                optimisticLeg = 0;
-                optimisticTotal = 0;
-                pendingSync = false;
-                pendingActionAt = 0;
-                lastLeg = false;
-                engineIdleSinceMs = System.currentTimeMillis();
-                try {
-                    displayPayload.put("legText", "");
-                    displayPayload.put("legFeeText", "");
-                    displayPayload.put("legActualText", "");
-                    displayPayload.put("legElapsedText", "");
-                    displayPayload.put("hudState", "idle");
-                    displayPayload.put("orderText", "待命");
-                    displayPayload.put("isLastLeg", false);
-                } catch (org.json.JSONException ignored) {
-                }
+                resetDisplayToIdle();
                 if (engine == null) engine = DeliveryEngine.get(this);
                 broadcastEngineSnapshot(engine.snapshot());
                 if (overlayView != null) {
@@ -665,6 +692,7 @@ public class HudOverlayService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        mainHandler.removeCallbacksAndMessages(null);
         unregisterScreenReceiver();
         removeEditor();
         removeOverlay();
@@ -751,6 +779,9 @@ public class HudOverlayService extends Service {
             nativeLegText = json.optString("legText", nativeLegText);
             nativeLegEstimateText = json.optString("legEstimateText", nativeLegEstimateText);
             legEstMinutes = json.optInt("legEstMinutes", legEstMinutes);
+            if (json.has("legEstSource")) {
+                legEstSource = DeliveryEngine.normalizeEstimateSource(json.optString("legEstSource", "history"));
+            }
             legModelMinutes = json.optInt("legModelMinutes", legModelMinutes);
             int opacityPercent = json.optInt("hudOpacityPercent", Math.round(hudOpacity * 100f));
             hudOpacity = Math.max(0.4f, Math.min(1f, opacityPercent / 100f));
@@ -797,7 +828,12 @@ public class HudOverlayService extends Service {
                  */
                 boolean justWentIdle = engineIdleSinceMs > 0
                         && System.currentTimeMillis() - engineIdleSinceMs < 5000L;
-                if (engineRunning || justWentIdle) {
+                long payloadEngineRevision = json.optLong("engineRevision", -1L);
+                boolean staleRunningPayload = !engineRunning
+                        && "running".equals(hudState)
+                        && engineSnapshot.revision > 0
+                        && payloadEngineRevision < engineSnapshot.revision;
+                if (engineRunning || justWentIdle || staleRunningPayload) {
                     applyEngineSnapshotToDisplay(engineSnapshot);
                 }
             }
@@ -813,25 +849,26 @@ public class HudOverlayService extends Service {
     }
 
     /**
-     * 每 1 秒由原生更新「本單已服務時間」與「本單法定金額」。
-     * 只有在 JS 已經很久沒送 payload（被凍結）時才動作，避免和前端打架。
+     * 每 1 秒由原生自主更新「本單已服務時間」「本單法定金額」「三張指標卡剩餘時間」。
+     * 不再要求前端每秒送 updateHud IPC（大幅降低背景耗電與 startForegroundService 喚醒）。
      */
     private void tickHudClock() {
         if (overlayView == null || !"running".equals(hudState)) return;
         if (legAcceptedAtMs <= 0) return;
-        if (!isPayloadStale()) return;
 
-        long elapsedMs = Math.max(0L, System.currentTimeMillis() - legAcceptedAtMs);
+        long nowMs = System.currentTimeMillis();
+        long elapsedMs = Math.max(0L, nowMs - legAcceptedAtMs);
         long elapsedSec = elapsedMs / 1000L;
         String clock = String.format(Locale.US, "%02d:%02d", elapsedSec / 60L, elapsedSec % 60L);
+        long runSec = runStartedAtMs > 0 ? Math.max(0L, (nowMs - runStartedAtMs) / 1000L) : elapsedSec;
+        String runClock = String.format(Locale.US, "%02d:%02d", runSec / 60L, runSec % 60L);
         /*
-         * 精簡版（圓圈）：JS 凍結時時間也會停住（實測 01:33 卡住不動）。
-         * 這裡只更新「時間 + 第幾單」，不會把大字換成金額，因此不會破版。
+         * 精簡版（圓圈）：原生直接更新「已跑時間 + 第幾單」，不靠 JS 每秒推送。
          */
         if ("simple".equals(currentMode)) {
             if (feeView != null) {
                 String legs = optimisticRunning ? ("第" + optimisticLeg + "/" + optimisticTotal + "單") : "待命";
-                feeView.setText(clock + "\n" + legs);
+                feeView.setText(runClock + "\n" + legs);
             }
             return;
         }
@@ -840,8 +877,8 @@ public class HudOverlayService extends Service {
         long remainder = elapsedSec % 60L;
         // 與前端 roundServiceMinutes 相同：未滿 30 秒不計，滿 30 秒進位 1 分鐘。
         long minutes = wholeMinutes + (remainder >= 30 ? 1 : 0);
-        double raw = legalPerMinuteRate * 10d * minutes;
-        double payout = Math.max(legalFloorReward, Math.ceil(raw) / 10d);
+        long cents = (long) Math.floor(legalPerMinuteRate * 100d * minutes);
+        double payout = Math.max(legalFloorReward, Math.ceil(cents / 10d) / 10d);
 
         if (feeView != null) {
             feeView.setText(String.format(Locale.US, "$%.2f", payout));
@@ -849,7 +886,7 @@ public class HudOverlayService extends Service {
         if (orderView != null) {
             String headText = displayPayload.optString("legText", nativeLegText.isEmpty() ? displayPayload.optString("orderText", "--") : nativeLegText);
             StringBuilder line = new StringBuilder(headText);
-                line.append(" · 已服務 ").append(clock);
+            line.append(" · 已服務 ").append(clock);
             updateMetricPills(elapsedSec);
             orderView.setText(line.toString());
         }
@@ -906,8 +943,8 @@ public class HudOverlayService extends Service {
             if (pendingSync) {
                 line.append(" ｜ 待同步");
             }
-            // 主程式被系統凍結時，明確告訴使用者「不是壞掉，是 App 睡了」，避免誤以為按鈕失效。
-            if (isPayloadStale()) {
+            // 僅在退回舊雙軌模式（!engineFirst）時提示主程式休眠；engineFirst 下原生自主運作，不需每秒推送 payload。
+            if (!engineFirst && isPayloadStale()) {
                 line.append(" ｜ ⚠ 主程式休眠");
             }
             // 動作排隊卻沒人消費 → 直接告知「有 N 筆卡住」，而不是讓使用者以為按鍵壞了。
@@ -1095,6 +1132,7 @@ public class HudOverlayService extends Service {
         platformCard = null;
         modelCard = null;
         remainCard = null;
+        platformLabel = null;
         platformValue = null;
         modelValue = null;
         remainValue = null;
@@ -1114,6 +1152,7 @@ public class HudOverlayService extends Service {
         platformCard = null;
         modelCard = null;
         remainCard = null;
+        platformLabel = null;
         platformValue = null;
         modelValue = null;
         remainValue = null;
@@ -1170,9 +1209,10 @@ public class HudOverlayService extends Service {
         metricsRow = new LinearLayout(this);
         metricsRow.setOrientation(LinearLayout.HORIZONTAL);
         metricsRow.setPadding(0, dp(6), 0, 0);
-        platformCard = hudMetricCard("平台預估", getColor(R.color.hud_metric_platform), getColor(R.color.hud_metric_platform_label), getColor(R.color.hud_metric_platform_value));
+        platformCard = hudMetricCard("估時", getColor(R.color.hud_metric_platform), getColor(R.color.hud_metric_platform_label), getColor(R.color.hud_metric_platform_value));
         modelCard = hudMetricCard("模型預估", getColor(R.color.hud_metric_model), getColor(R.color.hud_metric_model_label), getColor(R.color.hud_metric_model_value));
         remainCard = hudMetricCard("剩餘", getColor(R.color.hud_metric_remain), getColor(R.color.hud_metric_remain_label), getColor(R.color.hud_metric_remain_value));
+        platformLabel = (TextView) platformCard.getChildAt(0);
         platformValue = (TextView) platformCard.getChildAt(1);
         modelValue = (TextView) modelCard.getChildAt(1);
         remainValue = (TextView) remainCard.getChildAt(1);
@@ -1595,6 +1635,11 @@ public class HudOverlayService extends Service {
         long whole = elapsedSeconds / 60L;
         long served = whole + (elapsedSeconds % 60L >= 30 ? 1 : 0);
 
+        if (platformLabel != null) {
+            String srcLabel = "platform".equals(legEstSource) ? "平台預估"
+                    : "manual".equals(legEstSource) ? "手動估時" : "歷史參考";
+            platformLabel.setText(srcLabel);
+        }
         if (platformValue != null) {
             platformValue.setText(legEstMinutes > 0 ? legEstMinutes + " 分" : "--");
         }
@@ -1813,17 +1858,22 @@ public class HudOverlayService extends Service {
         centsHint.setVisibility(View.GONE);
         panel.addView(centsHint);
         final Runnable updateCentsHint = () -> {
-            double value = parseFeeText(fee.getText().toString());
-            if (!feeInputCents && value > 0) {
+            String rawFee = fee.getText().toString();
+            double value = parseFeeText(rawFee);
+            if (value > 0 && !rawFee.contains(".")) {
                 centsHint.setText(String.format(java.util.Locale.US, "= $%.2f", value));
                 centsHint.setVisibility(View.VISIBLE);
             } else {
                 centsHint.setVisibility(View.GONE);
             }
         };
+        // 追蹤上一次自動帶出的分鐘與使用者是否手動覆寫（連打 4→45→4500 時能平滑重算，手改後永久優先）。
+        final String[] lastAutoMinutes = {""};
+        final boolean[] minutesManual = {!isAddOn && !minutes.getText().toString().trim().isEmpty()
+                && "manual".equals(displayPayload.optString("editorMinutesSource", ""))};
         /*
-         * 遮罩要在「任何輸入來源」都成立：HUD 自帶數字鍵、系統輸入法、貼上都算。
-         * 之前在數字鍵的分支裡做遮罩，用系統鍵盤打字就會顯示 4500（使用者回報）。
+         * 遮罩要在「任何輸入來源」都成立：與前端 fee-mask.ts 完全同規則——
+         * ≤2 位數照原樣視為「元」（45 → 45），≥3 位數末兩位視為「分」（4500 → 45.00）。
          */
         fee.addTextChangedListener(new android.text.TextWatcher() {
             private boolean formatting = false;
@@ -1832,12 +1882,16 @@ public class HudOverlayService extends Service {
             @Override public void afterTextChanged(android.text.Editable s) {
                 if (formatting || feeLock) return;
                 String text = s == null ? "" : s.toString();
-                // 不因為「文字含小數點」就關閉遮罩：那會把我們自己產生的 45.00 當成使用者輸入。
-                // 小數點由數字鍵的「.」明確設定 feeDecimalMode（系統鍵盤打的 . 會被遮罩清掉）。
                 if (feeInputCents && !feeDecimalMode) {
-                    String digits = text.replaceAll("[^0-9]", "");
-                    String formatted = digits.isEmpty() ? ""
-                            : String.format(java.util.Locale.US, "%.2f", parseDoubleSafe(digits) / 100d);
+                    String digits = text.replaceAll("[^0-9]", "").replaceFirst("^0+(?=\\d)", "");
+                    String formatted;
+                    if (digits.isEmpty()) {
+                        formatted = "";
+                    } else if (digits.length() <= 2) {
+                        formatted = digits;
+                    } else {
+                        formatted = String.format(java.util.Locale.US, "%.2f", parseDoubleSafe(digits) / 100d);
+                    }
                     if (!formatted.equals(text)) {
                         formatting = true;
                         s.replace(0, s.length(), formatted);
@@ -1845,12 +1899,20 @@ public class HudOverlayService extends Service {
                         formatting = false;
                     }
                 }
-                // 金額打好、分鐘還空著 → 自動帶入預估分鐘（省一步；使用者可再改）。
-                if (!feeDecimalMode && minutes.getText().toString().isEmpty()) {
-                    double feeValue = parseFeeText(s == null ? "" : s.toString());
-                    int estimated = estimateMinutesNative(feeValue);
-                    if (estimated > 0) {
-                        minutes.setText(String.valueOf(estimated));
+                // 只要分鐘欄為空或仍為上次自動值（且未手動覆寫），就跟著金額即時更新預估分鐘。
+                if (!minutesManual[0]) {
+                    String curMin = minutes.getText().toString().trim();
+                    boolean wasAuto = curMin.isEmpty() || curMin.equals(lastAutoMinutes[0]);
+                    if (wasAuto) {
+                        double feeValue = parseFeeText(s == null ? "" : s.toString());
+                        int estimated = estimateMinutesNative(feeValue);
+                        if (estimated > 0) {
+                            String nextAuto = String.valueOf(estimated);
+                            lastAutoMinutes[0] = nextAuto;
+                            if (!nextAuto.equals(curMin)) {
+                                minutes.setText(nextAuto);
+                            }
+                        }
                     }
                 }
                 updateCentsHint.run();
@@ -1927,6 +1989,8 @@ public class HudOverlayService extends Service {
             keyRow.setPadding(0, dp(4), 0, 0);
             for (String keyText : rowKeys) {
                 Button keyButton = hudButton(keyText, getColor(R.color.hud_secondary));
+                if ("4".equals(keyText)) editorKey4Btn = keyButton;
+                else if ("5".equals(keyText)) editorKey5Btn = keyButton;
                 LinearLayout.LayoutParams keyParams = (LinearLayout.LayoutParams) keyButton.getLayoutParams();
                 keyParams.height = dp(44);
                 keyButton.setLayoutParams(keyParams);
@@ -1941,7 +2005,7 @@ public class HudOverlayService extends Service {
                      * 使用者 2026-11-23 要求「輸入當下就要看到 45.00」，看得到才不會打錯。
                      */
                     if (!editingMinutes && feeInputCents && !feeDecimalMode) {
-                        String digits = fresh[0] ? "" : field.getText().toString().replaceAll("[^0-9]", "");
+                        String digits = fresh[0] ? "" : field.getText().toString().replaceAll("[^0-9]", "").replaceFirst("^0+(?=\\d)", "");
                         if ("⌫".equals(keyText)) {
                             digits = digits.isEmpty() ? "" : digits.substring(0, digits.length() - 1);
                         } else if (".".equals(keyText)) {
@@ -1955,10 +2019,18 @@ public class HudOverlayService extends Service {
                             fresh[0] = false;
                             return;
                         } else if (digits.length() < 7) {
-                            digits = digits + keyText;
+                            digits = (digits + keyText).replaceFirst("^0+(?=\\d)", "");
                         }
                         fresh[0] = false;
-                        field.setText(digits.isEmpty() ? "" : String.format(java.util.Locale.US, "%.2f", parseDoubleSafe(digits) / 100d));
+                        String nextDisplay;
+                        if (digits.isEmpty()) {
+                            nextDisplay = "";
+                        } else if (digits.length() <= 2) {
+                            nextDisplay = digits;
+                        } else {
+                            nextDisplay = String.format(java.util.Locale.US, "%.2f", parseDoubleSafe(digits) / 100d);
+                        }
+                        field.setText(nextDisplay);
                         field.setSelection(field.getText().length());
                         return;
                     }
@@ -1985,6 +2057,10 @@ public class HudOverlayService extends Service {
                         field.setText(fresh[0] ? keyText : current + keyText);
                         fresh[0] = false;
                     }
+                    if (editingMinutes) {
+                        String typedMin = field.getText().toString().trim();
+                        minutesManual[0] = !typedMin.isEmpty() && !typedMin.equals(lastAutoMinutes[0]);
+                    }
                     field.setSelection(field.getText().length());
                 });
                 keyRow.addView(keyButton);
@@ -1997,6 +2073,7 @@ public class HudOverlayService extends Service {
         confirmRow.setOrientation(LinearLayout.HORIZONTAL);
         confirmRow.setPadding(0, dp(6), 0, 0);
         Button confirm = hudButton("確認", getColor(R.color.hud_action));
+        editorConfirmBtn = confirm;
         // 金額過大要按第二次確認（實機曾把 4553.09 直接寫進戰績，整份統計失真）
         final boolean[] largeAmountConfirmed = {false};
         // 金額一改就重新要求二次確認（避免「先打 600 警告、改成 700 卻直接送出」）
@@ -2007,11 +2084,7 @@ public class HudOverlayService extends Service {
         });
         confirm.setOnClickListener(view -> {
             String amount = fee.getText().toString().trim();
-            double parsedAmount = 0;
-            try {
-                parsedAmount = Double.parseDouble(amount);
-            } catch (Exception ignored) {
-            }
+            double parsedAmount = parseFeeText(amount);
             if (amount.isEmpty() || parsedAmount <= 0) {
                 // 未填金額就不送出（避免「按了卻沒寫入」）。
                 label.setText("請先輸入大於 0 的金額");
@@ -2032,7 +2105,9 @@ public class HudOverlayService extends Service {
             } catch (Exception ignored) {
             }
             if (minutesValue < 0) minutesValue = 0;
-            Log.i(TAG, "editor confirm kind=" + kind + " amount=" + amount + " count=" + count[0] + " minutes=" + minutesValue);
+            String estSourceValue = minutesManual[0] ? "manual" : "history";
+            Log.i(TAG, "editor confirm kind=" + kind + " amount=" + parsedAmount + " count=" + count[0]
+                    + " minutes=" + minutesValue + " source=" + estSourceValue);
             // 第 3 段固定 0（接單偏移，HUD 不再提供，主程式仍預設往前 30 秒）；
             // 第 4 段是整趟預估分鐘，主程式會優先採用（不再沿用主頁殘留的時間）。
             if (engineFirst) {
@@ -2043,12 +2118,13 @@ public class HudOverlayService extends Service {
                     payload.put("count", count[0]);
                     payload.put("minutes", Math.max(1, minutesValue > 0 ? minutesValue : 20));
                     payload.put("acceptOffsetSeconds", displayPayload.optInt("acceptOffsetSeconds", 30));
+                    payload.put("estTimeSource", estSourceValue);
                     runEngineCommand("add_on".equals(kind) ? DeliveryEngine.ACTION_ADD : DeliveryEngine.ACTION_START, payload);
                 } catch (org.json.JSONException error) {
                     Log.w(TAG, "engine payload failed", error);
                 }
             } else {
-                pushAction(kind + ":" + amount + "|" + count[0] + "|0|" + minutesValue);
+                pushAction(kind + ":" + formatDecimal(parsedAmount) + "|" + count[0] + "|0|" + minutesValue);
             }
             // H10：先收鍵盤再拆掉編輯器，否則 hideIme() 取不到 windowToken 等於 no-op。
             hideIme();
@@ -2079,6 +2155,9 @@ public class HudOverlayService extends Service {
             windowManager.addView(editorView, params);
             fee.requestFocus();
             showIme(fee);
+            if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                mainHandler.postDelayed(() -> dumpBounds(), 500L);
+            }
         } catch (Exception error) {
             Log.e(TAG, "editor addView failed", error);
         }
@@ -2092,6 +2171,9 @@ public class HudOverlayService extends Service {
             }
             editorView = null;
         }
+        editorKey4Btn = null;
+        editorKey5Btn = null;
+        editorConfirmBtn = null;
         // H2：編輯器開著時被延後的重建，現在補做一次。
         if (pendingOverlayRefresh) {
             pendingOverlayRefresh = false;
