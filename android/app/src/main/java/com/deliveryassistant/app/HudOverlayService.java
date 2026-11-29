@@ -164,36 +164,25 @@ public class HudOverlayService extends Service {
                 result.put("rootH", overlayView.getHeight());
                 result.put("mode", currentMode);
                 result.put("state", hudState);
-                result.put("nextButton", rectOf(completeButton));
-                result.put("addOnButton", rectOf(addOnButton));
+                result.put("presentation", "running".equals(hudState) ? hudPresentation : "idle");
+                result.put("nextButton", rectOf(completeButton != null ? completeButton : miniActionBtn));
+                result.put("addOnButton", rectOf(addOnButton != null ? addOnButton : miniAddBtn));
                 result.put("startButton", rectOf(startButton));
-                if (orderChipsRow != null && orderChipsRow.getVisibility() == View.VISIBLE) {
-                    org.json.JSONArray chips = new org.json.JSONArray();
-                    int chipIdx = 0;
-                    for (int r = 0; r < orderChipsRow.getChildCount(); r += 1) {
-                        View rowView = orderChipsRow.getChildAt(r);
-                        if (rowView instanceof LinearLayout) {
-                            LinearLayout row = (LinearLayout) rowView;
-                            for (int c = 0; c < row.getChildCount(); c += 1) {
-                                View child = row.getChildAt(c);
-                                if (!(child instanceof TextView)) continue;
-                                org.json.JSONObject chipRect = rectOf(child);
-                                if (chipRect != null) {
-                                    chipRect.put("index", chipIdx);
-                                    chips.put(chipRect);
-                                }
-                                chipIdx += 1;
-                            }
-                        } else if (rowView instanceof TextView) {
-                            org.json.JSONObject chipRect = rectOf(rowView);
-                            if (chipRect != null) {
-                                chipRect.put("index", chipIdx);
-                                chips.put(chipRect);
-                            }
-                            chipIdx += 1;
+                result.put("peekButton", rectOf(peekRootView != null ? peekRootView : miniPeekBtn));
+                result.put("collapseButton", rectOf(drawerCollapseBtn));
+                if (!drawerOrderDeliverBtns.isEmpty()) {
+                    org.json.JSONArray deliverArr = new org.json.JSONArray();
+                    for (int i = 0; i < drawerOrderDeliverBtns.size(); i += 1) {
+                        TextView btn = drawerOrderDeliverBtns.get(i);
+                        org.json.JSONObject r = rectOf(btn);
+                        if (r != null) {
+                            int ordIdx = btn.getTag() instanceof Integer ? (Integer) btn.getTag() : i;
+                            r.put("index", ordIdx);
+                            r.put("enabled", btn.isEnabled());
+                            deliverArr.put(r);
                         }
                     }
-                    result.put("orderChips", chips);
+                    result.put("orderDeliverButtons", deliverArr);
                 }
             }
             if (editorView != null) {
@@ -201,6 +190,17 @@ public class HudOverlayService extends Service {
                 result.put("editorKey4", rectOf(editorKey4Btn));
                 result.put("editorKey5", rectOf(editorKey5Btn));
                 result.put("editorConfirm", rectOf(editorConfirmBtn));
+                if (!editorQuickFeeBtns.isEmpty()) {
+                    org.json.JSONArray qArr = new org.json.JSONArray();
+                    for (Button qb : editorQuickFeeBtns) {
+                        org.json.JSONObject r = rectOf(qb);
+                        if (r != null) {
+                            r.put("label", qb.getText().toString());
+                            qArr.put(r);
+                        }
+                    }
+                    result.put("quickFeeButtons", qArr);
+                }
             }
             Log.i("HUD_BOUNDS", result.toString());
         } catch (Exception error) {
@@ -247,6 +247,7 @@ public class HudOverlayService extends Service {
         pendingActionAt = 0;
         lastLeg = false;
         activeLegZeroBased = 0;
+        hudPresentation = "mini";
         lastEngineOrders.clear();
         editorPrefillAmount = "";
         editorPrefillMinutes = "";
@@ -571,8 +572,26 @@ public class HudOverlayService extends Service {
     private TextView platformValue, modelValue, remainValue;
     /** 待命時整列隱藏（顯示「平台 --／模型 --／剩 0 分」只會顯得粗糙）。 */
     private LinearLayout metricsRow;
-    /** 多單快速選單列（2 單以上顯示）：單擊切換目前單、長按可直接完成指定單（不限順序）。 */
-    private LinearLayout orderChipsRow;
+    /** HUD v2 呈現模式：mini（44dp 超薄條）｜ drawer（展開多單整列清單）｜ peek（側邊半隱藏耳）。 */
+    private String hudPresentation = "mini";
+    private String renderedPresentation = null;
+    private boolean peekOnRight = true;
+    private TextView miniBadgeView;
+    private TextView miniFeeView;
+    private TextView miniSubView;
+    private TextView miniActionBtn;
+    private TextView miniAddBtn;
+    private TextView miniPeekBtn;
+    private TextView drawerHeaderTitle;
+    private TextView drawerCollapseBtn;
+    private LinearLayout drawerOrderList;
+    private final java.util.List<TextView> drawerOrderDeliverBtns = new java.util.ArrayList<>();
+    private final java.util.List<TextView> drawerOrderActualViews = new java.util.ArrayList<>();
+    private final java.util.List<TextView> drawerOrderClockViews = new java.util.ArrayList<>();
+    private View peekRootView;
+    private View peekDotView;
+    private TextView peekCountView;
+    private final java.util.List<Button> editorQuickFeeBtns = new java.util.ArrayList<>();
     private Button startButton;
     private Button completeButton;
     private Button addOnButton;
@@ -911,8 +930,35 @@ public class HudOverlayService extends Service {
         }
     }
 
+    /** 專法法定金額原生即時計算（30 秒規則 + 45 元地板 + 0.1 進位，與前端完全同源）。 */
+    private double calcLegalMinimumNative(long elapsedSec) {
+        long wholeMinutes = Math.max(0L, elapsedSec) / 60L;
+        long remainder = Math.max(0L, elapsedSec) % 60L;
+        long minutes = wholeMinutes + (remainder >= 30 ? 1 : 0);
+        long cents = (long) Math.floor(legalPerMinuteRate * 100d * minutes);
+        return Math.max(legalFloorReward, Math.ceil(cents / 10d) / 10d);
+    }
+
+    /** 檢查目前未完成單中是否有任何一單實際金額已超過報價（用於超薄條與側邊耳亮燈提醒）。 */
+    private boolean hasAnyOverQuoteOrder(long nowMs) {
+        for (DeliveryEngine.OrderSnapshot ord : lastEngineOrders) {
+            if ("completed".equals(ord.status)) continue;
+            long sec = ord.acceptedAt > 0 ? Math.max(0L, (nowMs - ord.acceptedAt) / 1000L) : 0L;
+            double actual = calcLegalMinimumNative(sec);
+            if (ord.fee > 0 && actual > ord.fee + 0.05d) return true;
+        }
+        return false;
+    }
+
+    /** 切換 HUD v2 呈現模式（mini / drawer / peek）並立即重畫。 */
+    private void switchPresentation(String next) {
+        if (next == null || next.equals(hudPresentation)) return;
+        hudPresentation = next;
+        showOverlay();
+    }
+
     /**
-     * 每 1 秒由原生自主更新「本單已服務時間」「本單法定金額」「三張指標卡剩餘時間」。
+     * 每 1 秒由原生自主更新「超薄條／展開多單清單各單即時專法金額／側邊耳燈號／三張指標卡」。
      * 不再要求前端每秒送 updateHud IPC（大幅降低背景耗電與 startForegroundService 喚醒）。
      */
     private void tickHudClock() {
@@ -936,13 +982,38 @@ public class HudOverlayService extends Service {
             return;
         }
 
-        long wholeMinutes = elapsedSec / 60L;
-        long remainder = elapsedSec % 60L;
-        // 與前端 roundServiceMinutes 相同：未滿 30 秒不計，滿 30 秒進位 1 分鐘。
-        long minutes = wholeMinutes + (remainder >= 30 ? 1 : 0);
-        long cents = (long) Math.floor(legalPerMinuteRate * 100d * minutes);
-        double payout = Math.max(legalFloorReward, Math.ceil(cents / 10d) / 10d);
+        double payout = calcLegalMinimumNative(elapsedSec);
+        boolean overQuote = hasAnyOverQuoteOrder(nowMs);
+        int remainMin = remainingLegMinutes(elapsedSec);
+        long servedMin = (elapsedSec / 60L) + ((elapsedSec % 60L) >= 30 ? 1 : 0);
+        boolean risky = legP90Minutes > 0 && servedMin >= legP90Minutes;
+        boolean behind = (legP80Minutes > 0 && servedMin >= legP80Minutes) || overQuote;
 
+        // 1) 超薄條（mini）每秒更新
+        if (miniFeeView != null) {
+            miniFeeView.setText(String.format(Locale.US, "$%.0f", payout));
+        }
+        if (miniSubView != null) {
+            if (overQuote) {
+                miniSubView.setText("⚠破預估");
+                miniSubView.setTextColor(getColor(R.color.hud_warn));
+            } else if (risky) {
+                miniSubView.setText("超時");
+                miniSubView.setTextColor(getColor(R.color.hud_destructive));
+            } else {
+                miniSubView.setText(remainMin > 0 ? ("剩" + remainMin + "分") : clock);
+                miniSubView.setTextColor(getColor(behind ? R.color.hud_warn : R.color.hud_ok));
+            }
+        }
+
+        // 2) 側邊耳（peek）燈號每秒更新
+        if (peekDotView != null) {
+            int dotColor = getColor(risky ? R.color.hud_destructive
+                    : behind ? R.color.hud_warn : R.color.hud_ok);
+            peekDotView.setBackground(rounded(dotColor, 99f, dotColor));
+        }
+
+        // 3) 展開態（drawer）焦點摘要與各單即時專法金額每秒更新
         if (feeView != null) {
             feeView.setText(String.format(Locale.US, "$%.2f", payout));
         }
@@ -952,6 +1023,24 @@ public class HudOverlayService extends Service {
             line.append(" · 已服務 ").append(clock);
             updateMetricPills(elapsedSec);
             orderView.setText(line.toString());
+        }
+        for (int i = 0; i < drawerOrderActualViews.size(); i += 1) {
+            TextView actView = drawerOrderActualViews.get(i);
+            if (actView == null || !(actView.getTag() instanceof Integer)) continue;
+            int ordIdx = (Integer) actView.getTag();
+            if (ordIdx < 0 || ordIdx >= lastEngineOrders.size()) continue;
+            DeliveryEngine.OrderSnapshot ord = lastEngineOrders.get(ordIdx);
+            if ("completed".equals(ord.status)) continue;
+            long ordSec = ord.acceptedAt > 0 ? Math.max(0L, (nowMs - ord.acceptedAt) / 1000L) : 0L;
+            double ordActual = calcLegalMinimumNative(ordSec);
+            boolean ordOver = ord.fee > 0 && ordActual > ord.fee + 0.05d;
+            actView.setText(String.format(Locale.US, "實$%.0f", ordActual));
+            actView.setTextColor(getColor(ordOver ? R.color.hud_warn : R.color.hud_highlight));
+            TextView clkView = i < drawerOrderClockViews.size() ? drawerOrderClockViews.get(i) : null;
+            if (clkView != null) {
+                String ordClk = String.format(Locale.US, "%02d:%02d", ordSec / 60L, ordSec % 60L);
+                clkView.setText(ordOver ? ("已接 " + ordClk + " · 補差") : ("已接 " + ordClk));
+            }
         }
     }
 
@@ -1030,10 +1119,64 @@ public class HudOverlayService extends Service {
             completeButton.setEnabled(true);
             completeButton.setText(completeButtonLabel());
         }
-        updateOrderChipsRow();
+        updateMiniBarDisplay();
+        updateDrawerOrderList();
+        updatePeekEarDisplay();
     }
 
-    /** 主完成按鈕標籤：多單時明確顯示正在完成「第幾單」，讓使用者一眼確認目標。 */
+    /** 剩餘未完成單數（供超薄條、展開標題與側邊耳共用）。 */
+    private int countRemainingOrders() {
+        if (lastEngineOrders.isEmpty()) return Math.max(0, optimisticTotal);
+        int c = 0;
+        for (DeliveryEngine.OrderSnapshot o : lastEngineOrders) {
+            if (!"completed".equals(o.status)) c += 1;
+        }
+        return c;
+    }
+
+    /** 更新 44dp 超薄條文字與按鈕標籤。 */
+    private void updateMiniBarDisplay() {
+        if (miniBadgeView == null) return;
+        int total = Math.max(1, lastEngineOrders.isEmpty() ? optimisticTotal : lastEngineOrders.size());
+        int rem = countRemainingOrders();
+        miniBadgeView.setText(total > 1 ? (rem + "/" + total + "單") : "1/1單");
+        long nowMs = System.currentTimeMillis();
+        long elapsedSec = legAcceptedAtMs > 0 ? Math.max(0L, (nowMs - legAcceptedAtMs) / 1000L) : 0L;
+        double payout = calcLegalMinimumNative(elapsedSec);
+        if (miniFeeView != null) {
+            miniFeeView.setText(String.format(Locale.US, "$%.0f", payout));
+        }
+        if (miniSubView != null) {
+            boolean over = hasAnyOverQuoteOrder(nowMs);
+            int remainMin = remainingLegMinutes(elapsedSec);
+            if (over) {
+                miniSubView.setText("⚠破預估");
+                miniSubView.setTextColor(getColor(R.color.hud_warn));
+            } else {
+                miniSubView.setText(remainMin > 0 ? ("剩" + remainMin + "分") : String.format(Locale.US, "%02d:%02d", elapsedSec / 60L, elapsedSec % 60L));
+                miniSubView.setTextColor(getColor(R.color.hud_ok));
+            }
+        }
+        if (miniActionBtn != null) {
+            miniActionBtn.setEnabled(true);
+            miniActionBtn.setText(rem > 1 ? "送達▾" : "完成");
+        }
+    }
+
+    /** 更新側邊半隱藏耳朵的剩餘單數與燈號。 */
+    private void updatePeekEarDisplay() {
+        if (peekCountView == null) return;
+        int rem = countRemainingOrders();
+        peekCountView.setText(String.valueOf(Math.max(1, rem)));
+        if (peekDotView != null) {
+            long nowMs = System.currentTimeMillis();
+            boolean over = hasAnyOverQuoteOrder(nowMs);
+            int dotColor = getColor(over ? R.color.hud_warn : R.color.hud_ok);
+            peekDotView.setBackground(rounded(dotColor, 99f, dotColor));
+        }
+    }
+
+    /** 主完成按鈕標籤：單單顯示「完成配送」，多單最後一單顯示「完成第 N 單（收工）」。 */
     private String completeButtonLabel() {
         if (lastEngineOrders.size() > 1) {
             int num = activeLegZeroBased + 1;
@@ -1042,100 +1185,168 @@ public class HudOverlayService extends Service {
         return lastLeg ? "完成配送" : "下一站";
     }
 
-    /** 依最新引擎快照重建多單快速列：自動換列支援第 4、5…第 X 單（4 單排 2×2，5 單以上每列 3 顆），單擊切換目標單、長按直接完成指定單。 */
-    private void updateOrderChipsRow() {
-        if (orderChipsRow == null) return;
-        if (!"running".equals(hudState) || lastEngineOrders.size() <= 1) {
-            orderChipsRow.setVisibility(View.GONE);
-            orderChipsRow.removeAllViews();
+    /** 重建展開抽屜（drawer）內的整列多單送達清單（支援 1～X 單，每單佔一整列好按不誤觸）。 */
+    private void updateDrawerOrderList() {
+        drawerOrderDeliverBtns.clear();
+        drawerOrderActualViews.clear();
+        drawerOrderClockViews.clear();
+        if (drawerOrderList == null) return;
+        drawerOrderList.removeAllViews();
+        int total = lastEngineOrders.size();
+        int rem = countRemainingOrders();
+        if (drawerHeaderTitle != null) {
+            drawerHeaderTitle.setText(total > 1
+                    ? ("多單清單（剩 " + rem + "/" + total + " 單）")
+                    : "配送詳情（1/1 單）");
+        }
+        if (!"running".equals(hudState) || total == 0) {
             return;
         }
-        orderChipsRow.setVisibility(View.VISIBLE);
-        orderChipsRow.removeAllViews();
-        int total = lastEngineOrders.size();
-        int cols = (total == 4) ? 2 : Math.min(3, total);
-        int rowCount = (total + cols - 1) / cols;
+        long nowMs = System.currentTimeMillis();
+        // 實戰排序：未完成單一律置頂、已完成單自動沉底，避免已送完的單把還在跑的第 5 單擠出可視區！
+        java.util.List<Integer> displayOrder = new java.util.ArrayList<>();
+        for (int i = 0; i < total; i += 1) {
+            if (!"completed".equals(lastEngineOrders.get(i).status)) displayOrder.add(i);
+        }
+        for (int i = 0; i < total; i += 1) {
+            if ("completed".equals(lastEngineOrders.get(i).status)) displayOrder.add(i);
+        }
+        for (int pos = 0; pos < displayOrder.size(); pos += 1) {
+            final int orderIndex = displayOrder.get(pos);
+            final DeliveryEngine.OrderSnapshot ord = lastEngineOrders.get(orderIndex);
+            final boolean done = "completed".equals(ord.status);
+            final boolean selected = !done && orderIndex == activeLegZeroBased;
+            long ordSec = done
+                    ? Math.max(0L, ord.actualSeconds)
+                    : (ord.acceptedAt > 0 ? Math.max(0L, (nowMs - ord.acceptedAt) / 1000L) : 0L);
+            double ordActual = calcLegalMinimumNative(ordSec);
+            boolean ordOver = !done && ord.fee > 0 && ordActual > ord.fee + 0.05d;
 
-        for (int rowIdx = 0; rowIdx < rowCount; rowIdx += 1) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(8), dp(6), dp(6), dp(6));
+            int bg = done ? getColor(R.color.hud_secondary)
+                    : ordOver ? getColor(R.color.hud_metric_warn)
+                    : selected ? getColor(R.color.hud_metric_model)
+                    : getColor(R.color.hud_secondary);
+            int stroke = done ? getColor(R.color.hud_outline)
+                    : ordOver ? getColor(R.color.hud_warn)
+                    : selected ? getColor(R.color.hud_action)
+                    : getColor(R.color.hud_outline);
+            row.setBackground(rounded(bg, 12f, stroke));
+            if (done) row.setAlpha(0.55f);
+
+            LinearLayout infoCol = new LinearLayout(this);
+            infoCol.setOrientation(LinearLayout.VERTICAL);
+
+            LinearLayout topLine = new LinearLayout(this);
+            topLine.setOrientation(LinearLayout.HORIZONTAL);
+            topLine.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView nameView = new TextView(this);
+            nameView.setText("第" + (orderIndex + 1) + "單  $" + Math.round(ord.fee));
+            nameView.setTextColor(Color.WHITE);
+            nameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            nameView.setTypeface(nameView.getTypeface(), android.graphics.Typeface.BOLD);
+            topLine.addView(nameView);
+
+            TextView actualView = new TextView(this);
+            actualView.setTag(orderIndex);
+            actualView.setText(String.format(Locale.US, "實$%.0f", ordActual));
+            actualView.setTextColor(getColor(ordOver ? R.color.hud_warn : R.color.hud_highlight));
+            actualView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            actualView.setTypeface(actualView.getTypeface(), android.graphics.Typeface.BOLD);
+            actualView.setPadding(dp(6), 0, 0, 0);
+            topLine.addView(actualView);
+            drawerOrderActualViews.add(actualView);
+            infoCol.addView(topLine);
+
+            TextView clkView = new TextView(this);
+            String ordClk = String.format(Locale.US, "%02d:%02d", ordSec / 60L, ordSec % 60L);
+            clkView.setText(done ? ("✓ 已送達 · " + ordClk) : (ordOver ? ("已接 " + ordClk + " · 補差") : ("已接 " + ordClk)));
+            clkView.setTextColor(getColor(R.color.hud_text_muted));
+            clkView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            infoCol.addView(clkView);
+            drawerOrderClockViews.add(clkView);
+
+            if (!done) {
+                infoCol.setOnClickListener(v -> {
+                    v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                    try {
+                        org.json.JSONObject p = new org.json.JSONObject();
+                        p.put("orderIndex", orderIndex);
+                        runEngineCommand(DeliveryEngine.ACTION_SELECT_ORDER, p);
+                    } catch (Exception ignored) {
+                    }
+                });
+            }
+            row.addView(infoCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView deliverBtn = new TextView(this);
+            deliverBtn.setTag(orderIndex);
+            deliverBtn.setText(done ? "已完成" : (rem <= 1 ? "收工" : "送達"));
+            deliverBtn.setGravity(Gravity.CENTER);
+            deliverBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            deliverBtn.setTypeface(deliverBtn.getTypeface(), android.graphics.Typeface.BOLD);
+            deliverBtn.setTextColor(done ? getColor(R.color.hud_text_muted) : Color.WHITE);
+            deliverBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+            deliverBtn.setBackground(rounded(
+                    done ? getColor(R.color.hud_secondary) : getColor(R.color.hud_action),
+                    10f,
+                    done ? getColor(R.color.hud_outline) : 0
+            ));
+            deliverBtn.setEnabled(!done);
+            if (!done) {
+                deliverBtn.setOnClickListener(v -> {
+                    if (rem <= 1 && confirmLongPress) {
+                        v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                        android.widget.Toast.makeText(this, "長按「收工」才會完成整趟", android.widget.Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
+                    deliverSpecificOrderFromDrawer(orderIndex, rem);
+                });
+                deliverBtn.setOnLongClickListener(v -> {
+                    v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
+                    deliverSpecificOrderFromDrawer(orderIndex, rem);
+                    return true;
+                });
+            }
+            drawerOrderDeliverBtns.add(deliverBtn);
+            LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+            btnLp.leftMargin = dp(6);
+            row.addView(deliverBtn, btnLp);
+
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
             );
-            if (rowIdx > 0) rowLp.topMargin = dp(5);
+            if (pos > 0) rowLp.topMargin = dp(5);
+            drawerOrderList.addView(row, rowLp);
+        }
+    }
 
-            for (int col = 0; col < cols; col += 1) {
-                int i = rowIdx * cols + col;
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                if (col > 0) lp.leftMargin = dp(5);
-
-                if (i >= total) {
-                    // 補 1px 高的透明佔位 View（絕不可用 WRAP_CONTENT，否則 Android View.onMeasure 會撐滿整張螢幕高度！）
-                    View spacer = new View(this);
-                    spacer.setVisibility(View.INVISIBLE);
-                    LinearLayout.LayoutParams spacerLp = new LinearLayout.LayoutParams(0, 1, 1f);
-                    if (col > 0) spacerLp.leftMargin = dp(5);
-                    row.addView(spacer, spacerLp);
-                    continue;
-                }
-
-                final int orderIndex = i;
-                final DeliveryEngine.OrderSnapshot ord = lastEngineOrders.get(i);
-                final boolean done = "completed".equals(ord.status);
-                final boolean selected = !done && i == activeLegZeroBased;
-
-                TextView chip = new TextView(this);
-                String label = done
-                        ? ("✓" + (i + 1) + "單")
-                        : ((i + 1) + "單 $" + Math.round(ord.fee));
-                chip.setText(label);
-                chip.setSingleLine(true);
-                chip.setGravity(Gravity.CENTER);
-                chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-                chip.setPadding(dp(6), dp(6), dp(6), dp(6));
-                if (done) {
-                    chip.setTextColor(getColor(R.color.hud_text_muted));
-                    chip.setAlpha(0.5f);
-                    chip.setBackground(rounded(getColor(R.color.hud_secondary), 10f, getColor(R.color.hud_outline)));
-                    chip.setEnabled(false);
-                } else if (selected) {
-                    chip.setTextColor(Color.WHITE);
-                    chip.setTypeface(chip.getTypeface(), android.graphics.Typeface.BOLD);
-                    chip.setBackground(rounded(getColor(R.color.hud_action), 10f, Color.WHITE));
-                } else {
-                    chip.setTextColor(Color.WHITE);
-                    chip.setBackground(rounded(getColor(R.color.hud_secondary), 10f, getColor(R.color.hud_action)));
-                }
-
-                if (!done) {
-                    chip.setOnClickListener(v -> {
-                        v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
-                        try {
-                            org.json.JSONObject p = new org.json.JSONObject();
-                            p.put("orderIndex", orderIndex);
-                            runEngineCommand(DeliveryEngine.ACTION_SELECT_ORDER, p);
-                        } catch (Exception ignored) {
-                        }
-                    });
-                    chip.setOnLongClickListener(v -> {
-                        if (lastLeg && confirmLongPress && lastEngineOrders.size() == 1) {
-                            return false;
-                        }
-                        v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
-                        try {
-                            org.json.JSONObject p = new org.json.JSONObject();
-                            p.put("orderIndex", orderIndex);
-                            runEngineCommand(DeliveryEngine.ACTION_COMPLETE_ORDER, p);
-                            android.widget.Toast.makeText(this, "已完成第 " + (orderIndex + 1) + " 單", android.widget.Toast.LENGTH_SHORT).show();
-                        } catch (Exception ignored) {
-                        }
-                        return true;
-                    });
-                }
-                row.addView(chip, lp);
+    /** 從展開多單清單完成指定第 N 單：非最後一單完成後自動收合回 44dp 超薄條不擋地圖。 */
+    private void deliverSpecificOrderFromDrawer(int orderIndex, int remainingBefore) {
+        if (remainingBefore > 1) {
+            hudPresentation = "mini";
+        }
+        try {
+            org.json.JSONObject p = new org.json.JSONObject();
+            p.put("orderIndex", orderIndex);
+            runEngineCommand(DeliveryEngine.ACTION_COMPLETE_ORDER, p);
+            if (remainingBefore > 1) {
+                android.widget.Toast.makeText(
+                        this,
+                        "已完成第 " + (orderIndex + 1) + " 單（剩 " + (remainingBefore - 1) + " 單）",
+                        android.widget.Toast.LENGTH_SHORT
+                ).show();
             }
-            orderChipsRow.addView(row, rowLp);
+        } catch (Exception ignored) {
         }
     }
 
@@ -1209,15 +1420,23 @@ public class HudOverlayService extends Service {
             Log.w(TAG, "overlay permission missing");
             return;
         }
-        // 重要：只有「版型」改變（full/simple 或 idle/running）才重建視窗。
+        String effectivePresentation = "simple".equals(currentMode)
+                ? "simple"
+                : ("idle".equals(hudState) ? "idle" : hudPresentation);
+        // 重要：只有「版型」改變（full/simple、idle/running 或 mini/drawer/peek）才重建視窗。
         // 每次狀態更新都 remove+add 的話，重建瞬間的點擊會被吞掉，
         // 實機表現就是「HUD 按了有時沒反應」。
         boolean sameLayout = overlayView != null
                 && currentMode.equals(renderedMode)
-                && hudState.equals(renderedState);
+                && hudState.equals(renderedState)
+                && effectivePresentation.equals(renderedPresentation);
         if (sameLayout) {
             WindowManager.LayoutParams params = (WindowManager.LayoutParams) overlayView.getLayoutParams();
-            int desiredWidth = "simple".equals(currentMode) ? dp(72) : Math.max(dp(220), dp(widthDp));
+            int desiredWidth = "simple".equals(currentMode)
+                    ? dp(72)
+                    : "peek".equals(effectivePresentation)
+                            ? dp(34)
+                            : Math.max(dp(236), dp(widthDp));
             if (params.width != desiredWidth) {
                 params.width = desiredWidth;
                 windowManager.updateViewLayout(overlayView, params);
@@ -1233,11 +1452,20 @@ public class HudOverlayService extends Service {
         }
         renderedMode = currentMode;
         renderedState = hudState;
+        renderedPresentation = effectivePresentation;
         try {
-            windowManager.addView(overlayView, baseParams(
-                    "simple".equals(currentMode) ? dp(72) : Math.max(dp(220), dp(widthDp)),
-                    "simple".equals(currentMode) ? dp(72) : ViewGroupHeightWrap()
-            ));
+            int desiredWidth = "simple".equals(currentMode)
+                    ? dp(72)
+                    : "peek".equals(effectivePresentation)
+                            ? dp(34)
+                            : Math.max(dp(236), dp(widthDp));
+            int desiredHeight = "simple".equals(currentMode) ? dp(72) : ViewGroupHeightWrap();
+            WindowManager.LayoutParams lp = baseParams(desiredWidth, desiredHeight);
+            if ("peek".equals(effectivePresentation)) {
+                android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                lp.x = peekOnRight ? Math.max(0, dm.widthPixels - desiredWidth) : 0;
+            }
+            windowManager.addView(overlayView, lp);
             attachDrag(overlayView);
             mainHandler.removeCallbacks(overlayHealthCheck);
             mainHandler.postDelayed(overlayHealthCheck, 3000);
@@ -1273,6 +1501,7 @@ public class HudOverlayService extends Service {
             overlayView = null;
         }
         renderedMode = null;
+        renderedPresentation = null;
         heartbeatHandler.removeCallbacks(heartbeat);
         tickHandler.removeCallbacks(ticker);
         mainHandler.removeCallbacks(overlayHealthCheck);
@@ -1327,8 +1556,7 @@ public class HudOverlayService extends Service {
         return circle;
     }
 
-    private View buildFullView() {
-        // H11：先清掉上一輪的參考，避免對已 detach 的舊按鈕 setText（無效寫入、狀態錯亂）。
+    private void clearOverlayViewRefs() {
         feeView = null;
         orderView = null;
         runTimeView = null;
@@ -1342,22 +1570,54 @@ public class HudOverlayService extends Service {
         modelValue = null;
         remainValue = null;
         metricsRow = null;
-        orderChipsRow = null;
+        miniBadgeView = null;
+        miniFeeView = null;
+        miniSubView = null;
+        miniActionBtn = null;
+        miniAddBtn = null;
+        miniPeekBtn = null;
+        drawerHeaderTitle = null;
+        drawerCollapseBtn = null;
+        drawerOrderList = null;
+        drawerOrderDeliverBtns.clear();
+        drawerOrderActualViews.clear();
+        drawerOrderClockViews.clear();
+        peekRootView = null;
+        peekDotView = null;
+        peekCountView = null;
         startButton = null;
         completeButton = null;
         addOnButton = null;
+    }
+
+    private View buildFullView() {
+        // H11：先清掉上一輪的參考，避免對已 detach 的舊按鈕 setText（無效寫入、狀態錯亂）。
+        clearOverlayViewRefs();
+        if ("idle".equals(hudState)) {
+            return buildIdleView();
+        }
+        if ("peek".equals(hudPresentation)) {
+            return buildPeekEarView();
+        }
+        if ("drawer".equals(hudPresentation)) {
+            return buildDrawerView();
+        }
+        return buildMiniBarView();
+    }
+
+    /** 待命模式精簡條：不擋畫面，直接提供「開始配送」與「首頁」。 */
+    private View buildIdleView() {
         container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
         container.setPadding(dp(12), dp(10), dp(12), dp(10));
         container.setBackground(rounded(getColor(R.color.hud_surface), 18f, getColor(R.color.hud_outline)));
 
-        // 標題列：左邊標題、右邊「首頁」→ 一鍵回到主介面（不必先滑掉 HUD 再找 App）。
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView title = new TextView(this);
-        title.setText("接單輔助程式 HUD");
+        title.setText("接單輔助程式 HUD · 待命");
         title.setTextColor(getColor(R.color.hud_text_muted));
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         header.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -1372,29 +1632,264 @@ public class HudOverlayService extends Service {
         openApp.setBackground(rounded(getColor(R.color.hud_action), 10f, getColor(R.color.hud_action)));
         openApp.setOnClickListener(view -> openMainApp());
         header.addView(openApp);
-
         container.addView(header);
 
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, dp(8), 0, 0);
+        startButton = hudButton("開始配送", getColor(R.color.hud_action));
+        startButton.setOnClickListener(view -> openEditor("start_delivery"));
+        actions.addView(startButton);
+        container.addView(actions);
+        attachDrag(container);
+        return container;
+    }
+
+    /** HUD v2 方案 A（收合態）：44dp 超薄橫條，平時騎車幾乎不擋地圖導航。 */
+    private View buildMiniBarView() {
+        container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.HORIZONTAL);
+        container.setGravity(Gravity.CENTER_VERTICAL);
+        container.setPadding(dp(8), dp(6), dp(6), dp(6));
+        container.setBackground(rounded(getColor(R.color.hud_surface), 18f, getColor(R.color.hud_outline)));
+
+        // 左側資訊區（點一下就原地展開多單整列清單／詳情）
+        LinearLayout infoTap = new LinearLayout(this);
+        infoTap.setOrientation(LinearLayout.HORIZONTAL);
+        infoTap.setGravity(Gravity.CENTER_VERTICAL);
+        infoTap.setOnClickListener(v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            switchPresentation("drawer");
+        });
+
+        miniBadgeView = new TextView(this);
+        miniBadgeView.setText("1/1單");
+        miniBadgeView.setTextColor(Color.WHITE);
+        miniBadgeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        miniBadgeView.setTypeface(miniBadgeView.getTypeface(), android.graphics.Typeface.BOLD);
+        miniBadgeView.setPadding(dp(6), dp(3), dp(6), dp(3));
+        miniBadgeView.setBackground(rounded(getColor(R.color.hud_action), 8f, 0));
+        infoTap.addView(miniBadgeView);
+
+        miniFeeView = new TextView(this);
+        miniFeeView.setText("$45");
+        miniFeeView.setTextColor(Color.WHITE);
+        miniFeeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        miniFeeView.setTypeface(miniFeeView.getTypeface(), android.graphics.Typeface.BOLD);
+        miniFeeView.setPadding(dp(6), 0, dp(4), 0);
+        infoTap.addView(miniFeeView);
+
+        miniSubView = new TextView(this);
+        miniSubView.setText("剩--分");
+        miniSubView.setTextColor(getColor(R.color.hud_ok));
+        miniSubView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        miniSubView.setSingleLine(true);
+        infoTap.addView(miniSubView);
+
+        container.addView(infoTap, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        // 主動作鈕：多單時顯示「送達▾」展開整列清單；剩 1 單時顯示「完成」（沿用長按防誤觸）
+        miniActionBtn = new TextView(this);
+        miniActionBtn.setText(countRemainingOrders() > 1 ? "送達▾" : "完成");
+        miniActionBtn.setTextColor(Color.WHITE);
+        miniActionBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        miniActionBtn.setTypeface(miniActionBtn.getTypeface(), android.graphics.Typeface.BOLD);
+        miniActionBtn.setGravity(Gravity.CENTER);
+        miniActionBtn.setPadding(dp(10), dp(8), dp(10), dp(8));
+        miniActionBtn.setBackground(rounded(getColor(R.color.hud_action), 12f, 0));
+        miniActionBtn.setOnClickListener(v -> {
+            int rem = countRemainingOrders();
+            if (rem > 1) {
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                switchPresentation("drawer");
+                return;
+            }
+            if (lastLeg && confirmLongPress) {
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                android.widget.Toast.makeText(this, "長按「完成」才會收工", android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (!miniActionBtn.isEnabled()) return;
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
+            miniActionBtn.setEnabled(false);
+            miniActionBtn.setText("完成…");
+            if (engineFirst) {
+                completeSelectedOrder();
+            } else {
+                pushAction("complete_delivery");
+            }
+        });
+        miniActionBtn.setOnLongClickListener(v -> {
+            int rem = countRemainingOrders();
+            if (rem > 1) {
+                switchPresentation("drawer");
+                return true;
+            }
+            if (!miniActionBtn.isEnabled()) return true;
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
+            miniActionBtn.setEnabled(false);
+            miniActionBtn.setText("完成…");
+            if (engineFirst) {
+                completeSelectedOrder();
+            } else {
+                pushAction("complete_delivery");
+            }
+            return true;
+        });
+        LinearLayout.LayoutParams actLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        actLp.leftMargin = dp(4);
+        container.addView(miniActionBtn, actLp);
+
+        // 「+」1 秒快選夾單鈕
+        miniAddBtn = new TextView(this);
+        miniAddBtn.setText("+");
+        miniAddBtn.setTextColor(Color.WHITE);
+        miniAddBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        miniAddBtn.setTypeface(miniAddBtn.getTypeface(), android.graphics.Typeface.BOLD);
+        miniAddBtn.setGravity(Gravity.CENTER);
+        miniAddBtn.setBackground(rounded(getColor(R.color.hud_secondary), 12f, getColor(R.color.hud_outline_strong)));
+        miniAddBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            openEditor("add_on");
+        });
+        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        addLp.leftMargin = dp(4);
+        container.addView(miniAddBtn, addLp);
+
+        // 「⇥」靠邊縮成半隱藏耳朵
+        miniPeekBtn = new TextView(this);
+        miniPeekBtn.setText("⇥");
+        miniPeekBtn.setTextColor(Color.parseColor("#D1D5DB"));
+        miniPeekBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        miniPeekBtn.setGravity(Gravity.CENTER);
+        miniPeekBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            switchPresentation("peek");
+        });
+        LinearLayout.LayoutParams peekLp = new LinearLayout.LayoutParams(dp(30), dp(34));
+        peekLp.leftMargin = dp(2);
+        container.addView(miniPeekBtn, peekLp);
+
+        attachDrag(container);
+        return container;
+    }
+
+    /** HUD v2 方案 B：靠邊半隱藏側邊耳朵（僅 34dp 寬，幾乎零遮擋地圖，單擊彈回超薄條）。 */
+    private View buildPeekEarView() {
+        LinearLayout ear = new LinearLayout(this);
+        ear.setOrientation(LinearLayout.VERTICAL);
+        ear.setGravity(Gravity.CENTER);
+        ear.setPadding(dp(4), dp(10), dp(4), dp(10));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(getColor(R.color.hud_surface));
+        bg.setStroke(dp(2), getColor(R.color.hud_action));
+        float r = dp(14);
+        if (peekOnRight) {
+            bg.setCornerRadii(new float[]{r, r, 0, 0, 0, 0, r, r});
+        } else {
+            bg.setCornerRadii(new float[]{0, 0, r, r, r, r, 0, 0});
+        }
+        ear.setBackground(bg);
+
+        peekDotView = new View(this);
+        peekDotView.setBackground(rounded(getColor(R.color.hud_ok), 99f, getColor(R.color.hud_ok)));
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(8), dp(8));
+        dotLp.bottomMargin = dp(4);
+        ear.addView(peekDotView, dotLp);
+
+        peekCountView = new TextView(this);
+        peekCountView.setText(String.valueOf(Math.max(1, countRemainingOrders())));
+        peekCountView.setTextColor(Color.WHITE);
+        peekCountView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        peekCountView.setTypeface(peekCountView.getTypeface(), android.graphics.Typeface.BOLD);
+        peekCountView.setGravity(Gravity.CENTER);
+        ear.addView(peekCountView);
+
+        TextView unit = new TextView(this);
+        unit.setText("單");
+        unit.setTextColor(getColor(R.color.hud_text_muted));
+        unit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        unit.setGravity(Gravity.CENTER);
+        ear.addView(unit);
+
+        ear.setOnClickListener(v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            switchPresentation("mini");
+        });
+        peekRootView = ear;
+        container = ear;
+        return ear;
+    }
+
+    /** HUD v2 方案 A（展開態）：焦點指標卡 ＋ 可捲動整列多單送達清單（支援 1～X 單，各單即時專法金額）。 */
+    private View buildDrawerView() {
+        container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(dp(10), dp(8), dp(10), dp(8));
+        container.setBackground(rounded(getColor(R.color.hud_surface), 18f, getColor(R.color.hud_outline)));
+
+        // 頂部標題列：左「多單清單」、右「首頁」＋「收合▴」
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        drawerHeaderTitle = new TextView(this);
+        drawerHeaderTitle.setText("多單清單");
+        drawerHeaderTitle.setTextColor(Color.WHITE);
+        drawerHeaderTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        drawerHeaderTitle.setTypeface(drawerHeaderTitle.getTypeface(), android.graphics.Typeface.BOLD);
+        header.addView(drawerHeaderTitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView openApp = new TextView(this);
+        openApp.setText("首頁");
+        openApp.setTextColor(Color.WHITE);
+        openApp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        openApp.setTypeface(openApp.getTypeface(), android.graphics.Typeface.BOLD);
+        openApp.setPadding(dp(8), dp(3), dp(8), dp(3));
+        openApp.setBackground(rounded(getColor(R.color.hud_secondary), 10f, getColor(R.color.hud_outline)));
+        openApp.setOnClickListener(view -> openMainApp());
+        header.addView(openApp);
+
+        drawerCollapseBtn = new TextView(this);
+        drawerCollapseBtn.setText("收合▴");
+        drawerCollapseBtn.setTextColor(Color.WHITE);
+        drawerCollapseBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        drawerCollapseBtn.setTypeface(drawerCollapseBtn.getTypeface(), android.graphics.Typeface.BOLD);
+        drawerCollapseBtn.setPadding(dp(8), dp(3), dp(8), dp(3));
+        drawerCollapseBtn.setBackground(rounded(getColor(R.color.hud_action), 10f, 0));
+        drawerCollapseBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            switchPresentation("mini");
+        });
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        colLp.leftMargin = dp(6);
+        header.addView(drawerCollapseBtn, colLp);
+        container.addView(header);
+
+        // 精簡焦點摘要列（大字即時專法金額 + 已服務計時）
         feeView = new TextView(this);
         feeView.setText("--");
         feeView.setTextColor(Color.WHITE);
-        feeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
+        feeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         feeView.setTypeface(feeView.getTypeface(), android.graphics.Typeface.BOLD);
         container.addView(feeView);
 
         orderView = new TextView(this);
         orderView.setText("--");
         orderView.setTextColor(getColor(R.color.hud_text_muted));
-        orderView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        orderView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         container.addView(orderView);
 
-        /*
-         * 三顆指標丸：平台預估（灰）／模型預估（品牌粉）／剩餘（白→黃→紅）。
-         * 使用者 2026-11-23 回饋：原本全部擠在同一行，「來源」看不出來，也沒有質感。
-         */
+        // 三張指標卡（估時 / 模型預估 / 剩餘）
         metricsRow = new LinearLayout(this);
         metricsRow.setOrientation(LinearLayout.HORIZONTAL);
-        metricsRow.setPadding(0, dp(6), 0, 0);
+        metricsRow.setPadding(0, dp(4), 0, 0);
         platformCard = hudMetricCard("估時", getColor(R.color.hud_metric_platform), getColor(R.color.hud_metric_platform_label), getColor(R.color.hud_metric_platform_value));
         modelCard = hudMetricCard("模型預估", getColor(R.color.hud_metric_model), getColor(R.color.hud_metric_model_label), getColor(R.color.hud_metric_model_value));
         remainCard = hudMetricCard("剩餘", getColor(R.color.hud_metric_remain), getColor(R.color.hud_metric_remain_label), getColor(R.color.hud_metric_remain_value));
@@ -1407,89 +1902,38 @@ public class HudOverlayService extends Service {
         metricsRow.addView(remainCard, pillParams(1));
         container.addView(metricsRow);
 
-        distanceView = new TextView(this);
-        distanceView.setText("里程 --");
-        distanceView.setTextColor(getColor(R.color.hud_text_muted));
-        distanceView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        // 專法報酬不看里程：這行已從 HUD 移除（規格：GPS 移到詳情），
-        // 物件保留是為了 updateDisplayText 的相容判斷。
-
         efficiencyView = new TextView(this);
         efficiencyView.setText("--");
         efficiencyView.setTextColor(getColor(R.color.hud_text_muted));
         efficiencyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        efficiencyView.setPadding(0, dp(3), 0, dp(4));
         container.addView(efficiencyView);
 
-        // 多單快速選單列（2 單以上顯示，4 單起自動換列支援至第 X 單）：單擊切換目標單、長按直接完成指定單。
-        orderChipsRow = new LinearLayout(this);
-        orderChipsRow.setOrientation(LinearLayout.VERTICAL);
-        orderChipsRow.setPadding(0, dp(6), 0, 0);
-        orderChipsRow.setVisibility(View.GONE);
-        container.addView(orderChipsRow);
+        // 可捲動整列多單送達清單（4 單、5 單…第 X 單皆整齊好按不爆框）
+        android.widget.ScrollView listScroll = new android.widget.ScrollView(this);
+        drawerOrderList = new LinearLayout(this);
+        drawerOrderList.setOrientation(LinearLayout.VERTICAL);
+        listScroll.addView(drawerOrderList);
+        int maxListHeight = dp(268);
+        int estimatedRows = Math.max(1, lastEngineOrders.size());
+        int scrollHeight = estimatedRows > 5 ? maxListHeight : ViewGroupHeightWrap();
+        container.addView(listScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                scrollHeight
+        ));
 
+        // 底部動作列：「+ 夾單」與「⇥ 靠邊藏起」
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setPadding(0, dp(8), 0, 0);
+        actions.setPadding(0, dp(6), 0, 0);
 
-        if ("idle".equals(hudState)) {
-            startButton = hudButton("開始配送", getColor(R.color.hud_action));
-            startButton.setOnClickListener(view -> openEditor("start_delivery"));
-            actions.addView(startButton);
-        } else {
-            completeButton = hudButton(completeButtonLabel(), getColor(R.color.hud_action));
-            completeButton.setOnClickListener(view -> {
-                if (lastLeg && confirmLongPress) {
-                    // 設定頁的「長按確認」要對 HUD 生效，否則騎車時單擊就把最後一單完成。
-                    view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-                    android.widget.Toast.makeText(this, "長按「" + completeButtonLabel() + "」才會收工", android.widget.Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                if (completeButton != null && !completeButton.isEnabled()) {
-                    return;
-                }
-                view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
-                if (engineFirst) {
-                    // 原生優先：直接送進狀態機（指定完成目前選中的單，不強制順序），不等 WebView。
-                    if (lastLeg && completeButton != null) {
-                        completeButton.setEnabled(false);
-                        completeButton.setText("已完成…");
-                    }
-                    completeSelectedOrder();
-                } else {
-                    pushAction(lastLeg ? "complete_delivery" : "next_leg");
-                }
-            });
-            completeButton.setOnLongClickListener(view -> {
-                if (!lastLeg) {
-                    return false;
-                }
-                if (completeButton != null && !completeButton.isEnabled()) {
-                    // 已經送出過就不再送（實機連按會重複結算）。
-                    return true;
-                }
-                view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
-                /*
-                 * 這裡原本無條件 pushAction，但 engineFirst 模式下 HUD 是直連狀態機的：
-                 * 只排給 JS 會讓引擎仍停在 running → HUD 不會跳回待命，
-                 * 而且 JS 若連續收到兩筆 complete 就會重複寫入戰績（實機問題）。
-                 */
-                if (engineFirst) {
-                    completeSelectedOrder();
-                } else {
-                    pushAction("complete_delivery");
-                }
-                if (completeButton != null) {
-                    completeButton.setEnabled(false);
-                    completeButton.setText("已完成…");
-                }
-                return true;
-            });
-            actions.addView(completeButton);
+        addOnButton = hudButton("+ 夾單", getColor(R.color.hud_secondary));
+        addOnButton.setOnClickListener(view -> openEditor("add_on"));
+        actions.addView(addOnButton);
 
-            addOnButton = hudButton("加單", getColor(R.color.hud_secondary));
-            addOnButton.setOnClickListener(view -> openEditor("add_on"));
-            actions.addView(addOnButton);
-        }
+        Button peekBtn = hudButton("⇥ 收邊", getColor(R.color.hud_secondary));
+        peekBtn.setOnClickListener(view -> switchPresentation("peek"));
+        actions.addView(peekBtn);
 
         container.addView(actions);
         attachDrag(container);
@@ -1632,12 +2076,13 @@ public class HudOverlayService extends Service {
     /* ---------------------------------------------------------------- */
 
     /** HUD 只能待在螢幕內，避免被拖出去就再也點不到。 */
-    /** #4：把浮窗吸附到最近的左右邊界（距離 < 24dp 才算）。 */
+    /** #4：把浮窗吸附到最近的左右邊界（距離 < 28dp 才算），並記住靠左或靠右供側邊耳對齊。 */
     private void snapToEdge(View view, WindowManager.LayoutParams params) {
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
         int width = view.getWidth() > 0 ? view.getWidth() : dp(200);
+        peekOnRight = (params.x + width / 2) >= (metrics.widthPixels / 2);
         int maxX = Math.max(0, metrics.widthPixels - width);
-        int margin = dp(24);
+        int margin = dp(28);
         // 使用者刻意推到「出界區」（只留一條邊看地圖）就尊重它，不要吸回全可見。
         if (params.x < 0 || params.x > maxX) {
             return;
@@ -2035,11 +2480,6 @@ public class HudOverlayService extends Service {
         fieldRow.addView(minutes, minuteParams);
         panel.addView(fieldRow);
 
-        TextView fieldHint = new TextView(this);
-        fieldHint.setText("點欄位切換金額／分鐘，用下方數字鍵輸入");
-        fieldHint.setTextColor(getColor(R.color.hud_text_muted));
-        fieldHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        panel.addView(fieldHint);
         /*
          * 「末兩位為分」的即時換算提示（打 4500 → = $45.00）。
          * 沒有這個提示，使用者會以為自己打了 4500 元（實際是 45 元），是本功能最大的誤打來源。
@@ -2064,6 +2504,53 @@ public class HudOverlayService extends Service {
         final String[] lastAutoMinutes = {""};
         final boolean[] minutesManual = {!isAddOn && !minutes.getText().toString().trim().isEmpty()
                 && "manual".equals(displayPayload.optString("editorMinutesSource", ""))};
+
+        // 方案 C：高頻金額 1 秒快選丸（紅燈開單／夾單點 1 下即自動填金額與推估分鐘）
+        editorQuickFeeBtns.clear();
+        LinearLayout quickFeeRow = new LinearLayout(this);
+        quickFeeRow.setOrientation(LinearLayout.HORIZONTAL);
+        quickFeeRow.setPadding(0, dp(6), 0, dp(2));
+        int[] quickFees = new int[]{45, 50, 55, 60, 70, 85};
+        for (int idx = 0; idx < quickFees.length; idx += 1) {
+            final int presetAmt = quickFees[idx];
+            Button qBtn = new Button(this);
+            qBtn.setText("$" + presetAmt);
+            qBtn.setAllCaps(false);
+            qBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            qBtn.setTextColor(Color.WHITE);
+            qBtn.setTypeface(qBtn.getTypeface(), android.graphics.Typeface.BOLD);
+            qBtn.setPadding(0, 0, 0, 0);
+            qBtn.setMinWidth(0);
+            qBtn.setMinimumWidth(0);
+            qBtn.setBackground(rounded(getColor(R.color.hud_secondary), 10f, getColor(R.color.hud_action)));
+            qBtn.setOnClickListener(v -> {
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                feeDecimalMode = false;
+                feeLock = true;
+                fee.setText(String.format(java.util.Locale.US, "%.2f", (double) presetAmt));
+                fee.setSelection(fee.getText().length());
+                feeLock = false;
+                if (!minutesManual[0]) {
+                    int est = estimateMinutesNative(presetAmt);
+                    if (est > 0) {
+                        lastAutoMinutes[0] = String.valueOf(est);
+                        minutes.setText(lastAutoMinutes[0]);
+                    }
+                }
+                updateCentsHint.run();
+            });
+            editorQuickFeeBtns.add(qBtn);
+            LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(0, dp(32), 1f);
+            if (idx > 0) qLp.leftMargin = dp(4);
+            quickFeeRow.addView(qBtn, qLp);
+        }
+        panel.addView(quickFeeRow);
+
+        TextView fieldHint = new TextView(this);
+        fieldHint.setText("可點上方常用金額 1 秒快選，或用下方數字鍵自訂輸入");
+        fieldHint.setTextColor(getColor(R.color.hud_text_muted));
+        fieldHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        panel.addView(fieldHint);
         /*
          * 遮罩要在「任何輸入來源」都成立：與前端 fee-mask.ts 完全同規則——
          * ≤2 位數照原樣視為「元」（45 → 45），≥3 位數末兩位視為「分」（4500 → 45.00）。
@@ -2367,6 +2854,7 @@ public class HudOverlayService extends Service {
         editorKey4Btn = null;
         editorKey5Btn = null;
         editorConfirmBtn = null;
+        editorQuickFeeBtns.clear();
         // H2：編輯器開著時被延後的重建，現在補做一次。
         if (pendingOverlayRefresh) {
             pendingOverlayRefresh = false;

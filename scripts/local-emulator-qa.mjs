@@ -563,55 +563,121 @@ const runRound = async (roundNum) => {
     JSON.stringify(deliver4th)
   );
 
-  // 退背景開啟 HUD → 截圖 5 單雙列選單列 → 直接點第二列「5單」chip 切換並點「完成第 5 單」→ 驗證循環回第 1 單並同步回各頁
+  // 退背景開啟 HUD v2 → 依序驗證：mini 超薄條 → peek 側邊耳 → drawer 展開整列送達第 5 單自動收合 → quickFee 1 秒快選加第 6 單
   adb(['logcat', '-c']);
   adb(['shell', 'input', 'keyevent', 'KEYCODE_HOME']);
   await sleep(1800);
-  if (roundNum === ROUNDS) captureShot('06-hud-5orders-grid');
-  const multiBounds = readLastJsonFromLogcat('HUD_BOUNDS');
-  let hudOutOfOrder = { tapped: false, chipCount: multiBounds?.orderChips?.length || 0 };
-  if (multiBounds?.orderChips?.length === 5 && multiBounds?.nextButton) {
-    const chip5 = multiBounds.orderChips[4];
-    const wrappedToSecondRow = chip5.y > multiBounds.orderChips[0].y + 10;
-    adb(['shell', 'input', 'tap', String(chip5.cx), String(chip5.cy)]);
-    await sleep(900);
-    const afterSelectSnap = await cdp.evalJs(`window.Capacitor.Plugins.HudOverlay.getEngineSnapshot()`);
-    adb(['shell', 'input', 'tap', String(multiBounds.nextButton.cx), String(multiBounds.nextButton.cy)]);
-    await sleep(1200);
-    const afterComplete5Snap = await cdp.evalJs(`window.Capacitor.Plugins.HudOverlay.getEngineSnapshot()`);
-    hudOutOfOrder = {
-      tapped: true,
-      chipCount: multiBounds.orderChips.length,
-      wrappedToSecondRow,
-      selectedLeg: afterSelectSnap?.currentLeg,
-      order4Status: afterComplete5Snap?.orders?.[3]?.status,
-      order5Status: afterComplete5Snap?.orders?.[4]?.status,
-      order1Status: afterComplete5Snap?.orders?.[0]?.status,
-      wrappedLeg: afterComplete5Snap?.currentLeg,
-      remaining: afterComplete5Snap?.remainingCount,
-    };
+  if (roundNum === ROUNDS) captureShot('06-hud-v2-mini');
+  const miniBounds = readLastJsonFromLogcat('HUD_BOUNDS');
+
+  // C22: mini -> peek 側邊半隱藏耳 -> 點耳彈回 mini
+  let peekTest = { enteredPeek: false, poppedBack: false, peekWidth: 0 };
+  if (miniBounds?.presentation === 'mini' && miniBounds?.peekButton) {
+    adb(['logcat', '-c']);
+    adb(['shell', 'input', 'tap', String(miniBounds.peekButton.cx), String(miniBounds.peekButton.cy)]);
+    await sleep(1100);
+    if (roundNum === ROUNDS) captureShot('07-hud-v2-peek');
+    const peekBounds = readLastJsonFromLogcat('HUD_BOUNDS');
+    peekTest.enteredPeek = peekBounds?.presentation === 'peek' && Number(peekBounds?.rootW || 999) < 160;
+    peekTest.peekWidth = Number(peekBounds?.rootW || 0);
+    if (peekBounds?.peekButton) {
+      adb(['logcat', '-c']);
+      adb(['shell', 'input', 'tap', String(peekBounds.peekButton.cx), String(peekBounds.peekButton.cy)]);
+      await sleep(1100);
+      const backMini = readLastJsonFromLogcat('HUD_BOUNDS');
+      peekTest.poppedBack = backMini?.presentation === 'mini';
+    }
   }
+  check(
+    'C22',
+    'HUD v2 超薄條收邊變 34dp 側邊半隱藏耳，單擊耳朵立即彈回超薄條',
+    peekTest.enteredPeek && peekTest.poppedBack,
+    JSON.stringify(peekTest)
+  );
+
+  // C23: 點「送達▾」展開整列多單清單 → 直接按第 5 單「送達」→ 自動收合回 mini 並同步各頁
+  const miniNow = readLastJsonFromLogcat('HUD_BOUNDS');
+  let drawerTest = { openedDrawer: false, autoCollapsed: false };
+  if (miniNow?.nextButton) {
+    adb(['logcat', '-c']);
+    adb(['shell', 'input', 'tap', String(miniNow.nextButton.cx), String(miniNow.nextButton.cy)]);
+    await sleep(1200);
+    if (roundNum === ROUNDS) captureShot('08-hud-v2-drawer');
+    const drawerBounds = readLastJsonFromLogcat('HUD_BOUNDS');
+    drawerTest.openedDrawer =
+      drawerBounds?.presentation === 'drawer' &&
+      Array.isArray(drawerBounds?.orderDeliverButtons) &&
+      drawerBounds.orderDeliverButtons.length === 5;
+    if (drawerTest.openedDrawer) {
+      const btn5 = drawerBounds.orderDeliverButtons.find((b) => b.index === 4);
+      if (btn5) {
+        adb(['logcat', '-c']);
+        adb(['shell', 'input', 'tap', String(btn5.cx), String(btn5.cy)]);
+        await sleep(1300);
+        const afterDeliverBounds = readLastJsonFromLogcat('HUD_BOUNDS');
+        const snapAfter5 = await cdp.evalJs(`window.Capacitor.Plugins.HudOverlay.getEngineSnapshot()`);
+        drawerTest = {
+          ...drawerTest,
+          autoCollapsed: afterDeliverBounds?.presentation === 'mini',
+          order4Status: snapAfter5?.orders?.[3]?.status,
+          order5Status: snapAfter5?.orders?.[4]?.status,
+          order1Status: snapAfter5?.orders?.[0]?.status,
+          remaining: snapAfter5?.remainingCount,
+        };
+      }
+    }
+  }
+
+  // C24: 點超薄條「+」→ 編輯器 6 顆高頻金額快選 → 2 下（$70 → 確認）快速加入第 6 單
+  let quickFeeTest = { has6Presets: false, addedOrder6Fee: 0, totalAfterAdd: 0 };
+  const miniBeforeAdd = readLastJsonFromLogcat('HUD_BOUNDS');
+  if (miniBeforeAdd?.addOnButton) {
+    adb(['logcat', '-c']);
+    adb(['shell', 'input', 'tap', String(miniBeforeAdd.addOnButton.cx), String(miniBeforeAdd.addOnButton.cy)]);
+    await sleep(1300);
+    if (roundNum === ROUNDS) captureShot('09-hud-v2-quickfee');
+    const edBounds = readLastJsonFromLogcat('HUD_BOUNDS');
+    const q70 = (edBounds?.quickFeeButtons || []).find((b) => b.label === '$70');
+    quickFeeTest.has6Presets = (edBounds?.quickFeeButtons || []).length === 6;
+    if (q70 && edBounds?.editorConfirm) {
+      adb(['shell', 'input', 'tap', String(q70.cx), String(q70.cy)]);
+      await sleep(300);
+      adb(['shell', 'input', 'tap', String(edBounds.editorConfirm.cx), String(edBounds.editorConfirm.cy)]);
+      await sleep(1200);
+      const snapAfterAdd = await cdp.evalJs(`window.Capacitor.Plugins.HudOverlay.getEngineSnapshot()`);
+      quickFeeTest.totalAfterAdd = snapAfterAdd?.orders?.length || 0;
+      quickFeeTest.addedOrder6Fee = Number(snapAfterAdd?.orders?.[5]?.fee ?? 0);
+    }
+  }
+
   adb(['shell', 'am', 'start', '-n', MAIN]);
   await sleep(1600);
   const fgSyncedAfterHud = await cdp.evalJs(`(async () => {
     const text = document.body.innerText;
-    const ok = text.includes('已完成 2/5') && text.includes('第 1 / 5 單');
+    const ok = text.includes('已完成 2/6') && text.includes('第 1 / 6 單');
     await window.Capacitor.Plugins.HudOverlay.resetEngine();
     return { ok };
   })()`);
+
   check(
-    'C22',
-    'HUD 5 單自動換列並點選第 5 單優先完成，循環回第 1 單且算單／佇列同步（已完成 2/5）',
-    hudOutOfOrder.tapped &&
-      hudOutOfOrder.wrappedToSecondRow &&
-      hudOutOfOrder.selectedLeg === 4 &&
-      hudOutOfOrder.order4Status === 'completed' &&
-      hudOutOfOrder.order5Status === 'completed' &&
-      hudOutOfOrder.order1Status === 'active' &&
-      hudOutOfOrder.wrappedLeg === 0 &&
-      hudOutOfOrder.remaining === 3 &&
+    'C23',
+    'HUD v2 展開整列清單送達第 5 單後自動縮回超薄條並同步（第 4/5 單已完成）',
+    drawerTest.openedDrawer &&
+      drawerTest.autoCollapsed &&
+      drawerTest.order4Status === 'completed' &&
+      drawerTest.order5Status === 'completed' &&
+      drawerTest.order1Status === 'active' &&
+      drawerTest.remaining === 3,
+    JSON.stringify(drawerTest)
+  );
+  check(
+    'C24',
+    'HUD v2 高頻金額 1 秒快選（$70 → 確認）快速加入第 6 單並同步前景（已完成 2/6）',
+    quickFeeTest.has6Presets &&
+      quickFeeTest.totalAfterAdd === 6 &&
+      Math.abs(quickFeeTest.addedOrder6Fee - 70) < 0.01 &&
       fgSyncedAfterHud.ok,
-    JSON.stringify({ ...hudOutOfOrder, fgOk: fgSyncedAfterHud.ok })
+    JSON.stringify({ ...quickFeeTest, fgOk: fgSyncedAfterHud.ok })
   );
 
   cdp.close();
