@@ -135,10 +135,10 @@ function buildSnapshot(options) {
       options.next ||
       "Read this handoff, inspect repo status, then continue the highest-value low-risk task.",
     guardrails: [
-      "Read docs/codex-prompting-standard.md first.",
-      "Treat this handoff file as the shared state between Codex environments.",
+      "Read AGENT_HANDOFF.md and 功能規格-20261129.md before changing anything.",
+      "Treat this handoff file as the shared state between agent sessions.",
       "Do not run HUD smoke and release smoke in parallel.",
-      "If web or TypeScript changed before Android validation, run npm run smoke:android:serial.",
+      "If web or TypeScript changed, rebuild then validate with: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\run-android-smoke-serial.ps1",
       "Do not revert unrelated user changes in a dirty worktree.",
     ],
     gitStatus: {

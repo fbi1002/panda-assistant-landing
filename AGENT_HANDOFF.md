@@ -14,6 +14,11 @@
 > 該檔已把 22 個核心模組全部補到「有說明或指向」（原先是 8/22），
 > 並誠實標出仍無單元測試的 4 個模組與 3 個未解風險。
 
+> 🚀 **2026-11-28：Antigravity 接手包已產出 → `ANTIGRAVITY-接手包.md`**
+> 內含環境實測值、**沒有 gradle wrapper** 的絕對路徑解法、五個地雷、
+> 接手事項 H1–H8（每項有通過標準）、建議事項 D1–D9（含 P0 與紅線）。
+> 交接給 Antigravity 時**先給它那一份**，本檔作為技術細節補充。
+
 ---
 
 ## 1. 專案現況（已核實）
@@ -22,9 +27,9 @@
 |---|---|---|
 | 版本 | `1.2.1.14`（versionCode `1202114`） | `node scripts/verify-version.mjs`（PASS） |
 | Git | 以 `git log --oneline -1` 為準（本次更新後的行） | `git log --oneline -5` |
-| 工作區 | 只有 `data/payslip-library.json`、`tsconfig.tsbuildinfo`（刻意不提交） | `git status --porcelain` |
+| 工作區 | `data/payslip-library.json`、`tsconfig.tsbuildinfo`（刻意不提交）；另 2026-11-28 新增 `ANTIGRAVITY-接手包.md`、`docs/agent-handoff/`（**應提交**） | `git status --porcelain` |
 | 單元測試 | **195 / 195**（147 原有 + 17 估時 + 31 歸檔/手打來源） | `npm run test:hud` |
-| Android 建置 | `assembleDebug` 成功 | `gradle -p android assembleDebug` |
+| Android 建置 | `assembleDebug` 成功 | **專案沒有 gradle wrapper**，須用絕對路徑 `& "C:\Users\fbi10\.gradle\wrapper\dists\gradle-8.11.1-all\2qik7nd48slq1ooc2496ixf4i\gradle-8.11.1\bin\gradle.bat" -p android assembleDebug`（詳見 §9） |
 | 模擬器驗收 | **83 / 83**（5 情境 45 + t13 14 + t14 9 + t15 9 + t16 6） | `python %TEMP%\runall.py`、`t13.py`、`t14.py`、`t15.py`、`t16.py` |
 | 歷史資料庫 | 71 筆 / 2 天（2026-11-23、2026-11-25），去重 33 筆重複下載 | `node tools/battle-library.mjs --dir "G:\我的雲端硬碟\接單輔助程式\資料庫"` |
 | 實機 | **未驗證** | 無實機 |
@@ -162,6 +167,49 @@ python %TEMP%\t16.py                  # 6 / 6（跨午夜自動換日）
 2. **`HudOverlayService` 沒有自動化測試**（只有模擬器端到端斷言）。
 3. **`npm run lint` 無 ESLint 設定**，跑不起來，非本輪範圍。
 4. **`K:\CODE\panda-helper` 鏡像已過期**（停在 11-22，沒有 `leg-progress.ts`），若要使用需重新同步。
+
+---
+
+## 8. Antigravity 接手（2026-11-28 新增）
+
+**先讀 `ANTIGRAVITY-接手包.md`**，那份是給接手者的完整入口（接手事項 H1–H8 + 建議事項 D1–D9 + 紅線）。本節只做重點摘錄與差異說明。
+
+### 8.1 環境實測值（本機，2026-11-28 實跑）
+
+| 項目 | 值 |
+|---|---|
+| Node / npm | `v24.14.0` / `11.9.0` |
+| Java | Temurin `17.0.18` |
+| `ANDROID_HOME` | `C:\Android\Sdk` |
+| adb | `C:\Android\Sdk\platform-tools\adb.exe`（v37.0.0） |
+| emulator | `C:\Android\Sdk\emulator\emulator.exe` |
+| AVD | `Pixel_6_API_35`、`Samsung_S25_Plus_API35` |
+| Python | `3.10.11` |
+
+### 8.2 沒有 gradle wrapper（重要）
+
+專案內**沒有** `gradlew` / `gradlew.bat` / `gradle/wrapper/`。`./gradlew` 會直接失敗。
+唯一驗證過可用的建置指令：
+
+```powershell
+& "C:\Users\fbi10\.gradle\wrapper\dists\gradle-8.11.1-all\2qik7nd48slq1ooc2496ixf4i\gradle-8.11.1\bin\gradle.bat" -p android assembleDebug
+```
+
+### 8.3 本輪（非功能）修正
+
+| 項目 | 問題 | 處置 |
+|---|---|---|
+| `scripts/agent-handoff.mjs` | 產出的 guardrails 指向**不存在的資源**：`docs/codex-prompting-standard.md`、`npm run smoke:android:serial` | 改為指向 `AGENT_HANDOFF.md` / `功能規格-20261129.md` 與實際存在可用的 `scripts\run-android-smoke-serial.ps1`；已重新生成 `docs/agent-handoff/latest.md` / `latest.json` |
+| `交接-20261128\HANDOFF.json` | `apk.sha256` 與 `bytes` 是舊值（`0C9BE85D…` / `5267326`），與實際 APK 不符 | 依實際檔案重算（`d3579a1b…` / `5267450`），並同步 `SHA256SUMS.txt` |
+| 本機 PowerShell | `npm` 會因執行原則被擋（`npm.ps1 cannot be loaded…`） | 文件一律改用 `& "C:\Program Files\nodejs\npm.cmd"` 或 `npx tsx --test src/lib/*.test.ts` |
+
+### 8.4 五個地雷（完整說明見 `ANTIGRAVITY-接手包.md` §H4）
+
+1. **AGP 不支援非 ASCII 路徑** → 靠 `android.overridePathCheck=true`，**不要刪**。
+2. **`交接-*/` 被 `.gitignore` 忽略** → 交付物不在版控，別以為 `clone` 會有。
+3. **`K:\CODE\panda-helper` 已過期** → 不可當基準。
+4. **PowerShell 少了 `$` 的 `>$null`** 會靜默產出 `null` 垃圾檔。
+5. **`npm` 在 PowerShell 需走 `npm.cmd`**。
 
 ---
 
