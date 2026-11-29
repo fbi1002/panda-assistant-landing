@@ -190,17 +190,6 @@ public class HudOverlayService extends Service {
                 result.put("editorKey4", rectOf(editorKey4Btn));
                 result.put("editorKey5", rectOf(editorKey5Btn));
                 result.put("editorConfirm", rectOf(editorConfirmBtn));
-                if (!editorQuickFeeBtns.isEmpty()) {
-                    org.json.JSONArray qArr = new org.json.JSONArray();
-                    for (Button qb : editorQuickFeeBtns) {
-                        org.json.JSONObject r = rectOf(qb);
-                        if (r != null) {
-                            r.put("label", qb.getText().toString());
-                            qArr.put(r);
-                        }
-                    }
-                    result.put("quickFeeButtons", qArr);
-                }
             }
             Log.i("HUD_BOUNDS", result.toString());
         } catch (Exception error) {
@@ -591,7 +580,6 @@ public class HudOverlayService extends Service {
     private View peekRootView;
     private View peekDotView;
     private TextView peekCountView;
-    private final java.util.List<Button> editorQuickFeeBtns = new java.util.ArrayList<>();
     private Button startButton;
     private Button completeButton;
     private Button addOnButton;
@@ -2505,49 +2493,8 @@ public class HudOverlayService extends Service {
         final boolean[] minutesManual = {!isAddOn && !minutes.getText().toString().trim().isEmpty()
                 && "manual".equals(displayPayload.optString("editorMinutesSource", ""))};
 
-        // 方案 C：高頻金額 1 秒快選丸（紅燈開單／夾單點 1 下即自動填金額與推估分鐘）
-        editorQuickFeeBtns.clear();
-        LinearLayout quickFeeRow = new LinearLayout(this);
-        quickFeeRow.setOrientation(LinearLayout.HORIZONTAL);
-        quickFeeRow.setPadding(0, dp(6), 0, dp(2));
-        int[] quickFees = new int[]{45, 50, 55, 60, 70, 85};
-        for (int idx = 0; idx < quickFees.length; idx += 1) {
-            final int presetAmt = quickFees[idx];
-            Button qBtn = new Button(this);
-            qBtn.setText("$" + presetAmt);
-            qBtn.setAllCaps(false);
-            qBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            qBtn.setTextColor(Color.WHITE);
-            qBtn.setTypeface(qBtn.getTypeface(), android.graphics.Typeface.BOLD);
-            qBtn.setPadding(0, 0, 0, 0);
-            qBtn.setMinWidth(0);
-            qBtn.setMinimumWidth(0);
-            qBtn.setBackground(rounded(getColor(R.color.hud_secondary), 10f, getColor(R.color.hud_action)));
-            qBtn.setOnClickListener(v -> {
-                v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
-                feeDecimalMode = false;
-                feeLock = true;
-                fee.setText(String.format(java.util.Locale.US, "%.2f", (double) presetAmt));
-                fee.setSelection(fee.getText().length());
-                feeLock = false;
-                if (!minutesManual[0]) {
-                    int est = estimateMinutesNative(presetAmt);
-                    if (est > 0) {
-                        lastAutoMinutes[0] = String.valueOf(est);
-                        minutes.setText(lastAutoMinutes[0]);
-                    }
-                }
-                updateCentsHint.run();
-            });
-            editorQuickFeeBtns.add(qBtn);
-            LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(0, dp(32), 1f);
-            if (idx > 0) qLp.leftMargin = dp(4);
-            quickFeeRow.addView(qBtn, qLp);
-        }
-        panel.addView(quickFeeRow);
-
         TextView fieldHint = new TextView(this);
-        fieldHint.setText("可點上方常用金額 1 秒快選，或用下方數字鍵自訂輸入");
+        fieldHint.setText("點欄位切換金額／分鐘，用下方數字鍵輸入");
         fieldHint.setTextColor(getColor(R.color.hud_text_muted));
         fieldHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         panel.addView(fieldHint);
@@ -2854,7 +2801,6 @@ public class HudOverlayService extends Service {
         editorKey4Btn = null;
         editorKey5Btn = null;
         editorConfirmBtn = null;
-        editorQuickFeeBtns.clear();
         // H2：編輯器開著時被延後的重建，現在補做一次。
         if (pendingOverlayRefresh) {
             pendingOverlayRefresh = false;

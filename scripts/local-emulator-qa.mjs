@@ -164,7 +164,13 @@ const runRound = async (roundNum) => {
   let cdp = await connectCdp();
   const meta = await cdp.evalJs(`(async () => {
     const start = Date.now();
-    while (document.readyState !== 'complete' && Date.now() - start < 5000) {
+    while (
+      (document.readyState !== 'complete' ||
+        !document.documentElement.dataset.appVersion ||
+        window.innerHeight <= 0 ||
+        !document.getElementById('fee-input')) &&
+      Date.now() - start < 8000
+    ) {
       await new Promise((r) => setTimeout(r, 150));
     }
     return {
@@ -628,25 +634,30 @@ const runRound = async (roundNum) => {
     }
   }
 
-  // C24: 點超薄條「+」→ 編輯器 6 顆高頻金額快選 → 2 下（$70 → 確認）快速加入第 6 單
-  let quickFeeTest = { has6Presets: false, addedOrder6Fee: 0, totalAfterAdd: 0 };
+  // C24: 點超薄條「+」→ 編輯器以末兩位為分鍵入 4545 ($45.45) → 確認加入第 6 單（且無整數快選佔版面）
+  let addDecimalTest = { noQuickPresets: false, addedOrder6Fee: 0, totalAfterAdd: 0 };
   const miniBeforeAdd = readLastJsonFromLogcat('HUD_BOUNDS');
   if (miniBeforeAdd?.addOnButton) {
     adb(['logcat', '-c']);
     adb(['shell', 'input', 'tap', String(miniBeforeAdd.addOnButton.cx), String(miniBeforeAdd.addOnButton.cy)]);
     await sleep(1300);
-    if (roundNum === ROUNDS) captureShot('09-hud-v2-quickfee');
+    if (roundNum === ROUNDS) captureShot('09-hud-v2-editor');
     const edBounds = readLastJsonFromLogcat('HUD_BOUNDS');
-    const q70 = (edBounds?.quickFeeButtons || []).find((b) => b.label === '$70');
-    quickFeeTest.has6Presets = (edBounds?.quickFeeButtons || []).length === 6;
-    if (q70 && edBounds?.editorConfirm) {
-      adb(['shell', 'input', 'tap', String(q70.cx), String(q70.cy)]);
-      await sleep(300);
+    addDecimalTest.noQuickPresets = !edBounds?.quickFeeButtons || edBounds.quickFeeButtons.length === 0;
+    if (edBounds?.editorKey4 && edBounds?.editorKey5 && edBounds?.editorConfirm) {
+      adb(['shell', 'input', 'tap', String(edBounds.editorKey4.cx), String(edBounds.editorKey4.cy)]);
+      await sleep(200);
+      adb(['shell', 'input', 'tap', String(edBounds.editorKey5.cx), String(edBounds.editorKey5.cy)]);
+      await sleep(200);
+      adb(['shell', 'input', 'tap', String(edBounds.editorKey4.cx), String(edBounds.editorKey4.cy)]);
+      await sleep(200);
+      adb(['shell', 'input', 'tap', String(edBounds.editorKey5.cx), String(edBounds.editorKey5.cy)]);
+      await sleep(250);
       adb(['shell', 'input', 'tap', String(edBounds.editorConfirm.cx), String(edBounds.editorConfirm.cy)]);
       await sleep(1200);
       const snapAfterAdd = await cdp.evalJs(`window.Capacitor.Plugins.HudOverlay.getEngineSnapshot()`);
-      quickFeeTest.totalAfterAdd = snapAfterAdd?.orders?.length || 0;
-      quickFeeTest.addedOrder6Fee = Number(snapAfterAdd?.orders?.[5]?.fee ?? 0);
+      addDecimalTest.totalAfterAdd = snapAfterAdd?.orders?.length || 0;
+      addDecimalTest.addedOrder6Fee = Number(snapAfterAdd?.orders?.[5]?.fee ?? 0);
     }
   }
 
@@ -672,12 +683,12 @@ const runRound = async (roundNum) => {
   );
   check(
     'C24',
-    'HUD v2 高頻金額 1 秒快選（$70 → 確認）快速加入第 6 單並同步前景（已完成 2/6）',
-    quickFeeTest.has6Presets &&
-      quickFeeTest.totalAfterAdd === 6 &&
-      Math.abs(quickFeeTest.addedOrder6Fee - 70) < 0.01 &&
+    'HUD v2 夾單鍵盤無多餘快選並精準輸入 4545 → $45.45 加入第 6 單同步前景（已完成 2/6）',
+    addDecimalTest.noQuickPresets &&
+      addDecimalTest.totalAfterAdd === 6 &&
+      Math.abs(addDecimalTest.addedOrder6Fee - 45.45) < 0.01 &&
       fgSyncedAfterHud.ok,
-    JSON.stringify({ ...quickFeeTest, fgOk: fgSyncedAfterHud.ok })
+    JSON.stringify({ ...addDecimalTest, fgOk: fgSyncedAfterHud.ok })
   );
 
   cdp.close();
