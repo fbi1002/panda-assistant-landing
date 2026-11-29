@@ -17,7 +17,7 @@
 
 | 項目 | 值 |
 |---|---|
-| 主目錄 | `C:\dev\panda-helper` |
+| 主目錄 | `D:\code\接單輔助程式` |
 | 鏡像（只同步原始碼） | `K:\CODE\panda-helper` |
 | 救援包（原始碼片段、舊 APK 解包、Codex 對話紀錄） | `K:\CODE\panda-run-helper` |
 | 版本 | `V1.2.1.11`（versionCode `1202111`） |
@@ -43,7 +43,7 @@
 ### 建置 + 安裝（完整流程）
 
 ```powershell
-cd C:\dev\panda-helper
+cd D:\code\接單輔助程式
 node node_modules\typescript\bin\tsc --noEmit
 npm.cmd run test:hud
 npm.cmd run build

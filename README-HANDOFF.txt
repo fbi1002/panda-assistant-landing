@@ -9,7 +9,7 @@
    - 同資料夾的 APK → 熊貓跑單輔助-latest.apk（sha256 前16: 請見 SHA256SUMS.txt）
 
 2) 交接前提（四項都對再動手）
-   cd C:\dev\panda-helper
+   cd D:\code\接單輔助程式
    git log --oneline -5
    git status --porcelain
    npm.cmd run test:hud           → 期待 136 / 136

@@ -1,8 +1,13 @@
 # AGENT_HANDOFF — Foodpanda 接單輔助工具
 
-> 產生：2026-11-27（DSH 工作階段）｜更新：2026-11-28｜專案：`C:\dev\panda-helper`
+> 產生：2026-11-27（DSH 工作階段）｜更新：2026-11-29（路徑統一）｜專案：`D:\code\接單輔助程式`
 > 本檔是斷點續作的唯一入口。**裡面的「已完成」都有對應 commit 或可重跑的驗證指令**；
 > 沒有驗證過的一律標「未驗證」，不寫成已完成。
+
+> ⚠️ **2026-11-29 路徑已統一**：原本的 `C:\dev\panda-helper` 已整併進 `D:\code\接單輔助程式` 並刪除，
+> `C:\dev` 整個移除。這裡**同時是 git 專案根目錄**，所有指令直接在此執行。
+> 因為路徑含中文，`android/gradle.properties` 需要 `android.overridePathCheck=true`，
+> 否則 AGP 會直接擋下建置（詳見 §8 地雷）。
 
 ---
 
@@ -130,9 +135,9 @@ Run            { id, time, fee, duration, estimatedDuration, estKm, distanceKm, 
 ## 7. 下一步（接手者照做）
 
 ```powershell
-cd C:\dev\panda-helper
+cd D:\code\接單輔助程式
 git log --oneline -5
-git status --porcelain                # 只該有 data/payslip-library.json、tsconfig.tsbuildinfo、share/*.apk
+git status --porcelain                # 只該有 data/payslip-library.json、tsconfig.tsbuildinfo
 npm run test:hud                      # 195 / 195
 node scripts/verify-version.mjs       # PASS
 npx tsc --noEmit                      # 無輸出＝乾淨
@@ -152,3 +157,40 @@ python %TEMP%\t16.py                  # 6 / 6（跨午夜自動換日）
 2. **`HudOverlayService` 沒有自動化測試**（只有模擬器端到端斷言）。
 3. **`npm run lint` 無 ESLint 設定**，跑不起來，非本輪範圍。
 4. **`K:\CODE\panda-helper` 鏡像已過期**（停在 11-22，沒有 `leg-progress.ts`），若要使用需重新同步。
+
+---
+
+## 8. 路徑統一與地雷（2026-11-29）
+
+### 做了什麼
+`C:\dev\panda-helper` → `D:\code\接單輔助程式`（**合併**，非單純搬移；該資料夾原本已有 `交接-*`、`V1.0`、`README.txt`）。
+做法是「先複製、驗證、才刪來源」，驗證項目：
+
+| 驗證 | 結果 |
+|---|---|
+| robocopy 檔案數 | 27971 複製、0 失敗 |
+| `git ls-files -s` 索引比對（含 blob hash / mode） | 185 檔**逐位元一致** |
+| `git fsck` | 無錯誤 |
+| `tsc --noEmit` / `test:hud` / `verify-version` | 全綠 |
+| `gradle clean` + `assembleDebug` | 成功（清快取重建，非命中舊產物） |
+| 模擬器回歸 83 項 | 83 / 83 |
+
+### 地雷 1：AGP 拒絕非 ASCII 專案路徑（會直接讓建置失敗）
+```
+Android Gradle plugin does not support non-ASCII project paths on Windows
+```
+`D:\code\接單輔助程式` 含中文，AGP 會擋。解法是在 `android/gradle.properties` 加：
+```properties
+android.overridePathCheck=true
+```
+這條是「已用 clean build + 模擬器實測過」才留著的，不是照抄。
+**若日後 AGP 升級後建置失敗、錯誤指向 aapt2／資源編譯，優先懷疑這一條。**
+
+### 地雷 2：交付資料夾就是 git 根目錄
+`交接-20261126/`、`交接-20261128/`、`V1.0/`、`README.txt` 現在位於 repo 根目錄下，
+已加入 `.gitignore`，避免 `git status` 被大量文件與 APK 污染。**不要把它們 commit 進去。**
+
+### 地雷 3：`android/nul` 這種檔名
+路徑越深、又含中文時，少數工具會產生 `nul` 這類保留名檔案（`cmd` 無法刪除）。
+真的遇到時用 `\\?\D:\...\nul` 或 `robocopy /MIR` 空目錄覆蓋處理，不要用一般 `Remove-Item`。
+（本次在 `C:\dev` 就清掉了一個 123 KB 的 `null` 垃圾檔，是早期指令重導向寫錯造成的。）

@@ -16,7 +16,7 @@
                                 "min":  24,
                                 "target":  35
                             },
-                    "repo":  "C:\\dev\\panda-helper",
+                    "repo":  "D:\\code\\接單輔助程式",
                     "tests":  {
                                   "command":  "npm.cmd run test:hud",
                                   "failed":  0,

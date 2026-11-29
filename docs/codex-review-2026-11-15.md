@@ -1,7 +1,7 @@
 # 接單輔助程式 V1.2.1.11 — 本輪變更稽核包（給 Codex 複核）
 
 > 產生時間：2026-11-15（Asia/Taipei）
-> 專案主目錄：`C:\dev\panda-helper`（K: 鏡像 `K:\CODE\panda-helper`，只同步原始碼）
+> 專案主目錄：`D:\code\接單輔助程式`（K: 鏡像 `K:\CODE\panda-helper`，只同步原始碼）
 > 這個檔案是**稽核用的完整事實包**：所有數字都可自己重跑驗證，請以你跑出來的結果為準，不要採信本文的結論。
 
 ---
@@ -99,7 +99,7 @@
 ## 4. 驗證證據（請自己重跑）
 
 ```powershell
-cd C:\dev\panda-helper
+cd D:\code\接單輔助程式
 node node_modules\typescript\bin\tsc --noEmit     # 期望：exit 0
 npm.cmd run test:hud                              # 期望：tests 61 / pass 61 / fail 0
 npm.cmd run check:version                         # 期望：Version aligned: V1.2.1.11 (1202111)

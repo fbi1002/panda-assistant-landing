@@ -9,3 +9,10 @@ tmp/
 android/app/build/
 android/.gradle/
 android/build/
+
+# 交付紀錄與舊版快照：內容是文件與 APK，不是原始碼，不進版控
+# （原本放在 D:\code\接單輔助程式 外層，2026-11-29 統一路徑後併進來）
+交接-*/
+V1.0/
+/README.txt
+tsconfig.tsbuildinfo

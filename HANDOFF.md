@@ -11,7 +11,7 @@ Android 側載 App（原生 Java 殼 + Next.js 15 靜態頁面跑在 WebView）�
 
 | 項目 | 值 |
 |---|---|
-| Repo | `C:\dev\panda-helper`（鏡像 `K:\CODE\panda-helper`） |
+| Repo | `D:\code\接單輔助程式`（鏡像 `K:\CODE\panda-helper`） |
 | HEAD commit | 以 `git log --oneline -5` 為準（本輪：程式修正 `dfa1831`、交接文件 `b8fab00`） |
 | App versionName | `1.2.1.13`（`1202113`，`npm run check:version` 守門，已無版本落後問題） |
 | APK | `share\熊貓跑單輔助-latest.apk`（5.0 MB, sha256 前16 `4A862FF03834FA47`） |
@@ -164,7 +164,7 @@ Node 執行檔（DSH 內建，勿另裝）：
 ## 9. 交接檢查清單（接手第一件事）
 
 ```powershell
-cd C:\dev\panda-helper
+cd D:\code\接單輔助程式
 git log --oneline -5
 git status --porcelain          # 應該只有 data/payslip-library.json、tsconfig.tsbuildinfo
 npm.cmd run test:hud            # 期待 147 / 147
