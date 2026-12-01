@@ -255,3 +255,17 @@
 **測試方法沈澱**：模擬器怎麼操作 WebView、adb 的 `|` 吃字、`pm clear` 才算重置、
 `uiautomator dump` 會因畫面重畫失敗、復原 8 秒窗口的取捨、點列要比對「前綴＋最短」 ——
 全部寫進 `修正報告-20261126-HUD同步.md` 第 7.4 節，下次直接照抄。
+
+## 九、HUD 編輯草稿同步｜V1.2.1.18（2026-12-02）
+
+> 使用者回報：HUD 輸入金額後回主頁，再回 HUD，輸入會消失且主頁欄位不一致。
+
+| 類別 | 內容 |
+|---|---|
+| 原生 | HUD 編輯器輸入時依 `start_delivery`／`add_on` 分開保存到 SharedPreferences，並廣播草稿變更；只在引擎成功建立配送後清除該草稿 |
+| 前端 | 增加原生草稿讀寫橋接；主頁啟動、收到事件及回到前景時載入草稿，更新金額、分鐘、來源與單數；採用引擎快照時同步算單欄位 |
+| 建置 | 先跑 `npm.cmd run build` 與 `node scripts/android-sync.mjs`，再執行 Gradle；只跑 `assembleDebug` 會把舊 Web bundle 打進 APK |
+| 驗證 | Pixel_6_API_35 輸入 105.00／25 分／2 單，回主頁及重開 HUD 編輯器都保留；未按確認，沒有建立配送。HUD 測試 205/205、版本守門、編碼檢查及 Android `assembleDebug` 通過 |
+| 發佈 | GD 固定 latest 與日期版、倉庫 `share/` latest 與日期版同步更新；APK SHA-256 `3A14271D2EAE1E11936EF12CC5D7AB950CA519758177362F95A3EBF01AA27694` |
+
+日期版檔名：`熊貓跑單輔助-V1.2.1.18-HUD草稿同步-20261202.apk`。此 APK 為 debug 簽章，供本專案 GD 側載驗收使用。

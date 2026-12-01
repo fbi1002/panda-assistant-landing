@@ -207,6 +207,15 @@ export interface HudAction {
   orderId?: string;
 }
 
+export interface HudEditorDraft {
+  kind: 'start_delivery' | 'add_on';
+  amount: string;
+  minutes: string;
+  minutesSource: string;
+  count: number;
+  updatedAt?: number;
+}
+
 /** 原生 SQLite outbox 內待前端落帳的已完成趟次。 */
 export interface PendingEngineRun {
   runKey: string;
@@ -228,6 +237,9 @@ export interface HudOverlayPlugin {
   requestBatteryExemption: () => Promise<{ ignoring: boolean }>;
   /** 讀取原生配送狀態機快照（唯一真相）。 */
   getEngineSnapshot: () => Promise<unknown>;
+  /** 讀取／保存 HUD 編輯器草稿，切回主畫面或重建 HUD 時保留尚未確認的輸入。 */
+  getEditorDraft: (args: { kind: HudEditorDraft['kind'] }) => Promise<Partial<HudEditorDraft> | null>;
+  saveEditorDraft: (draft: HudEditorDraft) => Promise<boolean>;
   /** 取出背景期間尚未落帳的已完成趟次（outbox）。 */
   listPendingRuns: () => Promise<PendingEngineRun[]>;
   /** 確認前端已成功寫入 localStorage，從原生 outbox 移除該趟次。 */
@@ -255,6 +267,8 @@ const browserHudOverlay: HudOverlayPlugin = {
   requestOverlayPermission: () => Promise.resolve({ granted: false }),
   requestBatteryExemption: () => Promise.resolve({ ignoring: false }),
   getEngineSnapshot: () => Promise.resolve(null),
+  getEditorDraft: () => Promise.resolve({}),
+  saveEditorDraft: () => Promise.resolve(true),
   listPendingRuns: () => Promise.resolve([]),
   ackPendingRun: () => Promise.resolve({ ok: false }),
   reportEvent: () => Promise.resolve(null),
@@ -300,6 +314,25 @@ export const getEngineSnapshot = async (): Promise<unknown> => {
     return await getHudOverlay().getEngineSnapshot();
   } catch {
     return null;
+  }
+};
+
+export const getHudEditorDraft = async (
+  kind: HudEditorDraft['kind']
+): Promise<Partial<HudEditorDraft> | null> => {
+  try {
+    return await getHudOverlay().getEditorDraft({ kind });
+  } catch {
+    return null;
+  }
+};
+
+export const saveHudEditorDraft = async (draft: HudEditorDraft): Promise<boolean> => {
+  try {
+    await getHudOverlay().saveEditorDraft(draft);
+    return true;
+  } catch {
+    return false;
   }
 };
 

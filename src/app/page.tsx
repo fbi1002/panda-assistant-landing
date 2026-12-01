@@ -73,6 +73,7 @@ import {
   DEFAULT_ACCEPT_OFFSET_SECONDS,
   createHudActionDeduper,
   decideHudIntent,
+  parseStartDeliveryDraft,
   parseHudAction,
   resolveEffectiveHudMode,
   shouldScheduleAutoSimplify,
@@ -119,9 +120,11 @@ import {
   requestOverlayPermission,
   requestBatteryExemption,
   getEngineSnapshot,
+  getHudEditorDraft,
   listPendingRuns,
   ackPendingRun,
   runEngineCommand,
+  saveHudEditorDraft,
   reportEvent,
   resetEngineState,
   buildHudUpdatePayload,
@@ -131,7 +134,10 @@ import {
   CsvExport,
   updateHud,
 } from '@/features/delivery/main/lib/native-plugins';
-import type { HudAction as QueuedHudAction, HudPayloadSeed } from '@/features/delivery/main/lib/native-plugins';
+import type {
+  HudAction as QueuedHudAction,
+  HudPayloadSeed,
+} from '@/features/delivery/main/lib/native-plugins';
 import {
   calcHudLayout,
   HUD_AUTO_SIMPLE_SECONDS_OPTIONS,
@@ -1629,7 +1635,15 @@ export default function DeliveryDashboard() {
     });
     setOrders(adopted);
     const snapshotLeg = Math.max(0, Math.min(snap.currentLeg, adopted.length - 1));
-    setCurrentLegIndex(normalizeLegIndex(adopted, snapshotLeg));
+    const activeLeg = normalizeLegIndex(adopted, snapshotLeg);
+    setCurrentLegIndex(activeLeg);
+    const activeOrder = adopted[activeLeg];
+    if (activeOrder) {
+      setFeeInput(activeOrder.fee.toFixed(2));
+      setEstTimeInput(String(Math.max(1, activeOrder.estTime)));
+      setEstTimeSource(normalizeEstimateSource(activeOrder.estTimeSource));
+      setBatchCount(clampBatchCount(adopted.length));
+    }
     if (snap.runStartedAt > 0) setRunStartTime(snap.runStartedAt);
     setAppState(snap.appState === 'running' ? 'running' : 'idle');
   }, [finishRun]);
@@ -2119,6 +2133,7 @@ export default function DeliveryDashboard() {
    */
   const forceHudSyncRef = useRef<() => void>(() => {});
   const hudShownRef = useRef(false);
+  const hudDraftLoadedRef = useRef(false);
   const hudSeedBase = useMemo<Omit<HudPayloadSeed, 'hudPayloadSeq'>>(() => {
     const snapNow = Date.now();
     const initialRunElapsed = appState === 'running' && runStartTime ? Math.max(0, (snapNow - runStartTime) / 1000) : 0;
@@ -2289,6 +2304,56 @@ export default function DeliveryDashboard() {
     )).catch(() => {});
   };
 
+  const applyHudEditorDraft = useCallback((raw: unknown) => {
+    const draft = parseStartDeliveryDraft(raw);
+    if (!draft) return;
+    const minutes = draft.minutes;
+    const source = normalizeEstimateSource(draft.minutesSource);
+    setFeeInput(draft.amount);
+    setEstTimeInput(minutes);
+    setEstTimeSource(source);
+    setBatchCount(draft.count);
+    autoEstimateMinutesRef.current = source === 'manual' ? '' : minutes;
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated || !isAndroidNative()) return;
+    let cancelled = false;
+    let subscription: { remove: () => Promise<void> | void } | null = null;
+    void addHudListener('editorDraftChanged', applyHudEditorDraft)
+      .then((handle) => {
+        subscription = handle as { remove: () => Promise<void> | void };
+      })
+      .catch(() => {});
+    void getHudEditorDraft('start_delivery').then((draft) => {
+      if (cancelled) return;
+      if (draft === null) {
+        setHudError(true);
+      } else if (latestRunRef.current.appState === 'idle') {
+        applyHudEditorDraft(draft);
+      }
+      hudDraftLoadedRef.current = true;
+    });
+    return () => {
+      cancelled = true;
+      void subscription?.remove();
+    };
+  }, [applyHudEditorDraft, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated || !hudDraftLoadedRef.current || !isAndroidNative() || appState !== 'idle') return;
+    void saveHudEditorDraft({
+      kind: 'start_delivery',
+      amount: feeInput,
+      minutes: estTimeInput,
+      minutesSource: estTimeSource,
+      count: batchCount,
+      updatedAt: Date.now(),
+    }).then((ok) => {
+      if (!ok) setHudError(true);
+    });
+  }, [appState, batchCount, estTimeInput, estTimeSource, feeInput, hydrated]);
+
   useEffect(() => {
     if (!hydrated || !isAndroidNative()) return;
     // A1（2026-11-16 使用者選定）：HUD 只在「離開主頁」時出現。
@@ -2406,6 +2471,12 @@ export default function DeliveryDashboard() {
       setIsBackground(!isActive);
       if (isActive) {
         void refreshHudPermission().catch(() => setHudError(true));
+        if (latestRunRef.current.appState === 'idle') {
+          void getHudEditorDraft('start_delivery').then((draft) => {
+            if (draft === null) setHudError(true);
+            else applyHudEditorDraft(draft);
+          });
+        }
         const nextKey = toTaipeiDateKey(Date.now());
         if (nextKey) setTodayDateKey((prev) => (prev === nextKey ? prev : nextKey));
         // 回前景時主動排空原生 outbox 並拉取最新引擎快照，避免背景凍結期間漏接廣播。
@@ -2418,7 +2489,7 @@ export default function DeliveryDashboard() {
     return () => {
       void listener.then((handle) => handle.remove());
     };
-  }, [adoptEngineSnapshot, drainPendingEngineRuns, refreshHudPermission]);
+  }, [adoptEngineSnapshot, applyHudEditorDraft, drainPendingEngineRuns, refreshHudPermission]);
 
   useEffect(() => {
     const enabled = shouldScheduleAutoSimplify({

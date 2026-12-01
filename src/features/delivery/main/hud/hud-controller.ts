@@ -76,6 +76,13 @@ export interface HudDecisionContext {
   autoSimplified: boolean;
 }
 
+export interface StartDeliveryDraft {
+  amount: string;
+  minutes: string;
+  minutesSource: string;
+  count: number;
+}
+
 export const ADD_ON_MIN_COUNT = 1;
 export const ADD_ON_MAX_COUNT = 3;
 export const HUD_ACTION_DEDUPE_WINDOW_MS = 3000;
@@ -109,6 +116,27 @@ const clampCount = (value: number): number => {
   if (floored < ADD_ON_MIN_COUNT) return ADD_ON_MIN_COUNT;
   if (floored > ADD_ON_MAX_COUNT) return ADD_ON_MAX_COUNT;
   return floored;
+};
+
+export const parseStartDeliveryDraft = (raw: unknown): StartDeliveryDraft | null => {
+  let value = raw;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value) as unknown;
+    } catch {
+      return null;
+    }
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const draft = value as Record<string, unknown>;
+  if (draft.kind !== 'start_delivery' || typeof draft.amount !== 'string') return null;
+  const count = Number(draft.count);
+  return {
+    amount: draft.amount,
+    minutes: typeof draft.minutes === 'string' ? draft.minutes : '',
+    minutesSource: typeof draft.minutesSource === 'string' ? draft.minutesSource : '',
+    count: clampCount(Number.isFinite(count) ? count : ADD_ON_MIN_COUNT),
+  };
 };
 
 const normalizeFeeText = (raw: string | undefined): string | null => {

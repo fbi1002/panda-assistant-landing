@@ -516,6 +516,17 @@ public class MainActivity extends AppCompatActivity {
                 resolveBridge(id, true, json);
                 return;
             }
+            case "getEditorDraft": {
+                JSONObject args = new JSONObject(argsJson == null ? "{}" : argsJson);
+                JSONObject draft = HudOverlayService.getEditorDraft(this, args.optString("kind", ""));
+                resolveBridge(id, true, draft.toString());
+                return;
+            }
+            case "saveEditorDraft": {
+                HudOverlayService.saveEditorDraft(this, new JSONObject(argsJson == null ? "{}" : argsJson));
+                resolveBridge(id, true, "null");
+                return;
+            }
             case "listPendingRuns": {
                 // 取出背景期間尚未被前端確認寫入 localStorage 的已完成趟次（outbox）。
                 String json = DeliveryEngine.get(this).listPendingRuns().toString();

@@ -4,10 +4,28 @@ import {
   createHudActionDeduper,
   decideHudIntent,
   describeHudStatus,
+  parseStartDeliveryDraft,
   parseHudAction,
   resolveEffectiveHudMode,
   shouldScheduleAutoSimplify,
 } from '../features/delivery/main/hud/hud-controller';
+
+test('parseStartDeliveryDraft restores only valid start drafts and clamps count', () => {
+  assert.deepEqual(parseStartDeliveryDraft(JSON.stringify({
+    kind: 'start_delivery',
+    amount: '53.09',
+    minutes: '14',
+    minutesSource: 'manual',
+    count: 8,
+  })), {
+    amount: '53.09',
+    minutes: '14',
+    minutesSource: 'manual',
+    count: 3,
+  });
+  assert.equal(parseStartDeliveryDraft({ kind: 'add_on', amount: '45' }), null);
+  assert.equal(parseStartDeliveryDraft('{invalid'), null);
+});
 
 test('parseHudAction 支援逐單金額（夾單／疊單每單不同金額）', () => {
   const action = parseHudAction('start_delivery:53.09+61.26|2');

@@ -1,21 +1,21 @@
 # 接單輔助程式｜代理交接文件（HANDOFF）
 
-> 產生時間：2026-11-27｜產生者：DSH 代理
+> 產生時間：2026-12-02｜產生者：DSH 代理
 > 這份文件的目的是讓**下一個代理（人或 AI）不用問任何人就能接手**。內容以「已驗證／未驗證」分開標記，沒有實測過的項目不會寫成已完成。
 
 ---
 
 ## 0. 一句話現況
 
-Android 側載 App（原生 Java 殼 + Next.js 15 靜態頁面跑在 WebView），已完成「原生配送狀態機（DeliveryEngine）＋懸浮窗 HUD 直連引擎＋金額遮罩輸入＋資料驅動估時模型」，並且**HUD／算單面／佇列頁三方同步已在 Android 模擬器上端到端驗完**（5 情境 45 項斷言全綠，見 `修正報告-20261126-HUD同步.md` 第七節）。
+Android 側載 App（原生 Java 殼 + Next.js 15 靜態頁面跑在 WebView），使用原生 `DeliveryEngine` 作為配送狀態唯一真相。V1.2.1.18 修復 HUD 編輯草稿與主頁的雙向同步，已在 Pixel_6_API_35 模擬器驗證切頁與重開 HUD 均保留輸入。
 
 | 項目 | 值 |
 |---|---|
 | Repo | `D:\code\接單輔助程式`（鏡像 `K:\CODE\panda-helper`） |
-| HEAD commit | 以 `git log --oneline -5` 為準（本輪：程式修正 `dfa1831`、交接文件 `b8fab00`） |
-| App versionName | `1.2.1.13`（`1202113`，`npm run check:version` 守門，已無版本落後問題） |
-| APK | `share\熊貓跑單輔助-latest.apk`（5.0 MB, sha256 前16 `4A862FF03834FA47`） |
-| 測試 | `npm.cmd run test:hud` → **147 / 147 通過**；模擬器回歸 45 / 45 |
+| HEAD commit | 以 `git log --oneline -5` 為準 |
+| App versionName | `1.2.1.18`（`1202118`，版本欄位已對齊） |
+| APK | `share\熊貓跑單輔助-latest.apk`（5.0 MB, sha256 前16 `3A14271D2EAE1E11`） |
+| 測試 | `npm.cmd run test:hud` → **205 / 205 通過**；Pixel AVD 草稿切頁往返通過 |
 | SDK | compileSdk 35 / targetSdk 35 / minSdk 24（Android 7+） |
 
 ---
@@ -52,6 +52,7 @@ Android 側載 App（原生 Java 殼 + Next.js 15 靜態頁面跑在 WebView）�
 | `data/battle-library.json` | App 戰績 CSV 的時段／金額帶統計（目前 38 筆、1 天） | `node tools/battle-library.mjs --dir "…\資料庫"` |
 | `src/.../estimate-model.ts` | 金額帶表＋店家係數（貝氏收縮 K=5） | `node tools/emit-estimate-model.mjs` |
 | APK 發佈 | 產生日期版＋固定 `熊貓跑單輔助-latest.apk` | `node tools/publish-apk.mjs --tag "說明"` |
+| Android Web assets | Next.js 靜態輸出需同步到 WebView 資產；單跑 Gradle 會沿用舊 bundle | `npm.cmd run build` → `node scripts/android-sync.mjs` → Gradle |
 | HUD 自動測試 | 7 項端到端（讀 HUD_BOUNDS + 引擎 log） | `node tools/overlay-e2e.mjs` |
 | 模型一鍵更新 | 解析新明細 → 重建模型 → 印差異 | `node tools/update-model.mjs` |
 
@@ -167,7 +168,7 @@ Node 執行檔（DSH 內建，勿另裝）：
 cd D:\code\接單輔助程式
 git log --oneline -5
 git status --porcelain          # 應該只有 data/payslip-library.json、tsconfig.tsbuildinfo
-npm.cmd run test:hud            # 期待 147 / 147
+npm.cmd run test:hud            # 期待 205 / 205
 node node_modules\typescript\bin\tsc --noEmit
 node scripts\verify-version.mjs # 版本號到處一致
 ```

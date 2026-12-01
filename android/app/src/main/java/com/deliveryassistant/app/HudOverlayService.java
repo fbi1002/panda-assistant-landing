@@ -48,6 +48,7 @@ public class HudOverlayService extends Service {
 
     private static final String TAG = "HudOverlayService";
     private static final String HUD_PREFS = "hud_overlay";
+    private static final String HUD_DRAFT_PREFS = "hud_editor_drafts";
     private static final String PREF_X = "posX";
     private static final String PREF_Y = "posY";
 
@@ -87,6 +88,41 @@ public class HudOverlayService extends Service {
         JSONObject action = ACTIONS.pollFirst();
         if (action != null) Log.i(TAG, "consumeHudAction -> [" + action.optString("action") + "]");
         return action;
+    }
+
+    public static JSONObject getEditorDraft(Context context, String kind) {
+        String key = editorDraftKey(kind);
+        if (key == null) return new JSONObject();
+        String raw = context.getSharedPreferences(HUD_DRAFT_PREFS, MODE_PRIVATE).getString(key, "");
+        try {
+            return raw.isEmpty() ? new JSONObject() : new JSONObject(raw);
+        } catch (org.json.JSONException error) {
+            Log.w(TAG, "invalid saved editor draft", error);
+            return new JSONObject();
+        }
+    }
+
+    public static void saveEditorDraft(Context context, JSONObject draft) {
+        if (draft == null) return;
+        String key = editorDraftKey(draft.optString("kind", ""));
+        if (key == null) return;
+        context.getSharedPreferences(HUD_DRAFT_PREFS, MODE_PRIVATE)
+                .edit()
+                .putString(key, draft.toString())
+                .apply();
+    }
+
+    public static void clearEditorDraft(Context context, String kind) {
+        String key = editorDraftKey(kind);
+        if (key != null) {
+            context.getSharedPreferences(HUD_DRAFT_PREFS, MODE_PRIVATE).edit().remove(key).apply();
+        }
+    }
+
+    private static String editorDraftKey(String kind) {
+        if ("start_delivery".equals(kind)) return "start";
+        if ("add_on".equals(kind)) return "add_on";
+        return null;
     }
 
     public static void enqueueExternalAction(String action, String actionId, String orderId) {
@@ -335,7 +371,7 @@ public class HudOverlayService extends Service {
      * 執行一個配送命令並立刻刷新 HUD。
      * 這是「HUD 不依賴 WebView」的關鍵：即使 React 完全睡著，這裡照樣把狀態推進。
      */
-    private void runEngineCommand(String action, org.json.JSONObject payload) {
+    private boolean runEngineCommand(String action, org.json.JSONObject payload) {
         if (engine == null) engine = DeliveryEngine.get(this);
         String commandId = java.util.UUID.randomUUID().toString();
         DeliveryEngine.Result result = engine.execute(commandId, action, payload);
@@ -345,6 +381,7 @@ public class HudOverlayService extends Service {
             broadcastEngineSnapshot(result.snapshot);
             pendingSync = false;
             showOverlay();
+            return true;
         } else {
             /*
              * 命令被拒（重複完成、狀態不符…）時一定要把按鈕還原。
@@ -359,6 +396,7 @@ public class HudOverlayService extends Service {
                 applyEngineSnapshotToDisplay(result.snapshot);
             }
             showOverlay();
+            return false;
         }
     }
 
@@ -2395,6 +2433,8 @@ public class HudOverlayService extends Service {
     private void openEditor(String kind) {
         pendingActionKind = kind;
         removeEditor();
+        JSONObject savedDraft = getEditorDraft(this, kind);
+        boolean hasSavedDraft = savedDraft.has("amount");
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -2416,7 +2456,12 @@ public class HudOverlayService extends Service {
         boolean isAddOn = "add_on".equals(kind);
         String defaultFee = "";
         String defaultMinutes = "";
-        String prefillFee = isAddOn ? defaultFee : (editorPrefillAmount.isEmpty() ? defaultFee : editorPrefillAmount);
+        String prefillFee = hasSavedDraft
+                ? savedDraft.optString("amount", "")
+                : (isAddOn ? defaultFee : (editorPrefillAmount.isEmpty() ? defaultFee : editorPrefillAmount));
+        String prefillMinutes = hasSavedDraft
+                ? savedDraft.optString("minutes", "")
+                : (isAddOn ? defaultMinutes : (editorPrefillMinutes.isEmpty() ? defaultMinutes : editorPrefillMinutes));
         if (feeInputCents && !prefillFee.isEmpty() && !prefillFee.contains(".")) {
             prefillFee = String.format(java.util.Locale.US, "%.2f", parseDoubleSafe(prefillFee));
         }
@@ -2438,7 +2483,7 @@ public class HudOverlayService extends Service {
 
         EditText minutes = new EditText(this);
         minutes.setHint("預估分鐘");
-        minutes.setText(isAddOn ? defaultMinutes : (editorPrefillMinutes.isEmpty() ? defaultMinutes : editorPrefillMinutes));
+        minutes.setText(prefillMinutes);
         minutes.setInputType(InputType.TYPE_CLASS_NUMBER);
         minutes.setTextColor(Color.WHITE);
         minutes.setHintTextColor(getColor(R.color.hud_text_muted));
@@ -2490,8 +2535,10 @@ public class HudOverlayService extends Service {
         };
         // 追蹤上一次自動帶出的分鐘與使用者是否手動覆寫（連打 4→45→4500 時能平滑重算，手改後永久優先）。
         final String[] lastAutoMinutes = {""};
-        final boolean[] minutesManual = {!isAddOn && !minutes.getText().toString().trim().isEmpty()
-                && "manual".equals(displayPayload.optString("editorMinutesSource", ""))};
+        final boolean[] minutesManual = {!minutes.getText().toString().trim().isEmpty()
+                && (hasSavedDraft
+                ? "manual".equals(savedDraft.optString("minutesSource", ""))
+                : !isAddOn && "manual".equals(displayPayload.optString("editorMinutesSource", "")))};
 
         TextView fieldHint = new TextView(this);
         fieldHint.setText("點欄位切換金額／分鐘，用下方數字鍵輸入");
@@ -2583,6 +2630,35 @@ public class HudOverlayService extends Service {
 
         // 加單預設 1 單（使用者指定）；開始配送才沿用上次的單數。
         final int[] count = {isAddOn ? 1 : Math.max(1, Math.min(3, editorPrefillCount))};
+        if (hasSavedDraft) {
+            count[0] = Math.max(1, Math.min(3, savedDraft.optInt("count", count[0])));
+        }
+        final Runnable saveDraft = () -> {
+            try {
+                JSONObject draft = new JSONObject();
+                draft.put("kind", kind);
+                draft.put("amount", fee.getText().toString());
+                draft.put("minutes", minutes.getText().toString());
+                draft.put("minutesSource", minutesManual[0] ? "manual" : "history");
+                draft.put("count", count[0]);
+                draft.put("updatedAt", System.currentTimeMillis());
+                saveEditorDraft(this, draft);
+                Intent event = new Intent(BROADCAST_EVENT).setPackage(getPackageName());
+                event.putExtra("type", "editorDraftChanged");
+                event.putExtra("payload", draft.toString());
+                sendBroadcast(event);
+            } catch (org.json.JSONException error) {
+                Log.w(TAG, "could not save editor draft", error);
+            }
+        };
+        android.text.TextWatcher draftWatcher = new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(android.text.Editable s) { saveDraft.run(); }
+        };
+        fee.addTextChangedListener(draftWatcher);
+        minutes.addTextChangedListener(draftWatcher);
+        saveDraft.run();
         Button[] countButtons = new Button[3];
         LinearLayout countRow = new LinearLayout(this);
         countRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -2595,6 +2671,7 @@ public class HudOverlayService extends Service {
                 countButtons[count[0] - 1].setSelected(false);
                 count[0] = value;
                 countButton.setSelected(true);
+                saveDraft.run();
             });
             countRow.addView(countButton);
         }
@@ -2746,9 +2823,13 @@ public class HudOverlayService extends Service {
                     payload.put("minutes", Math.max(1, minutesValue > 0 ? minutesValue : 20));
                     payload.put("acceptOffsetSeconds", displayPayload.optInt("acceptOffsetSeconds", 30));
                     payload.put("estTimeSource", estSourceValue);
-                    runEngineCommand("add_on".equals(kind) ? DeliveryEngine.ACTION_ADD : DeliveryEngine.ACTION_START, payload);
+                    if (!runEngineCommand("add_on".equals(kind) ? DeliveryEngine.ACTION_ADD : DeliveryEngine.ACTION_START, payload)) {
+                        return;
+                    }
+                    clearEditorDraft(this, kind);
                 } catch (org.json.JSONException error) {
                     Log.w(TAG, "engine payload failed", error);
+                    return;
                 }
             } else {
                 pushAction(kind + ":" + formatDecimal(parsedAmount) + "|" + count[0] + "|0|" + minutesValue);
