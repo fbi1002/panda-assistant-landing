@@ -623,7 +623,7 @@ public class MainActivity extends AppCompatActivity {
             Intent share = new Intent(Intent.ACTION_SEND);
             share.setType("text/csv");
             share.putExtra(Intent.EXTRA_STREAM, uri);
-            share.putExtra(Intent.EXTRA_SUBJECT, "接單輔助程式 戰績匯出");
+            share.putExtra(Intent.EXTRA_SUBJECT, "熊貓跑單輔助 戰績匯出");
             share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             List<ResolveInfo> targets = getPackageManager().queryIntentActivities(share, 0);
             if (!targets.isEmpty()) {

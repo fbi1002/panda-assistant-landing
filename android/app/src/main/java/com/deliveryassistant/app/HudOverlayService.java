@@ -839,7 +839,7 @@ public class HudOverlayService extends Service {
         }
         NotificationChannel channel = new NotificationChannel(
                 CHANNEL_ID,
-                "接單輔助程式 HUD",
+                "熊貓跑單輔助 HUD",
                 NotificationManager.IMPORTANCE_LOW
         );
         channel.setDescription("懸浮 HUD 與定位服務的必要通知");
@@ -857,7 +857,7 @@ public class HudOverlayService extends Service {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         Notification notification = builder
-                .setContentTitle("接單輔助程式 HUD")
+                .setContentTitle("熊貓跑單輔助 HUD")
                 .setContentText("懸浮資訊顯示中")
                 .setSmallIcon(android.R.drawable.ic_menu_compass)
                 .setOngoing(true)
@@ -1700,7 +1700,7 @@ public class HudOverlayService extends Service {
         header.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView title = new TextView(this);
-        title.setText("接單輔助程式 HUD · 待命");
+        title.setText("熊貓跑單輔助 HUD · 待命");
         title.setTextColor(getColor(R.color.hud_text_muted));
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         header.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));

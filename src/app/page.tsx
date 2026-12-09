@@ -2772,7 +2772,7 @@ export default function DeliveryDashboard() {
                   <Gauge className="h-4 w-4" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-[10px] font-bold tracking-[0.16em] text-primary">PANDA 跑單助理</p>
+                  <p className="text-[10px] font-bold tracking-[0.16em] text-primary">熊貓跑單輔助</p>
                   <h2 className="text-sm font-black tracking-tight">讓每一單，都更有把握</h2>
                 </div>
               </div>

@@ -387,7 +387,7 @@ export const SettingsView = ({
         </CardContent>
       </Card>
 
-      <p className="pb-2 text-center text-[11px] text-muted-foreground">接單輔助程式 {appVersion}</p>
+      <p className="pb-2 text-center text-[11px] text-muted-foreground">熊貓跑單輔助 {appVersion}</p>
     </div>
   );
 };
