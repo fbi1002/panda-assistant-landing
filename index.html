@@ -87,118 +87,120 @@
                 <div class="w-16 h-1 bg-brand mx-auto rounded"></div>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                <div class="bg-white p-6 rounded-xl shadow-sm"><i class="fa-solid fa-magnifying-glass-dollar text-brand text-2xl mb-3"></i><p class="font-bold text-lg mb-2">接單前預判風險</p><p class="text-gray-600">接單前先看每分鐘收益與風險，不再被表面總金額騙了。</p></div>
-                <div class="bg-white p-6 rounded-xl shadow-sm"><i class="fa-solid fa-layer-group text-brand text-2xl mb-3"></i><p class="font-bold text-lg mb-2">支援複雜情境</p><p class="text-gray-600">完美支援單筆、疊單、夾單三種評估情境，重新估算效益。</p></div>
-                <div class="bg-white p-6 rounded-xl shadow-sm"><i class="fa-solid fa-route text-brand text-2xl mb-3"></i><p class="font-bold text-lg mb-2">跑單直接管理</p><p class="text-gray-600">跑單中可直接管理站點、里程校正、找零與快速新增夾單。</p></div>
-                <div class="bg-white p-6 rounded-xl shadow-sm"><i class="fa-solid fa-window-restore text-brand text-2xl mb-3"></i><p class="font-bold text-lg mb-2">背景 HUD 顯示</p><p class="text-gray-600">退到背景或看導航時，仍可透過懸浮 HUD 持續查看即時效益。</p></div>
-                <div class="bg-white p-6 rounded-xl shadow-sm"><i class="fa-solid fa-comment-dots text-brand text-2xl mb-3"></i><p class="font-bold text-lg mb-2">內建實用工具</p><p class="text-gray-600">內建訊息範本、戰績統計、每日存檔與 CSV/JSON 匯出功能。</p></div>
-                <div class="bg-white p-6 rounded-xl shadow-sm"><i class="fa-solid fa-calculator text-brand text-2xl mb-3"></i><p class="font-bold text-lg mb-2">精算真實淨利</p><p class="text-gray-600">依據你的車種與成本模型自動估算淨利，精準計算時間成本。</p></div>
+                <div class="bg-white p-6 rounded-xl shadow-sm"><i class="fa-solid fa-magnifying-glass-dollar text-brand text-2xl mb-3"></i><p class="font-bold text-lg mb-2">接單前看效益</p><p class="text-gray-600">同時查看每分鐘報酬、法定下限與預估完成時間。</p></div>
+                <div class="bg-white p-6 rounded-xl shadow-sm"><i class="fa-solid fa-layer-group text-brand text-2xl mb-3"></i><p class="font-bold text-lg mb-2">單筆、疊單、夾單</p><p class="text-gray-600">依單數切換試算，逐單掌握金額與配送時間。</p></div>
+                <div class="bg-white p-6 rounded-xl shadow-sm"><i class="fa-solid fa-route text-brand text-2xl mb-3"></i><p class="font-bold text-lg mb-2">跑單中快速操作</p><p class="text-gray-600">查看每單預估、實收與狀態，並管理佇列、找零和加單。</p></div>
+                <div class="bg-white p-6 rounded-xl shadow-sm"><i class="fa-solid fa-window-restore text-brand text-2xl mb-3"></i><p class="font-bold text-lg mb-2">背景懸浮 HUD</p><p class="text-gray-600">切換導航或平台 App 時，仍可查看跑單關鍵資訊。</p></div>
+                <div class="bg-white p-6 rounded-xl shadow-sm"><i class="fa-solid fa-motorcycle text-brand text-2xl mb-3"></i><p class="font-bold text-lg mb-2">車款與維護預算</p><p class="text-gray-600">分油車、電車選品牌車型，將每公里成本與耗材月預算分開管理。</p></div>
+                <div class="bg-white p-6 rounded-xl shadow-sm"><i class="fa-solid fa-chart-line text-brand text-2xl mb-3"></i><p class="font-bold text-lg mb-2">戰績、範本與備份</p><p class="text-gray-600">查看多期間戰績，使用訊息範本並匯出每日快照或 CSV/JSON。</p></div>
             </div>
         </div>
     </section>
 
-    <!-- 深度功能介紹：算單頁 -->
+<!-- 深度功能介紹：算單頁 -->
     <section class="py-16 md:py-24 bg-white overflow-hidden">
         <div class="max-w-6xl mx-auto px-4 flex flex-col md:flex-row items-center gap-12">
             <div class="w-full md:w-1/2 flex justify-center order-2 md:order-1">
-                <img src="./website-assets/calculator-idle-evaluation.png" alt="算單頁待機評估畫面" class="w-64 rounded-2xl shadow-xl">
+                <img src="./website-assets/calculator-idle-evaluation.png" alt="新版接單評估：輸入報酬與預估時間" class="w-64 rounded-2xl shadow-xl">
             </div>
             <div class="w-full md:w-1/2 order-1 md:order-2">
                 <div class="inline-block bg-pink-100 text-brand font-bold px-3 py-1 rounded-full text-sm mb-4">核心入口</div>
-                <h2 class="text-3xl font-bold text-dark mb-4">待機算單：一秒判斷該不該接</h2>
-                <p class="text-gray-600 leading-relaxed mb-6">算單頁是整個程式的主入口。直接輸入總運費、切換單數，立即看到這趟的時間效益與成本拆解。</p>
+                <h2 class="text-3xl font-bold text-dark mb-4">接單評估：法定下限與時間效益一次看</h2>
+                <p class="text-gray-600 leading-relaxed mb-6">輸入報酬與預估服務時間，即時查看法定下限、目標元/分與目標容許時間，再依單數切換單筆或疊單試算。</p>
                 <ul class="space-y-3 text-gray-600">
-                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>快捷切換：</strong> 1 單 / 2 疊單 / 3 疊單一鍵切換。</li>
-                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>成本拆解：</strong> 隱藏里程費反推，成本與固定費一目了然。</li>
-                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>黑名單防護：</strong> 可輸入地址或姓名，即時檢查是否為奧客。</li>
+                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>快速切換：</strong> 單筆、2 單疊單、3 單疊單一鍵切換。</li>
+                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>固定分位輸入：</strong> 報酬、實收與夾單金額末兩位固定為分；輸入 12355 即為 $123.55。</li>
+                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>依目標判斷：</strong> 自訂每分鐘目標，搭配預估時間與報酬明細評估是否接單。</li>
                 </ul>
             </div>
         </div>
     </section>
 
-    <!-- 深度功能介紹：跑單中與佇列 -->
+<!-- 深度功能介紹：跑單中與佇列 -->
     <section class="py-16 md:py-24 bg-light overflow-hidden">
         <div class="max-w-6xl mx-auto px-4 flex flex-col md:flex-row items-center gap-12">
             <div class="w-full md:w-1/2">
                 <div class="inline-block bg-pink-100 text-brand font-bold px-3 py-1 rounded-full text-sm mb-4">實戰操作</div>
-                <h2 class="text-3xl font-bold text-dark mb-4">跑單與任務佇列管理</h2>
-                <p class="text-gray-600 leading-relaxed mb-6">開始配送後，畫面轉為以「站點與即時收益」為核心的操作頁。你看到的不再只是接單評估，而是整趟配送的執行狀況。</p>
+                <h2 class="text-3xl font-bold text-dark mb-4">跑單狀態與任務佇列管理</h2>
+                <p class="text-gray-600 leading-relaxed mb-6">開始配送後，可逐單查看預估報酬、實收、服務時間與配送狀態；任務佇列支援調整順序和快速編輯。</p>
                 <ul class="space-y-3 text-gray-600">
-                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>動態數據：</strong> 即時顯示動態時薪、本站經過時間與全局淨利/公里。</li>
-                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>突發狀況處理：</strong> 中途接到新單可立刻用「夾單」補進，現金單也能用「找零」快速計算。</li>
-                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>佇列總覽：</strong> 任務佇列頁可集中查看待送站點順序、預計收入與後續操作。</li>
+                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>即時效益：</strong> 掌握每分鐘收入、已服務時間與尚未完成的訂單。</li>
+                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>途中操作：</strong> 編輯各單金額、加單、找零，完成後也可短時間復原。</li>
+                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>佇列總覽：</strong> 依序檢視配送中與待送訂單，並調整下一站順序。</li>
                 </ul>
             </div>
             <div class="w-full md:w-1/2 flex justify-center gap-4">
-                <img src="./website-assets/calculator-running.png" alt="跑單中畫面" class="w-1/2 max-w-[200px] rounded-2xl shadow-xl">
-                <img src="./website-assets/queue-running.png" alt="任務佇列" class="w-1/2 max-w-[200px] rounded-2xl shadow-xl mt-8">
+                <img src="./website-assets/calculator-running.png" alt="目前配送的逐單報酬與服務時間" class="w-1/2 max-w-[200px] rounded-2xl shadow-xl">
+                <img src="./website-assets/queue-running.png" alt="逐單配送狀態與任務佇列" class="w-1/2 max-w-[200px] rounded-2xl shadow-xl mt-8">
             </div>
         </div>
     </section>
 
-    <!-- 深度功能介紹：背景 HUD -->
+<!-- 深度功能介紹：背景 HUD -->
     <section class="py-16 md:py-24 bg-white overflow-hidden">
         <div class="max-w-6xl mx-auto px-4 flex flex-col md:flex-row items-center gap-12">
-            <div class="w-full md:w-1/2 flex justify-center order-2 md:order-1 relative">
-                <img src="./website-assets/hud-background-overlay.png" alt="HUD 懸浮畫面" class="w-64 rounded-2xl shadow-xl border-4 border-gray-200">
-                <img src="./website-assets/settings-hud-controls.png" alt="HUD 設定" class="w-40 rounded-xl shadow-2xl absolute -bottom-6 -right-4 border-2 border-brand">
+            <div class="w-full md:w-1/2 flex justify-center">
+                <img src="./website-assets/settings-hud-controls.png" alt="新版 HUD 設定：吸附側、大小與自動收合" class="w-64 rounded-2xl shadow-xl">
             </div>
-            <div class="w-full md:w-1/2 order-1 md:order-2">
-                <div class="inline-block bg-pink-100 text-brand font-bold px-3 py-1 rounded-full text-sm mb-4">殺手級功能</div>
-                <h2 class="text-3xl font-bold text-dark mb-4">背景 HUD 懸浮視窗</h2>
-                <p class="text-gray-600 leading-relaxed mb-6">退到背景看導航、回 Line 時，不需一直切換 App。透過懸浮 HUD 持續看見即時效益！</p>
+            <div class="w-full md:w-1/2">
+                <div class="inline-block bg-pink-100 text-brand font-bold px-3 py-1 rounded-full text-sm mb-4">背景操作</div>
+                <h2 class="text-3xl font-bold text-dark mb-4">導航不中斷的懸浮 HUD</h2>
+                <p class="text-gray-600 leading-relaxed mb-6">切換導航或其他 App 時，背景 HUD 仍可顯示跑單資訊。新版設定可依操作習慣調整位置、尺寸、透明度與自動收合。</p>
                 <ul class="space-y-3 text-gray-600">
-                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>不干擾導航：</strong> 小巧的懸浮視窗，隨時掌握每分鐘收益狀態。</li>
-                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>高度客製：</strong> 支援完整版與精簡版切換，HUD 大小可透過滑桿自由調整（0% 到 100%）。</li>
-                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>直接輸入：</strong> 完整版 HUD 支援待命直接輸入模式，操作更快速。</li>
+                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>位置與外觀：</strong> 左右吸附、拖曳位置、調整 HUD 大小和透明度。</li>
+                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>多單檢視：</strong> 執行中可收合成短條或展開多單清單。</li>
+                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>Android 權限：</strong> 首次使用需允許「顯示在其他應用程式上層」。</li>
                 </ul>
             </div>
         </div>
     </section>
 
-    <!-- 深度功能介紹：戰績與設定 -->
+<!-- 深度功能介紹：戰績與設定 -->
     <section class="py-16 md:py-24 bg-light overflow-hidden">
         <div class="max-w-6xl mx-auto px-4 flex flex-col md:flex-row items-center gap-12">
             <div class="w-full md:w-1/2">
                 <div class="inline-block bg-pink-100 text-brand font-bold px-3 py-1 rounded-full text-sm mb-4">資料管理</div>
-                <h2 class="text-3xl font-bold text-dark mb-4">戰績追蹤與車輛成本設定</h2>
-                <p class="text-gray-600 leading-relaxed mb-6">這不是裝飾性設定，而是真正會影響你淨利估算的數據後台。一天結束後，把戰績留在手機裡。</p>
+                <h2 class="text-3xl font-bold text-dark mb-4">多期間戰績與車輛維護成本</h2>
+                <p class="text-gray-600 leading-relaxed mb-6">戰績、每公里變動成本與每月維護預算分開呈現；保養預算只供參考，實際支出仍在戰績頁登記，避免重複扣算。</p>
                 <ul class="space-y-3 text-gray-600">
-                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>今日/月度戰績：</strong> 統計總筆數、金額、里程、淨利、顧路時間與配送時薪。</li>
-                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>雙車成本模型：</strong> 支援設定主副兩台車輛，依造油耗/電費與每公里耗材算出「真實淨利」。</li>
-                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>匯出與備份：</strong> 每日存檔可隨時匯出為 CSV 或 JSON，方便自行做報表對帳。</li>
-                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>訊息範本：</strong> 內建對客/對平台訊息範本，自動代入訂單編號，不用再重複打字。</li>
+                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>日到年統計：</strong> 依日、週、月、季、年查看收入、完成單數與成本。</li>
+                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>車型下拉選擇：</strong> 先分油車/電車，再選品牌與型號，也可自訂車款。</li>
+                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>耗材月預算：</strong> 設定單次費用和更換週期，估算機油、濾芯等耗材的月均支出。</li>
+                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>每日快照與備份：</strong> 瀏覽或匯出每日資料，並使用 CSV/JSON 備份。</li>
+                    <li><i class="fa-solid fa-check text-brand mr-2"></i> <strong>訊息範本：</strong> 管理對客、對平台訊息，快速複製常用回覆。</li>
                 </ul>
             </div>
-            <div class="w-full md:w-1/2 flex justify-center gap-4">
-                <img src="./website-assets/history-dashboard.png" alt="戰績總覽" class="w-1/2 max-w-[200px] rounded-2xl shadow-xl">
-                <img src="./website-assets/settings-overview.png" alt="設定與成本" class="w-1/2 max-w-[200px] rounded-2xl shadow-xl mt-8">
+            <div class="w-full md:w-1/2 grid grid-cols-2 gap-3 justify-items-center">
+                <img src="./website-assets/history-dashboard.png" alt="新版日週月季年戰績與每日快照" class="w-full max-w-[200px] rounded-2xl shadow-xl">
+                <img src="./website-assets/vehicle-maintenance.png" alt="油車選擇與定期消耗品月預算" class="w-full max-w-[200px] rounded-2xl shadow-xl mt-8">
+                <img src="./website-assets/messages-templates.png" alt="新版客戶與平台訊息範本" class="col-span-2 w-1/2 max-w-[200px] rounded-2xl shadow-xl">
             </div>
         </div>
     </section>
 
-    <!-- 邏輯說明區塊 -->
+<!-- 邏輯說明區塊 -->
     <section class="py-16 bg-dark text-white text-center px-4">
         <div class="max-w-4xl mx-auto">
-            <h2 class="text-3xl font-bold mb-6">為什麼「只看總運費」不夠？</h2>
-            <p class="text-gray-400 text-lg mb-8">總運費高不代表值得跑！時間、固定費、夾單風險、距離與車輛成本都會吃掉實際收益。</p>
+            <h2 class="text-3xl font-bold mb-6">接單判斷不只看總金額</h2>
+            <p class="text-gray-400 text-lg mb-8">報酬、服務時間、訂單數與車輛成本都會影響實際效益；先看清楚每分鐘收益，再依自己的目標決定是否接單。</p>
             <div class="bg-gray-800 p-8 rounded-2xl text-left border border-gray-700">
-                <h3 class="text-xl font-bold mb-4 text-brand">獨家接單評估邏輯</h3>
-                <p class="text-gray-300 mb-4">系統會依據單數自動帶入基準成本（單筆基礎成本、夾單基礎成本），並檢查以下高風險條件：</p>
+                <h3 class="text-xl font-bold mb-4 text-brand">算單畫面即時呈現</h3>
+                <p class="text-gray-300 mb-4">試算會依目前費率與輸入資料顯示法定下限、目標元/分和可容許時間；估時也可參考自己的歷史戰績。</p>
                 <ul class="list-disc list-inside text-gray-400 space-y-2 mb-6 ml-2">
-                    <li>隱藏里程費小於等於 2 元</li>
-                    <li>夾單總額小於等於 33 元</li>
+                    <li>逐筆查看報酬與平台試算明細</li>
+                    <li>疊單時間重疊計算，逐單檢視金額與狀態</li>
+                    <li>每公里變動成本與每月維護預算分開管理</li>
                 </ul>
-                <div class="flex flex-col sm:flex-row gap-4 justify-between border-t border-gray-700 pt-6 mt-6">
-                    <div class="text-center"><span class="block text-2xl font-bold text-green-400">＞ 4.5 元/分</span><span class="text-sm text-gray-400">偏優質單</span></div>
-                    <div class="text-center"><span class="block text-2xl font-bold text-yellow-400">3.0 - 4.5 元/分</span><span class="text-sm text-gray-400">視情況接單</span></div>
-                    <div class="text-center"><span class="block text-2xl font-bold text-brand">＜ 3.0 元/分</span><span class="text-sm text-gray-400">偏不建議</span></div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-gray-700 pt-6 mt-6">
+                    <div class="text-center"><span class="block text-xl font-bold text-green-400">法定下限</span><span class="text-sm text-gray-400">對照服務時間</span></div>
+                    <div class="text-center"><span class="block text-xl font-bold text-yellow-400">目標元/分</span><span class="text-sm text-gray-400">依個人目標調整</span></div>
+                    <div class="text-center"><span class="block text-xl font-bold text-brand">維護預算</span><span class="text-sm text-gray-400">與單次成本分列</span></div>
                 </div>
             </div>
         </div>
     </section>
 
-    <!-- FAQ 區塊 -->
+<!-- FAQ 區塊 -->
     <section class="py-16 md:py-24 bg-white">
         <div class="max-w-3xl mx-auto px-4">
             <div class="text-center mb-12">
