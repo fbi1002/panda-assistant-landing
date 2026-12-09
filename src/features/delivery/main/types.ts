@@ -28,7 +28,8 @@ export type PowerMode = 'gas' | 'ev_flat' | 'ev_metered';
 
 /** 車輛代號與戰績中的車輛關聯。 */
 export const VEHICLE_IDS = ['vehicle1', 'vehicle2', 'ionex-mig9'] as const;
-export type VehicleId = (typeof VEHICLE_IDS)[number];
+/** 車輛 ID 可由使用者新增；VEHICLE_IDS 僅保留舊版預設 ID。 */
+export type VehicleId = string;
 
 /** 距離來源；'estimated' 代表用隱藏里程費回推，不是 GPS 實測。 */
 export type DistanceSource = 'gps' | 'estimated' | 'unavailable';
@@ -173,6 +174,18 @@ export interface DailySnapshot {
 }
 
 /** 車輛設定檔（成本模型的唯一來源）。 */
+export interface VehicleMaintenanceItem {
+  id: string;
+  name: string;
+  enabled: boolean;
+  /** 單次更換費用（元）。 */
+  replacementCost: number;
+  /** 更換週期（月）；0 代表尚未設定，不納入月均估算。 */
+  intervalMonths: number;
+  /** 僅供使用者自訂項目使用。 */
+  custom?: boolean;
+}
+
 export interface VehicleProfile {
   id: VehicleId;
   brand: string;
@@ -190,6 +203,8 @@ export interface VehicleProfile {
   batteryCostPerKm: number;
   /** 耗材成本（元/km），全車種共用。 */
   consumableCostPerKm: number;
+  /** 定期更換耗材，用單次更換費用與週期換算月均預算。 */
+  maintenanceItems?: VehicleMaintenanceItem[];
 }
 
 /** 可復原動作（取消跑單／完成本單）的快照。 */

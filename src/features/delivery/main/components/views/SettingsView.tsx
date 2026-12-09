@@ -7,9 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { Bike, Gauge, RotateCcw, Target } from 'lucide-react';
-import { POWER_MODE_LABEL, POWER_MODE_OPTIONS, getVehicleDisplayName } from '@/features/delivery/main/lib/settings-utils';
-import type { PowerMode, VehicleId, VehicleProfile } from '@/features/delivery/main/types';
+import { RotateCcw, Target } from 'lucide-react';
 
 export interface SettingsViewSettings {
   soundEnabled: boolean;
@@ -20,6 +18,7 @@ export interface SettingsViewSettings {
   takeRateEnabled: boolean;
   hudEnabled: boolean;
   hudMode: 'full' | 'simple';
+  hudDockSide: 'left' | 'right';
   hudSizePercent: number;
   hudAutoSimplifySeconds: number;
   dailyGoal: number;
@@ -33,17 +32,10 @@ export interface SettingsViewSettings {
   /** 加單建議容許稀釋（%）。 */
   addOnDilutionPercent: number;
   hudOpacityPercent: number;
-  /** 金額輸入「末兩位為分」（4500 → 45.00）；預設開。 */
-  feeInputCents: boolean;
 }
 
 export interface SettingsViewProps {
   appVersion: string;
-  vehicles: VehicleProfile[];
-  activeVehicleId: VehicleId;
-  vehicleVariableCostPerKm: number;
-  onChangeActiveVehicle: (id: VehicleId) => void;
-  onUpdateVehicle: (id: VehicleId, patch: Partial<VehicleProfile>) => void;
   settings: SettingsViewSettings;
   hudAutoSimplifyOptions: readonly number[];
   onUpdateSettings: (patch: Partial<SettingsViewSettings>) => void;
@@ -71,11 +63,6 @@ const AUTO_SIMPLIFY_LABEL: Record<number, string> = {
 
 export const SettingsView = ({
   appVersion,
-  vehicles,
-  activeVehicleId,
-  vehicleVariableCostPerKm,
-  onChangeActiveVehicle,
-  onUpdateVehicle,
   settings,
   hudAutoSimplifyOptions,
   onUpdateSettings,
@@ -89,8 +76,6 @@ export const SettingsView = ({
   onChangeRules,
   uiScaleOptions,
 }: SettingsViewProps) => {
-  const activeVehicle = vehicles.find((vehicle) => vehicle.id === activeVehicleId) ?? vehicles[0] ?? null;
-
   return (
     <div className="space-y-3 pb-4">
       {uiScaleOptions && uiScaleOptions.length > 0 && (
@@ -118,8 +103,8 @@ export const SettingsView = ({
 
       <Card className="border-primary/15 bg-card/90">
         <CardHeader className="space-y-1 p-4 pb-2">
-          <CardTitle className="text-base font-black">車輛與目標</CardTitle>
-          <CardDescription className="text-xs">每日目標用於今日進度；車輛成本只供戰績花費對照，不影響算單評級</CardDescription>
+          <CardTitle className="text-base font-black">每日目標</CardTitle>
+          <CardDescription className="text-xs">設定每日收入目標，查看今日進度；車輛選擇與維護成本請至「車輛」分頁調整。</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 p-4 pt-0">
           <div className="space-y-1.5">
@@ -134,73 +119,13 @@ export const SettingsView = ({
             />
           </div>
 
-          <div className="space-y-1.5">
-            <Label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-              <Bike className="h-3.5 w-3.5" /> 使用車輛
-            </Label>
-            <div className="grid grid-cols-2 gap-2">
-              {vehicles.map((vehicle) => (
-                <Button
-                  key={vehicle.id}
-                  variant={vehicle.id === activeVehicleId ? 'default' : 'outline'}
-                  className="h-11 rounded-xl text-xs font-bold"
-                  onClick={() => onChangeActiveVehicle(vehicle.id)}
-                >
-                  {getVehicleDisplayName(vehicle)}
-                </Button>
-              ))}
-            </div>
-            <p className="text-[11px] text-muted-foreground">
-              每公里變動成本估算 ${vehicleVariableCostPerKm.toFixed(2)}（{POWER_MODE_LABEL[activeVehicle?.powerMode ?? 'gas']}）
-            </p>
-          </div>
-
-          {activeVehicle && activeVehicle.powerMode !== 'gas' && (
-            <div className="space-y-1.5">
-              <Label htmlFor="vehicle-monthly-fee" className="text-xs font-semibold text-muted-foreground">每月固定費（元）</Label>
-              <Input
-                id="vehicle-monthly-fee"
-                type="text"
-                inputMode="numeric"
-                value={String(activeVehicle.monthlyFixedCost)}
-                onChange={(event) => {
-                  const value = Number(event.target.value.replace(/\D/g, ''));
-                  if (Number.isSafeInteger(value)) onUpdateVehicle(activeVehicle.id, { monthlyFixedCost: value });
-                }}
-              />
-              <p className="text-[11px] text-muted-foreground">
-                月費與每公里變動成本分開。月租方案的超額費用以實際帳單為準。
-              </p>
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <Label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-              <Gauge className="h-3.5 w-3.5" /> 動力模式
-            </Label>
-            <div className="grid grid-cols-3 gap-2">
-              {POWER_MODE_OPTIONS.map((option) => (
-                <Button
-                  key={option.value}
-                  variant={(activeVehicle?.powerMode ?? 'gas') === option.value ? 'default' : 'outline'}
-                  className="h-10 rounded-xl text-[11px] font-bold"
-                  onClick={() => {
-                    if (!activeVehicle) return;
-                    onUpdateVehicle(activeVehicle.id, { powerMode: option.value as PowerMode });
-                  }}
-                >
-                  {option.label}
-                </Button>
-              ))}
-            </div>
-          </div>
         </CardContent>
       </Card>
 
       <Card className="border-primary/15 bg-card/90">
         <CardHeader className="space-y-1 p-4 pb-2">
           <CardTitle className="text-base font-black">懸浮 HUD</CardTitle>
-          <CardDescription className="text-xs">完整版顯示全部指標；精簡版只顯示即時收入數字。注意：少數 App（系統設定、銀行、權限畫面）會依 Android 安全機制主動隱藏懸浮窗，回到桌面或原 App 就會恢復。</CardDescription>
+          <CardDescription className="text-xs">待命 HUD 會吸附在螢幕側邊；執行中可收合成短條或展開多單清單。少數 App（系統設定、銀行、權限畫面）會依 Android 安全機制主動隱藏懸浮窗。</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 p-4 pt-0">
           <ToggleRow
@@ -216,53 +141,44 @@ export const SettingsView = ({
             </div>
           )}
 
-          <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-muted-foreground">HUD 版型</Label>
+          <div className="space-y-2">
+            <Label className="text-xs font-semibold text-muted-foreground">待命吸附側</Label>
             <div className="grid grid-cols-2 gap-2">
-              <Button
-                variant={settings.hudMode === 'full' ? 'default' : 'outline'}
-                className="h-10 rounded-xl text-xs font-bold"
-                onClick={() => onUpdateSettings({ hudMode: 'full' })}
-              >
-                完整版
-              </Button>
-              <Button
-                variant={settings.hudMode === 'simple' ? 'default' : 'outline'}
-                className="h-10 rounded-xl text-xs font-bold"
-                onClick={() => onUpdateSettings({ hudMode: 'simple' })}
-              >
-                精簡版（正圓）
-              </Button>
+              {(['left', 'right'] as const).map((side) => (
+                <Button
+                  key={side}
+                  variant={settings.hudDockSide === side ? 'default' : 'outline'}
+                  className="h-10 rounded-xl text-xs font-bold"
+                  onClick={() => onUpdateSettings({ hudDockSide: side })}
+                >
+                  {side === 'left' ? '吸附左側' : '吸附右側'}
+                </Button>
+              ))}
             </div>
+            <p className="text-[11px] text-muted-foreground">拖曳 HUD 時可調整上下位置；待命時會回到選擇的側邊。</p>
           </div>
 
-          {settings.hudMode === 'full' ? (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold text-muted-foreground">完整 HUD 大小</Label>
-                <span className="text-xs font-black">{Math.round(settings.hudSizePercent)}%</span>
-              </div>
-              <input
-                type="range"
-                min={50}
-                max={112}
-                step={1}
-                value={settings.hudSizePercent}
-                onChange={(event) => onUpdateSettings({ hudSizePercent: Number(event.target.value) })}
-                className="w-full accent-[hsl(var(--brand))]"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                預覽尺寸約 {Math.round(hudPreview.widthDp)} × {Math.round(hudPreview.heightDp)} dp
-              </p>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label className="text-xs font-semibold text-muted-foreground">HUD 大小</Label>
+              <span className="text-xs font-black">{Math.round(settings.hudSizePercent)}%</span>
             </div>
-          ) : (
-            <p className="rounded-xl border border-border/70 bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground">
-              精簡版固定為 72 × 72 dp 正圓，只顯示即時收入數字，不隨大小滑桿變動。
+            <input
+              type="range"
+              min={50}
+              max={112}
+              step={1}
+              value={settings.hudSizePercent}
+              onChange={(event) => onUpdateSettings({ hudSizePercent: Number(event.target.value) })}
+              className="w-full accent-[hsl(var(--brand))]"
+            />
+            <p className="text-[11px] text-muted-foreground">
+              展開 HUD 約 {Math.round(hudPreview.widthDp)} × {Math.round(hudPreview.heightDp)} dp
             </p>
-          )}
+          </div>
 
           <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-muted-foreground">完整版幾秒後自動切精簡</Label>
+            <Label className="text-xs font-semibold text-muted-foreground">展開後閒置多久自動收合</Label>
             <div className="grid grid-cols-4 gap-2">
               {hudAutoSimplifyOptions.map((seconds) => (
                 <Button
@@ -328,33 +244,20 @@ export const SettingsView = ({
             浮窗越透明越好看到後方地圖；太低會看不清楚數字。
           </CardDescription>
         </CardHeader>
-        <CardContent className="grid grid-cols-4 gap-2 p-4 pt-0">
-          {[60, 70, 85, 100].map((percent) => (
-            <Button
-              key={percent}
-              variant={settings.hudOpacityPercent === percent ? 'default' : 'outline'}
-              className="h-9 rounded-xl text-xs font-bold"
-              onClick={() => onUpdateSettings({ hudOpacityPercent: percent })}
-            >
-              {percent}%
-            </Button>
-          ))}
-        </CardContent>
-      </Card>
-      {/* 金額輸入「末兩位為分」：POS 式輸入，打 4500 就是 45.00 元。 */}
-      <Card className="border-border/60 bg-card/80">
-        <CardHeader className="space-y-1 p-4 pb-2">
-          <CardTitle className="text-base font-black">金額以分為單位</CardTitle>
-          <CardDescription className="text-xs">
-            開啟後打 4500＝$45.00、10050＝$100.50（1～2 位數仍照元計算，例：45＝$45.00）。
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="p-4 pt-0">
-          <ToggleRow
-            label="末兩位視為「分」"
-            hint="主頁金額欄、加單面板與 HUD 數字鍵都適用；輸入時會顯示＝多少元。"
-            checked={settings.feeInputCents}
-            onCheckedChange={(checked) => onUpdateSettings({ feeInputCents: checked })}
+        <CardContent className="space-y-2 p-4 pt-0">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="hud-opacity" className="text-xs font-semibold text-muted-foreground">透明度</Label>
+            <span className="text-xs font-black">{settings.hudOpacityPercent}%</span>
+          </div>
+          <input
+            id="hud-opacity"
+            type="range"
+            min={40}
+            max={100}
+            step={1}
+            value={settings.hudOpacityPercent}
+            onChange={(event) => onUpdateSettings({ hudOpacityPercent: Number(event.target.value) })}
+            className="w-full accent-[hsl(var(--brand))]"
           />
         </CardContent>
       </Card>

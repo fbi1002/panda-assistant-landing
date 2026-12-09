@@ -4,11 +4,11 @@
  * 為什麼不要「事後換算」：使用者 2026-11-23 明確要求 —— 輸入當下就要看到 45.00，
  * 而不是打完 4500 才在下面提示「= $45.00」。看得到才不會打錯。
  *
- * 行為（centsMode 開啟時）：
+ * 輸入時不論位數，都把末兩位視為分：
  *   輸入 4    → 顯示 0.04
  *   輸入 45   → 顯示 0.45
  *   輸入 450  → 顯示 4.50
- *   輸入 4500 → 顯示 45.00
+ *   輸入 12355 → 顯示 123.55
  *   輸入 10050 → 顯示 100.50
  * 也就是「畫面上永遠是 x.xx」，最後兩位就是分。
  */
@@ -32,19 +32,9 @@ export const displayToDigits = (display: string): string => {
   return extractDigits(cents);
 };
 
-/** 輸入事件 → 遮罩後的顯示值（centsMode 關閉時等同舊行為）。 */
-export const maskMoneyInput = (raw: string, centsMode: boolean): string => {
+/** 輸入事件 → 遮罩後的顯示值，末兩位固定視為分。 */
+export const maskMoneyInput = (raw: string): string => {
   const text = raw ?? '';
-  /*
-   * 只有「3 位數以上」才遮罩成 x.xx：
-   * - 打 45   → 顯示 45（搭配提示「= $45.00」），不會變成 0.45 或 0.045
-   * - 打 4500 → 顯示 45.00
-   * - 打 10050 → 顯示 100.50
-   * 為什麼：每次按鍵都重新格式化的話，游標會把新數字接在「.00」後面，
-   * 實測打 45 會變成 0.045（回報的 BUG）。
-   */
   const digits = extractDigits(text);
-  if (digits.length <= 2) return digits;
-  if (!centsMode) return digits;
   return formatCentsDigits(digits);
 };

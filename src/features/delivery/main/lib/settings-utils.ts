@@ -6,7 +6,7 @@
  * 說明書未載明的細節（例如每月固定成本預設 0 / 499 / 319）取自原始程式碼，屬既有行為。
  * 本模組純函式、無 React、無 I/O。
  */
-import type { PowerMode, VehicleId, VehicleProfile } from '@/features/delivery/main/types';
+import type { PowerMode, VehicleId, VehicleMaintenanceItem, VehicleProfile } from '@/features/delivery/main/types';
 import { VEHICLE_IDS } from '@/features/delivery/main/types';
 
 /** 動力模式的中文標籤（key 必須是 PowerMode，元件直接以索引取值）。 */
@@ -44,6 +44,7 @@ export const getPowerModeCostDefaults = (powerMode: PowerMode): PowerModeCostDef
       batteryCostPerKm: 0,
       consumableCostPerKm: 1.5,
     };
+
   }
   if (powerMode === 'ev_flat') {
     return {
@@ -63,13 +64,84 @@ export const getPowerModeCostDefaults = (powerMode: PowerMode): PowerModeCostDef
   };
 };
 
+const GAS_MAINTENANCE_ITEMS: readonly VehicleMaintenanceItem[] = [
+  { id: 'engine-oil', name: '引擎機油', enabled: false, replacementCost: 0, intervalMonths: 0 },
+  { id: 'gear-oil', name: '齒輪油', enabled: false, replacementCost: 0, intervalMonths: 0 },
+  { id: 'air-filter', name: '空氣濾芯', enabled: false, replacementCost: 0, intervalMonths: 0 },
+  { id: 'spark-plug', name: '火星塞', enabled: false, replacementCost: 0, intervalMonths: 0 },
+  { id: 'drive-belt-rollers', name: '傳動皮帶／普利珠', enabled: false, replacementCost: 0, intervalMonths: 0 },
+  { id: 'tires', name: '輪胎', enabled: false, replacementCost: 0, intervalMonths: 0 },
+  { id: 'brake-pads', name: '煞車皮', enabled: false, replacementCost: 0, intervalMonths: 0 },
+];
+
+const EV_MAINTENANCE_ITEMS: readonly VehicleMaintenanceItem[] = [
+  { id: 'tires', name: '輪胎', enabled: false, replacementCost: 0, intervalMonths: 0 },
+  { id: 'brake-pads', name: '煞車皮', enabled: false, replacementCost: 0, intervalMonths: 0 },
+  { id: 'brake-disc', name: '煞車碟盤', enabled: false, replacementCost: 0, intervalMonths: 0 },
+  { id: 'drive-belt', name: '傳動皮帶（適用車款）', enabled: false, replacementCost: 0, intervalMonths: 0 },
+  { id: 'reduction-gear-oil', name: '齒輪／減速箱油（適用車款）', enabled: false, replacementCost: 0, intervalMonths: 0 },
+  { id: '12v-battery', name: '12V 電瓶', enabled: false, replacementCost: 0, intervalMonths: 0 },
+];
+
+export const getVehicleMaintenanceItemDefaults = (
+  powerMode: PowerMode
+): VehicleMaintenanceItem[] =>
+  (powerMode === 'gas' ? GAS_MAINTENANCE_ITEMS : EV_MAINTENANCE_ITEMS).map((item) => ({ ...item }));
+
+export const calcVehicleMonthlyConsumablesCost = (vehicle?: VehicleProfile | null): number =>
+  (vehicle?.maintenanceItems ?? []).reduce((total, item) => {
+    const cost = Number(item.replacementCost);
+    const interval = Number(item.intervalMonths);
+    const enabled = item.enabled ?? (item.custom === true || cost > 0 || interval > 0);
+    if (!enabled) return total;
+    return Number.isFinite(cost) && cost > 0 && Number.isFinite(interval) && interval > 0
+      ? total + cost / interval
+      : total;
+  }, 0);
+
+const normalizeVehicleMaintenanceItems = (
+  value: unknown,
+  powerMode: PowerMode
+): VehicleMaintenanceItem[] => {
+  const defaults = getVehicleMaintenanceItemDefaults(powerMode);
+  if (!Array.isArray(value)) return defaults;
+
+  const savedItems = value.filter(
+    (item): item is Record<string, unknown> => !!item && typeof item === 'object'
+  );
+  const normalizeItem = (item: Record<string, unknown>): VehicleMaintenanceItem | null => {
+    if (typeof item.id !== 'string' || typeof item.name !== 'string' || !item.name.trim()) return null;
+    const cost = Number(item.replacementCost);
+    const interval = Number(item.intervalMonths);
+    return {
+      id: item.id,
+      name: item.name.trim(),
+      enabled: typeof item.enabled === 'boolean'
+        ? item.enabled
+        : item.custom === true || (Number.isFinite(cost) && cost > 0) || (Number.isFinite(interval) && interval > 0),
+      replacementCost: Number.isFinite(cost) ? Math.max(0, cost) : 0,
+      intervalMonths: Number.isFinite(interval) ? Math.max(0, interval) : 0,
+      ...(item.custom === true ? { custom: true } : {}),
+    };
+  };
+  const normalizedById = new Map(
+    savedItems.map(normalizeItem).filter((item): item is VehicleMaintenanceItem => item !== null)
+      .map((item) => [item.id, item] as const)
+  );
+  const defaultIds = new Set(defaults.map((item) => item.id));
+  return [
+    ...defaults.map((item) => ({ ...item, ...normalizedById.get(item.id) })),
+    ...Array.from(normalizedById.values()).filter((item) => item.custom && !defaultIds.has(item.id)),
+  ];
+};
+
 /** 車輛是否為合法的 VehicleId。 */
 export const isVehicleId = (value: unknown): value is VehicleId =>
-  VEHICLE_IDS.some((id) => id === value);
+  typeof value === 'string' && value.trim().length > 0;
 
 /** 把任意輸入正規化成 VehicleId（不合法時退回主車）。 */
 export const normalizeVehicleId = (value: unknown): VehicleId =>
-  isVehicleId(value) ? value : VEHICLE_IDS[0];
+  isVehicleId(value) ? value.trim() : VEHICLE_IDS[0];
 
 /** 把動力模式正規化（不合法時退回 'gas'，與原始程式碼一致）。 */
 export const normalizePowerMode = (value: unknown): PowerMode =>
@@ -122,6 +194,7 @@ export const createDefaultVehicle = (
   name: joinVehicleName(brand, model),
   powerMode,
   ...getPowerModeCostDefaults(powerMode),
+  maintenanceItems: getVehicleMaintenanceItemDefaults(powerMode),
 });
 
 const GP125_PRESET = createDefaultVehicle('vehicle1', 'gas', '光陽', 'GP 125');
@@ -131,7 +204,7 @@ const IONEX_MIG9_PRESET: VehicleProfile = {
   monthlyFixedCost: 498,
 };
 
-/** 新安裝選用 MIG9。升級時只替換未調整過的預設選擇。 */
+/** 新安裝預設 GP 125，並保留 MIG9 作為可選車輛。 */
 export const resolveVehicleSelection = (
   storedVehicles?: VehicleProfile[],
   activeVehicleId?: VehicleId,
@@ -140,18 +213,26 @@ export const resolveVehicleSelection = (
   const existing = storedVehicles?.filter((vehicle) => vehicle && isVehicleId(vehicle.id)) ?? [];
   if (!existing.length) {
     return {
-      vehicles: [IONEX_MIG9_PRESET, GP125_PRESET, VIVA_PRESET],
-      activeVehicleId: IONEX_MIG9_PRESET.id,
+      vehicles: [GP125_PRESET, IONEX_MIG9_PRESET, VIVA_PRESET],
+      activeVehicleId: GP125_PRESET.id,
     };
   }
 
+  const vehicles = [...existing];
+  if (!vehicles.some(({ id }) => id === GP125_PRESET.id)) {
+    vehicles.unshift(GP125_PRESET);
+  }
   const hasIonex = existing.some(({ id }) => id === IONEX_MIG9_PRESET.id);
   const selected = existing.find(({ id }) => id === activeVehicleId) ?? existing[0];
-  const wasDefault = (Object.keys(GP125_PRESET) as (keyof VehicleProfile)[])
-    .every((key) => selected[key] === GP125_PRESET[key]);
+  if (!hasIonex) {
+    vehicles.push(IONEX_MIG9_PRESET);
+  }
+  const wasPreviousDefault = selected.id === IONEX_MIG9_PRESET.id
+    && (Object.keys(IONEX_MIG9_PRESET) as (keyof VehicleProfile)[])
+      .every((key) => selected[key] === IONEX_MIG9_PRESET[key]);
   return {
-    vehicles: hasIonex ? existing : [IONEX_MIG9_PRESET, ...existing],
-    activeVehicleId: !hasIonex && !hasActiveRun && wasDefault ? IONEX_MIG9_PRESET.id : selected.id,
+    vehicles,
+    activeVehicleId: !hasActiveRun && wasPreviousDefault ? GP125_PRESET.id : selected.id,
   };
 };
 
@@ -218,7 +299,7 @@ export const normalizeVehicleProfile = (
   raw: unknown,
   index: number
 ): VehicleProfile => {
-  const fallbackId = VEHICLE_IDS[Math.min(index, VEHICLE_IDS.length - 1)];
+  const fallbackId = VEHICLE_IDS[index] ?? `vehicle-import-${index + 1}`;
   if (!raw || typeof raw !== 'object') {
     return createDefaultVehicle(fallbackId, 'gas', '', '');
   }
@@ -236,7 +317,7 @@ export const normalizeVehicleProfile = (
       ? source.name.trim()
       : joinVehicleName(brand, model);
   return {
-    id: normalizeVehicleId(source.id),
+    id: isVehicleId(source.id) ? normalizeVehicleId(source.id) : fallbackId,
     brand,
     model,
     name,
@@ -246,6 +327,7 @@ export const normalizeVehicleProfile = (
     monthlyFixedCost: toNumber(source.monthlyFixedCost, defaults.monthlyFixedCost),
     batteryCostPerKm: toNumber(source.batteryCostPerKm, defaults.batteryCostPerKm),
     consumableCostPerKm: toNumber(source.consumableCostPerKm, defaults.consumableCostPerKm),
+    maintenanceItems: normalizeVehicleMaintenanceItems(source.maintenanceItems, powerMode),
   };
 };
 

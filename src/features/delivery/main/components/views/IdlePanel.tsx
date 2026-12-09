@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
 import { Eraser, Rocket } from 'lucide-react';
-import { maskMoneyInput } from '@/features/delivery/main/lib/fee-mask';
+import { CentsInput } from '@/features/delivery/main/components/CentsInput';
 import { describeEstimateSource, type EstimateSource } from '@/features/delivery/main/lib/estimate-source';
 interface IdleEvalConfig {
     title: string;
@@ -32,8 +32,6 @@ export interface IdlePanelProps {
     feeHint?: string;
     /** 解析後的金額（元）；沒給就用 Number(feeInput) 的舊行為。 */
     feeValue?: number;
-    /** 金額輸入遮罩（末兩位為分）：輸入當下就顯示 45.00，不是事後換算。 */
-    centsMask?: boolean;
     estTimeInput: string;
     setEstTimeInput: (value: string) => void;
     /**
@@ -84,7 +82,6 @@ export const IdlePanel = ({
     setFeeInput,
     feeHint,
     feeValue,
-    centsMask = false,
     estTimeInput,
     setEstTimeInput,
     estTimeSource,
@@ -182,13 +179,13 @@ export const IdlePanel = ({
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5">
                         <div className="relative">
                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-lg font-black text-foreground/60">$</span>
-                            <Input
+                            <CentsInput
                                 id="fee-input"
                                 type="tel"
                                 inputMode="numeric"
                                 className="h-12 rounded-[1.15rem] border-input bg-background pl-8 pr-3 text-[1.5rem] font-black tracking-tight shadow-none outdoor-boost outdoor-kpi"
                                 value={feeInput}
-                                onChange={(event) => setFeeInput(maskMoneyInput(event.target.value, centsMask))}
+                                onValueChange={setFeeInput}
                                 placeholder="預估金額"
                                 autoFocus
                             />

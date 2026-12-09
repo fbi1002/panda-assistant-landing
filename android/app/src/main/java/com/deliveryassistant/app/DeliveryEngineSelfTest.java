@@ -28,6 +28,7 @@ public final class DeliveryEngineSelfTest {
         StringBuilder report = new StringBuilder();
         final StringBuilder failures = new StringBuilder();
         DeliveryEngine engine = DeliveryEngine.get(context);
+        String testRunId = "selftest-" + java.util.UUID.randomUUID() + "-";
         java.util.Set<String> preExistingOutboxKeys = new java.util.HashSet<>();
         try {
             org.json.JSONArray initialPending = engine.listPendingRuns();
@@ -39,7 +40,7 @@ public final class DeliveryEngineSelfTest {
         }
 
         try {
-            engine.reset("selftest-reset-1");
+            engine.reset(testRunId + "reset-1");
             DeliveryEngine.Snapshot idle = engine.snapshot();
             check(failures, report, "1. reset 後為 idle", "idle".equals(idle.appState));
             check(failures, report, "1b. reset 後沒有訂單", idle.orders.isEmpty());
@@ -50,19 +51,19 @@ public final class DeliveryEngineSelfTest {
             startPayload.put("minutes", 27);
             startPayload.put("acceptOffsetSeconds", 30);
 
-            DeliveryEngine.Result started = engine.execute("selftest-start", DeliveryEngine.ACTION_START, startPayload);
+            DeliveryEngine.Result started = engine.execute(testRunId + "start", DeliveryEngine.ACTION_START, startPayload);
             check(failures, report, "2. start 成功", started.ok);
             check(failures, report, "2b. start 後 running", "running".equals(started.snapshot.appState));
             check(failures, report, "2c. start 建立 2 單", started.snapshot.orders.size() == 2);
             long revisionAfterStart = started.snapshot.revision;
 
-            DeliveryEngine.Result duplicate = engine.execute("selftest-start", DeliveryEngine.ACTION_START, startPayload);
+            DeliveryEngine.Result duplicate = engine.execute(testRunId + "start", DeliveryEngine.ACTION_START, startPayload);
             check(failures, report, "3. 同 commandId 重送被視為 duplicate", duplicate.duplicate);
             check(failures, report, "3b. duplicate 不會多建訂單", duplicate.snapshot.orders.size() == 2);
             check(failures, report, "3c. duplicate 不會推進 revision",
                     duplicate.snapshot.revision == revisionAfterStart);
 
-            DeliveryEngine.Result next = engine.execute("selftest-next-1", DeliveryEngine.ACTION_NEXT, null);
+            DeliveryEngine.Result next = engine.execute(testRunId + "next-1", DeliveryEngine.ACTION_NEXT, null);
             check(failures, report, "4. 第一次 next 成功", next.ok);
             check(failures, report, "4b. currentLeg 變成 1", next.snapshot.currentLeg == 1);
             check(failures, report, "4c. 第一單已標記完成",
@@ -71,7 +72,7 @@ public final class DeliveryEngineSelfTest {
             check(failures, report, "4e. 法定下限至少 45 元",
                     next.snapshot.orders.get(0).legalMinimum >= DeliveryEngine.LEGAL_FLOOR);
 
-            DeliveryEngine.Result nextAgain = engine.execute("selftest-next-2", DeliveryEngine.ACTION_NEXT, null);
+            DeliveryEngine.Result nextAgain = engine.execute(testRunId + "next-2", DeliveryEngine.ACTION_NEXT, null);
             check(failures, report, "5. 最後一單 next 後轉 summary",
                     "summary".equals(nextAgain.snapshot.appState));
             check(failures, report, "5b. 兩單都完成",
@@ -81,19 +82,19 @@ public final class DeliveryEngineSelfTest {
             JSONObject addPayload = new JSONObject();
             addPayload.put("fee", 45);
             addPayload.put("minutes", 11);
-            DeliveryEngine.Result addWhenIdle = engine.execute("selftest-add-idle", DeliveryEngine.ACTION_ADD, addPayload);
+            DeliveryEngine.Result addWhenIdle = engine.execute(testRunId + "add-idle", DeliveryEngine.ACTION_ADD, addPayload);
             check(failures, report, "6. 非 running 時 add 被拒絕", !addWhenIdle.ok);
             check(failures, report, "6b. 拒絕原因為 not_running", "not_running".equals(addWhenIdle.reason));
 
-            DeliveryEngine.Result restarted = engine.execute("selftest-start-2", DeliveryEngine.ACTION_START, startPayload);
+            DeliveryEngine.Result restarted = engine.execute(testRunId + "start-2", DeliveryEngine.ACTION_START, startPayload);
             check(failures, report, "7. summary 後可以再開新趟", restarted.ok
                     && "running".equals(restarted.snapshot.appState));
 
-            DeliveryEngine.Result addOk = engine.execute("selftest-add-1", DeliveryEngine.ACTION_ADD, addPayload);
+            DeliveryEngine.Result addOk = engine.execute(testRunId + "add-1", DeliveryEngine.ACTION_ADD, addPayload);
             check(failures, report, "8. running 時 add 成功", addOk.ok && addOk.snapshot.orders.size() == 3);
             check(failures, report, "8b. 加單金額 45 元", Math.abs(addOk.snapshot.orders.get(2).fee - 45d) < 0.001);
 
-            DeliveryEngine.Result completed = engine.execute("selftest-complete", DeliveryEngine.ACTION_COMPLETE, null);
+            DeliveryEngine.Result completed = engine.execute(testRunId + "complete", DeliveryEngine.ACTION_COMPLETE, null);
             check(failures, report, "9. complete 全部完成並轉 summary",
                     completed.ok && "summary".equals(completed.snapshot.appState));
 
@@ -104,14 +105,14 @@ public final class DeliveryEngineSelfTest {
                             && "summary".equals(reread.appState));
 
             // 12. 戰績回灌：帶店家前綴開單 → 完成 → 店家統計應該 +1
-            engine.reset("selftest-reset-3");
+            engine.reset(testRunId + "reset-3");
             JSONObject storeStart = new JSONObject();
             storeStart.put("fee", 60);
             storeStart.put("count", 1);
             storeStart.put("minutes", 15);
             storeStart.put("storePrefix", "tst1");
-            engine.execute("selftest-store-start", DeliveryEngine.ACTION_START, storeStart);
-            engine.execute("selftest-store-next", DeliveryEngine.ACTION_NEXT, null);
+            engine.execute(testRunId + "store-start", DeliveryEngine.ACTION_START, storeStart);
+            engine.execute(testRunId + "store-next", DeliveryEngine.ACTION_NEXT, null);
             JSONObject stats = engine.storeStats("tst1");
             check(failures, report, "12. 完成後寫入店家統計", stats.optInt("samples", 0) >= 1,
                     "samples=" + stats.optInt("samples", 0));
@@ -120,22 +121,22 @@ public final class DeliveryEngineSelfTest {
                     String.format(java.util.Locale.US, "%.2f", merged));
             check(failures, report, "12c. 沒有前綴的店回傳 1", Math.abs(engine.mergedStoreRatio("", 0, 1d) - 1d) < 0.001);
 
-            engine.reset("selftest-reset-outbox");
+            engine.reset(testRunId + "reset-outbox");
             JSONObject outboxStart1 = new JSONObject();
             outboxStart1.put("fee", 75);
             outboxStart1.put("count", 1);
             outboxStart1.put("minutes", 25);
             outboxStart1.put("estTimeSource", "manual");
-            DeliveryEngine.Result r1 = engine.execute("selftest-outbox-start-1", DeliveryEngine.ACTION_START, outboxStart1);
+            DeliveryEngine.Result r1 = engine.execute(testRunId + "outbox-start-1", DeliveryEngine.ACTION_START, outboxStart1);
             check(failures, report, "13a. estTimeSource 保留 manual",
                     r1.ok && "manual".equals(r1.snapshot.orders.get(0).estTimeSource));
-            DeliveryEngine.Result r1Done = engine.execute("selftest-outbox-done-1", DeliveryEngine.ACTION_COMPLETE, null);
+            DeliveryEngine.Result r1Done = engine.execute(testRunId + "outbox-done-1", DeliveryEngine.ACTION_COMPLETE, null);
             String runKey1 = "run-" + r1Done.snapshot.runStartedAt;
             JSONObject outboxStart2 = new JSONObject();
             outboxStart2.put("fee", 50);
             outboxStart2.put("count", 1);
             outboxStart2.put("minutes", 12);
-            engine.execute("selftest-outbox-start-2", DeliveryEngine.ACTION_START, outboxStart2);
+            engine.execute(testRunId + "outbox-start-2", DeliveryEngine.ACTION_START, outboxStart2);
             org.json.JSONArray pending = engine.listPendingRuns();
             boolean foundRun1 = false;
             for (int i = 0; i < pending.length(); i++) {
@@ -157,22 +158,22 @@ public final class DeliveryEngineSelfTest {
             check(failures, report, "13c. ackPendingRun 後從 outbox 移除", !stillThere);
 
             // 14. 多單亂序指定切換與指定完成（先送第 2 單 → 再送第 3 單 → 循環回第 1 單收工）
-            engine.reset("selftest-reset-ooo");
+            engine.reset(testRunId + "reset-ooo");
             JSONObject oooStart = new JSONObject();
             oooStart.put("fee", 180);
             oooStart.put("count", 3);
             oooStart.put("minutes", 30);
             oooStart.put("acceptOffsetSeconds", 60);
-            engine.execute("selftest-ooo-start", DeliveryEngine.ACTION_START, oooStart);
+            engine.execute(testRunId + "ooo-start", DeliveryEngine.ACTION_START, oooStart);
             JSONObject sel2 = new JSONObject();
             sel2.put("orderIndex", 2);
-            DeliveryEngine.Result rSel2 = engine.execute("selftest-ooo-sel2", DeliveryEngine.ACTION_SELECT_ORDER, sel2);
+            DeliveryEngine.Result rSel2 = engine.execute(testRunId + "ooo-sel2", DeliveryEngine.ACTION_SELECT_ORDER, sel2);
             check(failures, report, "14a. select_order 切換到第 3 單",
                     rSel2.ok && rSel2.snapshot.currentLeg == 2 && "active".equals(rSel2.snapshot.orders.get(2).status)
                             && "pending".equals(rSel2.snapshot.orders.get(0).status));
             JSONObject comp1 = new JSONObject();
             comp1.put("orderIndex", 1);
-            DeliveryEngine.Result rComp1 = engine.execute("selftest-ooo-comp1", DeliveryEngine.ACTION_COMPLETE_ORDER, comp1);
+            DeliveryEngine.Result rComp1 = engine.execute(testRunId + "ooo-comp1", DeliveryEngine.ACTION_COMPLETE_ORDER, comp1);
             check(failures, report, "14b. 先完成第 2 單且保留第 3 單為焦點",
                     rComp1.ok && "running".equals(rComp1.snapshot.appState)
                             && "completed".equals(rComp1.snapshot.orders.get(1).status)
@@ -180,7 +181,7 @@ public final class DeliveryEngineSelfTest {
                             && rComp1.snapshot.remainingCount() == 2);
             JSONObject comp2 = new JSONObject();
             comp2.put("orderIndex", 2);
-            DeliveryEngine.Result rComp2 = engine.execute("selftest-ooo-comp2", DeliveryEngine.ACTION_COMPLETE_ORDER, comp2);
+            DeliveryEngine.Result rComp2 = engine.execute(testRunId + "ooo-comp2", DeliveryEngine.ACTION_COMPLETE_ORDER, comp2);
             check(failures, report, "14c. 再完成第 3 單後循環回到第 1 單且判定最後一單",
                     rComp2.ok && "running".equals(rComp2.snapshot.appState)
                             && rComp2.snapshot.currentLeg == 0
@@ -188,9 +189,22 @@ public final class DeliveryEngineSelfTest {
                             && rComp2.snapshot.toJson().optBoolean("isLastLeg", false));
             JSONObject comp0 = new JSONObject();
             comp0.put("orderIndex", 0);
-            DeliveryEngine.Result rComp0 = engine.execute("selftest-ooo-comp0", DeliveryEngine.ACTION_COMPLETE_ORDER, comp0);
+            DeliveryEngine.Result rComp0 = engine.execute(testRunId + "ooo-comp0", DeliveryEngine.ACTION_COMPLETE_ORDER, comp0);
             check(failures, report, "14d. 完成最後第 1 單轉 summary",
                     rComp0.ok && "summary".equals(rComp0.snapshot.appState) && rComp0.snapshot.remainingCount() == 0);
+
+            DeliveryEngine.Result hudIdleReset = engine.reset(testRunId + "hud-idle-reset");
+            org.json.JSONArray outboxAfterHudReset = engine.listPendingRuns();
+            boolean retainedCompletedRun = false;
+            for (int i = 0; i < outboxAfterHudReset.length(); i++) {
+                String runKey = outboxAfterHudReset.optJSONObject(i).optString("runKey", "");
+                if (!runKey.isEmpty() && !preExistingOutboxKeys.contains(runKey)) {
+                    retainedCompletedRun = true;
+                    break;
+                }
+            }
+            check(failures, report, "14e. summary 後立即回 idle 仍保留待同步戰績",
+                    hudIdleReset.ok && "idle".equals(hudIdleReset.snapshot.appState) && retainedCompletedRun);
 
             // 清理本輪自測在 #5/#9/#12 寫入 completed_runs_outbox 的測試單，避免污染正式戰績
             org.json.JSONArray postTestPending = engine.listPendingRuns();
@@ -211,7 +225,7 @@ public final class DeliveryEngineSelfTest {
             }
             check(failures, report, "13d. 自測結束後不殘留測試 outbox", !hasLeakedSelfTestOutbox);
 
-            engine.reset("selftest-reset-2");
+            engine.reset(testRunId + "reset-2");
             check(failures, report, "11. 收尾 reset 回 idle",
                     "idle".equals(engine.snapshot().appState));
         } catch (Exception error) {

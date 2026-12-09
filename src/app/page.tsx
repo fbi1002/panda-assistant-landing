@@ -5,13 +5,14 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Calculator, ClipboardList, Gauge, History as HistoryIcon, MessageSquare, Settings as SettingsIcon, X } from 'lucide-react';
+import { Bike, Calculator, ClipboardList, Gauge, History as HistoryIcon, MessageSquare, Settings as SettingsIcon, X } from 'lucide-react';
 
 import { IdlePanel } from '@/features/delivery/main/components/views/IdlePanel';
 import { RunningPanel } from '@/features/delivery/main/components/views/RunningPanel';
 import { QueueView } from '@/features/delivery/main/components/QueueView';
 import { HistoryView } from '@/features/delivery/main/components/views/HistoryView';
 import { SettingsView } from '@/features/delivery/main/components/views/SettingsView';
+import { VehicleMaintenanceView } from '@/features/delivery/main/components/views/VehicleMaintenanceView';
 import { OfferSummary } from '@/features/delivery/main/components/views/OfferSummary';
 import { UndoBar } from '@/features/delivery/main/components/views/UndoBar';
 
@@ -28,8 +29,8 @@ import {
   resolveMessageTemplates,
 } from '@/features/delivery/main/lib/message-templates';
 import { resolveRestoredRunTiming } from '@/features/delivery/main/lib/run-snapshot';
-import { feeToCentsInput, formatFeeInputHint, parseFeeInput } from '@/features/delivery/main/lib/fee-input';
-import { maskMoneyInput } from '@/features/delivery/main/lib/fee-mask';
+import { formatFeeInputHint, parseFeeInput } from '@/features/delivery/main/lib/fee-input';
+import { CentsInput } from '@/features/delivery/main/components/CentsInput';
 import { buildUndoRestore } from '@/features/delivery/main/lib/undo-restore';
 import { normalizeEstimateSource, nextSourceOnTypedInput, type EstimateSource } from '@/features/delivery/main/lib/estimate-source';
 import {
@@ -75,7 +76,6 @@ import {
   decideHudIntent,
   parseStartDeliveryDraft,
   parseHudAction,
-  resolveEffectiveHudMode,
   shouldScheduleAutoSimplify,
 } from '@/features/delivery/main/hud/hud-controller';
 import { HudDebugPanel } from '@/features/delivery/main/hud/HudDebugPanel';
@@ -104,7 +104,6 @@ import {
   clampBatchCount,
   createOrder,
   formatRunTimeLabel,
-  normalizeMoneyInputDisplay,
   resolveAddOnModalDefaults,
   updateBreakdownOrderFee,
   updateBreakdownOrderFees,
@@ -155,7 +154,7 @@ import type {
 } from '@/features/delivery/main/types';
 import { APP_VERSION } from '@/features/delivery/app-version';
 
-type TabKey = 'calculator' | 'queue' | 'messages' | 'history' | 'settings';
+type TabKey = 'calculator' | 'queue' | 'messages' | 'vehicles' | 'history' | 'settings';
 type ActiveModal = 'addOn' | 'change' | 'editOrder' | null;
 
 type HudMode = 'full' | 'simple';
@@ -173,12 +172,9 @@ interface AppSettings {
   addOnTargetPerMinute: number;
   /** 加單建議可容許的稀釋百分比（15 = 15%）。 */
   addOnDilutionPercent: number;
-  /**
-   * 金額輸入「末兩位為分」：4500 → 45.00、10050 → 100.50（1–2 位數仍視為元）。
-   */
-  feeInputCents: boolean;
   /** HUD 不透明度（40–100）；100 = 完全不透明。 */
   hudOpacityPercent: number;
+  hudDockSide: 'left' | 'right';
   gpsRecordEnabled: boolean;
   distanceCorrectionEnabled: boolean;
   takeRateEnabled: boolean;
@@ -240,8 +236,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   acceptOffsetSeconds: 30,
   addOnTargetPerMinute: 4.1,
   addOnDilutionPercent: 15,
-  feeInputCents: true,
   hudOpacityPercent: 100,
+  hudDockSide: 'right',
   gpsRecordEnabled: true,
   distanceCorrectionEnabled: true,
   takeRateEnabled: true,
@@ -710,7 +706,7 @@ export default function DeliveryDashboard() {
   // 這裡不再啟動 watchPosition；距離固定 0，舊紀錄的 distanceKm 欄位仍保留相容。
 
   // ------------------------------------------------------------------ derived
-  const feeValue = parseFeeInput(feeInput, settings.feeInputCents);
+  const feeValue = parseFeeInput(feeInput);
   const estMinutes = Number(estTimeInput || 0);
   const multiplierBaseFee = Number(multiplierBaseFeeInput || 0);
   const orderType = resolveOrderType(batchCount);
@@ -945,6 +941,7 @@ export default function DeliveryDashboard() {
   const resetRunState = useCallback(() => {
     setOrders([]);
     setCurrentLegIndex(0);
+    setBatchCount(1);
     setRunStartTime(0);
     setRunDistanceKm(0);
     setHasGpsFix(false);
@@ -1316,6 +1313,7 @@ export default function DeliveryDashboard() {
       resetRunTimerRef.current = null;
       setOrders([]);
       setCurrentLegIndex(0);
+      setBatchCount(1);
       setRunStartTime(0);
       setRunDistanceKm(0);
       setHasGpsFix(false);
@@ -1478,7 +1476,7 @@ export default function DeliveryDashboard() {
     (next) => {
       setFeeInput((prev) => {
         const value = typeof next === 'function' ? next(prev) : next;
-        const fee = parseFeeInput(value, settings.feeInputCents);
+        const fee = parseFeeInput(value);
         const estimated = estimateMinutesFromFee(fee, rules);
         /*
          * 金額一改就自動帶出預估時間。
@@ -1499,7 +1497,7 @@ export default function DeliveryDashboard() {
         return value;
       });
     },
-    [rules, settings.feeInputCents, estTimeSource],
+    [rules, estTimeSource],
   );
   /**
    * 採用原生 DeliveryEngine 的快照（引擎是唯一真相）。
@@ -1720,7 +1718,7 @@ export default function DeliveryDashboard() {
         baseFee: totalPlannedFee,
         plannedMinutes,
         elapsedMinutes: runElapsedSeconds / 60,
-        addFee: parseFeeInput(addOnDraft.feeInput, settings.feeInputCents),
+        addFee: parseFeeInput(addOnDraft.feeInput),
         addMinutes: Number(addOnDraft.minutes),
         route: addOnRoute,
         targetPerMinute: settings.addOnTargetPerMinute,
@@ -1734,7 +1732,6 @@ export default function DeliveryDashboard() {
       addOnDraft.feeInput,
       addOnDraft.minutes,
       addOnRoute,
-      settings.feeInputCents,
       settings.addOnTargetPerMinute,
       settings.addOnDilutionPercent,
       rules,
@@ -1742,7 +1739,7 @@ export default function DeliveryDashboard() {
   );
   const handleAddOnConfirm = useCallback(
     (feeText: string, count: number, providedFees?: number[] | null, hudMinutes?: number, minutesManual?: boolean) => {
-      const fee = parseFeeInput(feeText, settings.feeInputCents);
+      const fee = parseFeeInput(feeText);
       if (!Number.isFinite(fee) || fee <= 0) {
         setActiveModal(null);
         setAddOnMinutesManual(false);
@@ -1784,7 +1781,7 @@ export default function DeliveryDashboard() {
       setActiveModal(null);
       setAddOnMinutesManual(false);
     },
-    [addOnFees, currentLegIndex, estTimeInput, estTimeSource, orders, settings.feeInputCents, syncEngineOrders]
+    [addOnFees, currentLegIndex, estTimeInput, estTimeSource, orders, syncEngineOrders]
   );
 
   const handleDeliverOrder = useCallback(
@@ -2085,10 +2082,7 @@ export default function DeliveryDashboard() {
   }, [data.dailySnapshots]);
 
   // ------------------------------------------------------------------- HUD IO
-  const hudMode: HudMode = resolveEffectiveHudMode({
-    mode: hudForcedFull ? 'full' : settings.hudMode,
-    autoSimplified: hudAutoSimplified,
-  });
+  const hudMode: HudMode = 'full';
 
   const hudLayout = useMemo(
     () =>
@@ -2158,10 +2152,10 @@ export default function DeliveryDashboard() {
       variableCostPerKm,
       currentLeg: currentLegIndex + 1,
       totalLegs: Math.max(1, orders.length || batchCount),
-      feeInputCents: settings.feeInputCents,
       targetPerMinute,
       addOnTargetPerMinute: settings.addOnTargetPerMinute,
       hudOpacityPercent: settings.hudOpacityPercent,
+      hudDockSide: settings.hudDockSide,
       dilutionTolerance: settings.addOnDilutionPercent / 100,
       legAcceptedAt: appState === 'running' && activeOrder
         ? (activeOrder.acceptedAt ?? activeOrder.startTime ?? 0)
@@ -2179,9 +2173,9 @@ export default function DeliveryDashboard() {
     hudAutoSimplified,
     appState,
     settings.hudSizePercent,
-    settings.feeInputCents,
     settings.addOnTargetPerMinute,
     settings.hudOpacityPercent,
+    settings.hudDockSide,
     settings.addOnDilutionPercent,
     hudLayout,
     idleEval.level,
@@ -2494,7 +2488,7 @@ export default function DeliveryDashboard() {
   useEffect(() => {
     const enabled = shouldScheduleAutoSimplify({
       hudEnabled: settings.hudEnabled,
-      mode: settings.hudMode,
+      mode: 'full',
       autoSimplifySeconds: settings.hudAutoSimplifySeconds,
       isBackground,
     });
@@ -2506,11 +2500,12 @@ export default function DeliveryDashboard() {
       }
       return;
     }
+    if (hudForcedFull) return;
     // 已經是精簡版就不再排計時；等到使用者點開完整版（autoSimplified 變 false）才重新起算。
     if (hudAutoSimplified) return;
     const timer = window.setTimeout(() => setHudAutoSimplified(true), settings.hudAutoSimplifySeconds * 1000);
     return () => window.clearTimeout(timer);
-  }, [isBackground, settings.hudAutoSimplifySeconds, settings.hudEnabled, settings.hudMode, hudAutoSimplified, hudForcedFull]);
+  }, [isBackground, settings.hudAutoSimplifySeconds, settings.hudEnabled, hudAutoSimplified, hudForcedFull]);
 
   /**
    * HUD 開啟時要求「電池不受限制」。
@@ -2541,6 +2536,23 @@ export default function DeliveryDashboard() {
       void subscription?.remove();
     };
   }, [hudForcedFull, scheduleHudCollapse, settings.hudAutoSimplifySeconds]);
+
+  useEffect(() => {
+    if (!isAndroidNative()) return;
+    let subscription: { remove: () => Promise<void> | void } | null = null;
+    void addHudListener('hudExpanded', () => {
+      setHudAutoSimplified(false);
+      setHudForcedFull(true);
+      scheduleHudCollapse(settings.hudAutoSimplifySeconds > 0 ? settings.hudAutoSimplifySeconds : 20);
+    })
+      .then((handle) => {
+        subscription = handle as { remove: () => Promise<void> | void };
+      })
+      .catch(() => {});
+    return () => {
+      void subscription?.remove();
+    };
+  }, [scheduleHudCollapse, settings.hudAutoSimplifySeconds]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -2735,7 +2747,7 @@ export default function DeliveryDashboard() {
       ) : saveStatus === 'saving' ? (
         <div className="bg-amber-500/20 px-3 py-2 text-[11px] font-bold text-amber-200">儲存戰績中…</div>
       ) : null}
-      <header className="flex items-center justify-between px-4 pb-2 pt-[calc(0.75rem+env(safe-area-inset-top))]">
+      <header className="mx-auto flex w-full max-w-2xl items-center justify-between px-4 pb-2 pt-[calc(0.75rem+env(safe-area-inset-top))]">
         <div className="min-w-0">
           <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">目前車輛</p>
           <h1 className="truncate text-lg font-black leading-tight">{getVehicleDisplayName(activeVehicle)}</h1>
@@ -2746,9 +2758,64 @@ export default function DeliveryDashboard() {
         </div>
       </header>
 
-      <main className="app-scroll flex flex-col px-3 pb-[calc(6rem+env(safe-area-inset-bottom))]">
+      <main className="app-scroll mx-auto flex w-full max-w-2xl flex-col px-3 pb-[calc(6rem+env(safe-area-inset-bottom))]">
         {tab === 'calculator' && appState !== 'running' && (
           <>
+          <section
+            aria-label="跑單助手功能總覽"
+            className="relative mb-2 overflow-hidden rounded-2xl border border-primary/25 bg-[linear-gradient(135deg,hsl(var(--card)),hsl(var(--primary)/0.12))] p-3 shadow-[0_14px_32px_-20px_hsl(var(--primary)/0.65)]"
+          >
+            <div aria-hidden="true" className="absolute -right-8 -top-10 h-28 w-28 rounded-full bg-primary/10 blur-2xl" />
+            <div className="relative">
+              <div className="flex items-center gap-2">
+                <div className="rounded-xl bg-primary/15 p-2 text-primary">
+                  <Gauge className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold tracking-[0.16em] text-primary">PANDA 跑單助理</p>
+                  <h2 className="text-sm font-black tracking-tight">讓每一單，都更有把握</h2>
+                </div>
+              </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                從接單評估、跑單 HUD 到收工結算，關鍵資訊一眼掌握。
+              </p>
+              <div className="mt-2 grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => document.getElementById('fee-input')?.focus()}
+                  className="flex min-h-[3.5rem] flex-col items-start justify-center rounded-xl border border-white/10 bg-background/55 px-2 py-1.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <span className="flex items-center gap-1 text-[11px] font-black text-foreground">
+                    <Calculator className="h-3.5 w-3.5 text-primary" />
+                    接單評估
+                  </span>
+                  <span className="mt-0.5 text-[9px] leading-tight text-muted-foreground">報酬・法定下限</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('settings')}
+                  className="flex min-h-[3.5rem] flex-col items-start justify-center rounded-xl border border-white/10 bg-background/55 px-2 py-1.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <span className="flex items-center gap-1 text-[11px] font-black text-foreground">
+                    <Gauge className="h-3.5 w-3.5 text-primary" />
+                    懸浮 HUD
+                  </span>
+                  <span className="mt-0.5 text-[9px] leading-tight text-muted-foreground">跑單中快速操作</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('history')}
+                  className="flex min-h-[3.5rem] flex-col items-start justify-center rounded-xl border border-white/10 bg-background/55 px-2 py-1.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <span className="flex items-center gap-1 text-[11px] font-black text-foreground">
+                    <HistoryIcon className="h-3.5 w-3.5 text-primary" />
+                    戰績分析
+                  </span>
+                  <span className="mt-0.5 text-[9px] leading-tight text-muted-foreground">日・週・月・季・年</span>
+                </button>
+              </div>
+            </div>
+          </section>
           <IdlePanel
             vehicleName={getVehicleDisplayName(activeVehicle)}
             dayOrders={dayOrders}
@@ -2759,7 +2826,6 @@ export default function DeliveryDashboard() {
             setFeeInput={handleFeeInputChange}
             feeHint={feeInput.includes('.') ? '' : formatFeeInputHint(feeValue)}
             feeValue={feeValue}
-            centsMask={settings.feeInputCents}
             estTimeInput={estTimeInput}
             setEstTimeInput={handleEstTimeInputChange}
             estTimeSource={estTimeSource}
@@ -2871,6 +2937,26 @@ export default function DeliveryDashboard() {
           />
         )}
 
+        {tab === 'vehicles' && (
+          <VehicleMaintenanceView
+            vehicles={data.vehicles}
+            activeVehicleId={data.activeVehicleId}
+            vehicleVariableCostPerKm={variableCostPerKm}
+            onChangeActiveVehicle={(id) => patchData({ activeVehicleId: id })}
+            onAddVehicle={(vehicle) =>
+              patchData((prev) => ({
+                vehicles: [...prev.vehicles, vehicle],
+                activeVehicleId: vehicle.id,
+              }))
+            }
+            onUpdateVehicle={(id, patch) =>
+              patchData((prev) => ({
+                vehicles: prev.vehicles.map((vehicle) => (vehicle.id === id ? { ...vehicle, ...patch } : vehicle)),
+              }))
+            }
+          />
+        )}
+
         {tab === 'history' && data.history.length > 0 && (
           <Card className="mb-3 border-border bg-card">
             <CardContent className="space-y-1 p-3 text-xs">
@@ -2942,15 +3028,6 @@ export default function DeliveryDashboard() {
         {tab === 'settings' && (
           <SettingsView
             appVersion={APP_VERSION}
-            vehicles={data.vehicles}
-            activeVehicleId={data.activeVehicleId}
-            vehicleVariableCostPerKm={variableCostPerKm}
-            onChangeActiveVehicle={(id) => patchData({ activeVehicleId: id })}
-            onUpdateVehicle={(id, patch) =>
-              patchData((prev) => ({
-                vehicles: prev.vehicles.map((vehicle) => (vehicle.id === id ? { ...vehicle, ...patch } : vehicle)),
-              }))
-            }
             settings={settings}
             hudAutoSimplifyOptions={HUD_AUTO_SIMPLE_SECONDS_OPTIONS}
             onUpdateSettings={updateSettings}
@@ -2985,12 +3062,13 @@ export default function DeliveryDashboard() {
       />
 
       {(
-        <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 gap-1 border-t border-white/10 bg-[hsl(240_6%_6%/0.96)] px-2 pb-[calc(0.4rem+env(safe-area-inset-bottom))] pt-1 backdrop-blur">
+        <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto grid w-full max-w-2xl grid-cols-6 gap-1 border-t border-white/10 bg-[hsl(240_6%_6%/0.96)] px-2 pb-[calc(0.4rem+env(safe-area-inset-bottom))] pt-1 backdrop-blur">
           {(
             [
               { key: 'calculator' as TabKey, label: '算單', icon: Calculator },
               { key: 'queue' as TabKey, label: '佇列', icon: ClipboardList },
               { key: 'messages' as TabKey, label: '訊息', icon: MessageSquare },
+              { key: 'vehicles' as TabKey, label: '車輛', icon: Bike },
               { key: 'history' as TabKey, label: '戰績', icon: HistoryIcon },
               { key: 'settings' as TabKey, label: '設定', icon: SettingsIcon },
             ]
@@ -3023,14 +3101,13 @@ export default function DeliveryDashboard() {
           <div className="space-y-3">
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">夾單金額</Label>
-              <Input
+              <CentsInput
                 type="tel"
                 inputMode="numeric"
                 value={addOnDraft.feeInput}
-                onChange={(event) => {
-                  const feeText = maskMoneyInput(event.target.value, settings.feeInputCents);
+                onValueChange={(feeText) => {
                   // 夾單金額一改，只有未手動覆寫分鐘時才自動重算（人工優先）。
-                  const estimated = estimateMinutesFromFee(parseFeeInput(feeText, settings.feeInputCents), rules);
+                  const estimated = estimateMinutesFromFee(parseFeeInput(feeText), rules);
                   setAddOnDraft((prev) => ({
                     ...prev,
                     feeInput: feeText,
@@ -3059,7 +3136,7 @@ export default function DeliveryDashboard() {
                 placeholder="11"
               />
               <p className="text-[11px] text-muted-foreground">
-                自動依金額估算（{describeTimeEstimateBasis(rules)}），手動改後不隨金額覆蓋。模型預估 {estimateP80Minutes(parseFeeInput(addOnDraft.feeInput, settings.feeInputCents))} 分（你 816 筆明細的 P80）。
+                自動依金額估算（{describeTimeEstimateBasis(rules)}），手動改後不隨金額覆蓋。模型預估 {estimateP80Minutes(parseFeeInput(addOnDraft.feeInput))} 分（你 816 筆明細的 P80）。
               </p>
             </div>
 
@@ -3116,11 +3193,11 @@ export default function DeliveryDashboard() {
           <div className="space-y-3">
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">金額</Label>
-              <Input
+              <CentsInput
                 type="tel"
                 inputMode="numeric"
                 value={feeInput}
-                onChange={(event) => setFeeInput(normalizeMoneyInputDisplay(event.target.value))}
+                onValueChange={setFeeInput}
               />
             </div>
             <div className="space-y-1.5">
@@ -3220,11 +3297,11 @@ function ChangeCalculator() {
     <div className="space-y-3">
       <div className="space-y-1.5">
         <Label className="text-xs font-semibold">應收金額</Label>
-        <Input type="tel" inputMode="numeric" value={price} onChange={(event) => setPrice(normalizeMoneyInputDisplay(event.target.value))} />
+        <CentsInput type="tel" inputMode="numeric" value={price} onValueChange={setPrice} />
       </div>
       <div className="space-y-1.5">
         <Label className="text-xs font-semibold">實收金額</Label>
-        <Input type="tel" inputMode="numeric" value={paid} onChange={(event) => setPaid(normalizeMoneyInputDisplay(event.target.value))} />
+        <CentsInput type="tel" inputMode="numeric" value={paid} onValueChange={setPaid} />
         <div className="flex flex-wrap gap-1.5 pt-1">
           {[500, 1000].map((preset) => (
             <Button
@@ -3233,7 +3310,7 @@ function ChangeCalculator() {
               size="sm"
               variant={Number(paid) === preset ? 'default' : 'outline'}
               className="h-8 rounded-lg px-2.5 text-xs font-bold"
-              onClick={() => setPaid(String(preset))}
+              onClick={() => setPaid(preset.toFixed(2))}
             >
               ${preset}
             </Button>

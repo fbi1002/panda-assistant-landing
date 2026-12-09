@@ -4,11 +4,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CentsInput } from "@/features/delivery/main/components/CentsInput";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { FileDown, Pencil, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileDown, Pencil, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { CsvExport, isAndroidNative } from "@/features/delivery/main/lib/native-plugins";
 import { formatReconTimestamp, toCsvCell } from "@/features/delivery/main/lib/run-utils";
 import { STATS_COLLAPSE_STATE_KEY } from "@/features/delivery/main/lib/storage-keys";
@@ -21,6 +22,11 @@ import {
     summarizeDay,
     toTaipeiDateKey,
 } from "@/features/delivery/main/lib/archive-date";
+import {
+    getSettlementDateRange,
+    shiftSettlementAnchorDate,
+    type SettlementPeriod,
+} from "@/features/delivery/main/lib/settlement-period";
 import type { DailySnapshot, OldRun, Run, VehicleId, VehicleProfile } from "@/features/delivery/main/types";
 
 type DeliveryAppState = 'idle' | 'running' | 'summary';
@@ -110,6 +116,9 @@ export const HistoryView = ({
      * 推不出來就回空字串，不歸入任何一天。
      */
     const [todayDateKey, setTodayDateKey] = useState<string>(() => toTaipeiDateKey(Date.now()));
+    const [settlementPeriod, setSettlementPeriod] = useState<SettlementPeriod>('day');
+    const [settlementAnchorDate, setSettlementAnchorDate] = useState<string>(() => toTaipeiDateKey(Date.now()));
+    const [settlementAmountMode, setSettlementAmountMode] = useState<'gross' | 'net'>('gross');
     /*
      * 跨午夜自動換日。
      * App 常常整晚開著（收班後才看戰績），如果「今天」只在畫面初次渲染時算一次，
@@ -149,11 +158,20 @@ export const HistoryView = ({
     const [historyScope, setHistoryScope] = useState<'day' | 'month'>('day');
     const [selectedDateKey, setSelectedDateKey] = useState<string>(() => pickInitialDateKey([], Date.now()));
     const prevTodayKeyRef = useRef<string>(todayDateKey);
+    const prevSettlementTodayKeyRef = useRef<string>(todayDateKey);
     // 跨午夜自動切換：若使用者原本就在看「今天」，自動切到新的一天；若正在看某特定歷史日則不打斷。
     useEffect(() => {
         if (prevTodayKeyRef.current !== todayDateKey) {
             setSelectedDateKey((current) => (current === prevTodayKeyRef.current ? todayDateKey : current));
             prevTodayKeyRef.current = todayDateKey;
+        }
+    }, [todayDateKey]);
+    useEffect(() => {
+        if (prevSettlementTodayKeyRef.current !== todayDateKey) {
+            setSettlementAnchorDate((current) =>
+                current === prevSettlementTodayKeyRef.current ? todayDateKey : current
+            );
+            prevSettlementTodayKeyRef.current = todayDateKey;
         }
     }, [todayDateKey]);
     const backupFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -185,8 +203,8 @@ export const HistoryView = ({
     const [feePanelRunId, setFeePanelRunId] = useState<string | null>(null);
     const [feePanelDraft, setFeePanelDraft] = useState<Record<number, string>>({});
 
-    /** 只允許一個小數點、最多 6 位整數與 2 位小數（避免出現 `150.135` 這種輸入）。 */
-    const normalizeEditAmount = (value: string): string => {
+    /** 只允許一個小數點、最多 6 位整數與 2 位小數。 */
+    const normalizeEditNumber = (value: string): string => {
         const cleaned = value.replace(/[^\d.]/g, '');
         const firstDot = cleaned.indexOf('.');
         const intPart = (firstDot < 0 ? cleaned : cleaned.slice(0, firstDot)).slice(0, 6);
@@ -270,6 +288,49 @@ export const HistoryView = ({
     const monthVariableCost = monthLiveVariableCost + monthSnapshotVariableCost;
     const monthMaintenanceCost = Math.max(0, Number(maintenanceByMonth[selectedMonthKey] || 0));
     const monthNetProfit = monthTotalFee - monthVariableCost - monthMaintenanceCost;
+    const settlementRange = useMemo(
+        () => getSettlementDateRange(settlementPeriod, settlementAnchorDate),
+        [settlementPeriod, settlementAnchorDate]
+    );
+    const settlementSummary = useMemo(() => {
+        if (!settlementRange) {
+            return { orderCount: 0, grossIncome: 0, variableCost: 0, netProfit: 0 };
+        }
+        const periodRuns = records.filter((run) => {
+            const dateKey = runDateKey(run);
+            return dateKey >= settlementRange.startDate && dateKey <= settlementRange.endDate;
+        });
+        const periodSnapshots = snapshotRecords.filter(
+            (snapshot) => snapshot.date >= settlementRange.startDate && snapshot.date <= settlementRange.endDate
+        );
+        const archiveOnlySnapshots = filterNonOverlappingSnapshots(periodRuns, periodSnapshots);
+        const liveTotals = periodRuns.reduce(
+            (totals, run) => {
+                totals.orderCount += Number(run.orderCount) || 0;
+                totals.grossIncome += Number(run.fee) || 0;
+                totals.variableCost += resolveRunDistanceKm(run) * resolveRunVariableCostPerKm(run);
+                return totals;
+            },
+            { orderCount: 0, grossIncome: 0, variableCost: 0 }
+        );
+        const archivedTotals = archiveOnlySnapshots.reduce(
+            (totals, snapshot) => {
+                totals.orderCount += Number(snapshot.orderCount) || 0;
+                totals.grossIncome += Number(snapshot.grossIncome) || 0;
+                totals.variableCost += Number(snapshot.variableCost) || 0;
+                return totals;
+            },
+            { orderCount: 0, grossIncome: 0, variableCost: 0 }
+        );
+        const grossIncome = liveTotals.grossIncome + archivedTotals.grossIncome;
+        const variableCost = liveTotals.variableCost + archivedTotals.variableCost;
+        return {
+            orderCount: liveTotals.orderCount + archivedTotals.orderCount,
+            grossIncome,
+            variableCost,
+            netProfit: grossIncome - variableCost,
+        };
+    }, [records, runDateKey, resolveRunVariableCostPerKm, settlementRange, snapshotRecords]);
 
     const onlineHours = onlineSeconds > 0 ? onlineSeconds / 3600 : 0;
     const effectiveHourly = onlineHours > 0 ? todayTotalFee / onlineHours : 0;
@@ -292,6 +353,7 @@ export const HistoryView = ({
     }, { orderCount: 0, distanceKm: 0 });
 
     const [statsOpenSections, setStatsOpenSections] = useState<string[]>([
+        'stats-settlement',
         'stats-today',
         'stats-daily',
         'stats-month',
@@ -564,6 +626,114 @@ export const HistoryView = ({
                     onValueChange={handleStatsSectionChange}
                     className="w-full space-y-3"
                 >
+                    <AccordionItem value="stats-settlement" className="rounded-xl border border-border/70 bg-card/20 px-3">
+                        <AccordionTrigger className="py-2 text-sm font-semibold hover:no-underline">日／週／月結算</AccordionTrigger>
+                        <AccordionContent className="pt-2">
+                            <Card>
+                                <CardHeader className="space-y-3 p-4 pb-2">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <CardTitle className="text-base">累積戰績</CardTitle>
+                                        <div className="flex items-center gap-1">
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="icon"
+                                                className="h-8 w-8"
+                                                aria-label="上一個結算區間"
+                                                onClick={() => setSettlementAnchorDate((date) =>
+                                                    shiftSettlementAnchorDate(date, settlementPeriod, -1)
+                                                )}
+                                            >
+                                                <ChevronLeft className="h-4 w-4" />
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="icon"
+                                                className="h-8 w-8"
+                                                aria-label="下一個結算區間"
+                                                disabled={!settlementRange || settlementRange.endDate >= todayDateKey}
+                                                onClick={() => setSettlementAnchorDate((date) =>
+                                                    shiftSettlementAnchorDate(date, settlementPeriod, 1)
+                                                )}
+                                            >
+                                                <ChevronRight className="h-4 w-4" />
+                                            </Button>
+                                        </div>
+                                    </div>
+                                    <Select
+                                        value={settlementPeriod}
+                                        onValueChange={(value) => setSettlementPeriod(value as SettlementPeriod)}
+                                    >
+                                        <SelectTrigger aria-label="累積戰績結算期間" className="h-10 w-full rounded-lg text-sm font-bold">
+                                            <SelectValue placeholder="選擇結算期間" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="day">日結</SelectItem>
+                                            <SelectItem value="week">週結</SelectItem>
+                                            <SelectItem value="month">月結</SelectItem>
+                                            <SelectItem value="quarter">季結</SelectItem>
+                                            <SelectItem value="year">年結</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </CardHeader>
+                                <CardContent className="space-y-3 p-4 pt-2">
+                                    <p className="text-center text-xs text-muted-foreground">
+                                        {settlementRange
+                                            ? settlementRange.startDate === settlementRange.endDate
+                                                ? settlementRange.startDate
+                                                : `${settlementRange.startDate} ～ ${settlementRange.endDate}`
+                                            : '日期無效'}
+                                        {settlementPeriod === 'week' ? '（週一至週日）' : ''}
+                                    </p>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <Button
+                                            type="button"
+                                            variant={settlementAmountMode === 'gross' ? 'default' : 'outline'}
+                                            className="h-9 rounded-lg text-xs font-bold"
+                                            onClick={() => setSettlementAmountMode('gross')}
+                                        >
+                                            總收入
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant={settlementAmountMode === 'net' ? 'default' : 'outline'}
+                                            className="h-9 rounded-lg text-xs font-bold"
+                                            onClick={() => setSettlementAmountMode('net')}
+                                        >
+                                            淨收入
+                                        </Button>
+                                    </div>
+                                    <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-center">
+                                        <Label className="text-xs">
+                                            {settlementAmountMode === 'gross' ? '累積總收入' : '累積淨收入（扣變動成本）'}
+                                        </Label>
+                                        <p className="mt-1 text-3xl font-black tabular-nums text-primary">
+                                            ${(settlementAmountMode === 'gross'
+                                                ? settlementSummary.grossIncome
+                                                : settlementSummary.netProfit).toFixed(2)}
+                                        </p>
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-2 text-center">
+                                        <div className="rounded-lg bg-muted p-3">
+                                            <Label className="text-xs">完成單數</Label>
+                                            <p className="text-lg font-bold">{settlementSummary.orderCount}</p>
+                                        </div>
+                                        <div className="rounded-lg bg-muted p-3">
+                                            <Label className="text-xs">變動成本</Label>
+                                            <p className="text-lg font-bold text-destructive">
+                                                ${settlementSummary.variableCost.toFixed(2)}
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <p className="text-[11px] text-muted-foreground">
+                                        淨收入以總收入扣除變動成本估算；固定維護成本仍於月度戰績另計。
+                                    </p>
+                                </CardContent>
+                            </Card>
+                        </AccordionContent>
+                    </AccordionItem>
+
                     <AccordionItem value="stats-today" className="rounded-xl border border-border/70 bg-card/20 px-3">
                         <AccordionTrigger className="py-2 text-sm font-semibold hover:no-underline">今日統計</AccordionTrigger>
                         <AccordionContent className="pt-2">
@@ -1017,11 +1187,11 @@ export const HistoryView = ({
                                                                         </div>
                                                                         {editingOrderKey === `${run.id}#${index}` ? (
                                                                             <div className="mt-1 flex items-center gap-1">
-                                                                                <Input
-                                                                                    inputMode="decimal"
+                                                                                <CentsInput
+                                                                                    inputMode="numeric"
                                                                                     className="h-7 text-xs"
                                                                                     value={editOrderFee}
-                                                                                    onChange={(event) => setEditOrderFee(normalizeEditAmount(event.target.value))}
+                                                                                    onValueChange={setEditOrderFee}
                                                                                     placeholder="正確金額"
                                                                                 />
                                                                                 <Button
@@ -1093,14 +1263,14 @@ export const HistoryView = ({
                                                                 {run.breakdown.map((order: any, index: number) => (
                                                                     <div key={index} className="flex items-center gap-2">
                                                                         <span className="w-14 shrink-0 text-[11px] font-semibold">第 {index + 1} 單</span>
-                                                                        <Input
-                                                                            inputMode="decimal"
+                                                                        <CentsInput
+                                                                            inputMode="numeric"
                                                                             className="h-8 text-xs"
                                                                             value={feePanelDraft[index] ?? String(Number(order.fee || 0).toFixed(2))}
-                                                                            onChange={(event) =>
+                                                                            onValueChange={(value) =>
                                                                                 setFeePanelDraft((prev) => ({
                                                                                     ...prev,
-                                                                                    [index]: normalizeEditAmount(event.target.value),
+                                                                                    [index]: value,
                                                                                 }))
                                                                             }
                                                                         />
@@ -1137,15 +1307,15 @@ export const HistoryView = ({
                                                             <div className="grid grid-cols-3 gap-2">
                                                                 <div className="space-y-1">
                                                                     <Label className="text-[11px] text-muted-foreground">收入</Label>
-                                                                    <Input inputMode="decimal" value={editFee} onChange={(event) => setEditFee(normalizeEditAmount(event.target.value))} />
+                                                                    <CentsInput inputMode="numeric" value={editFee} onValueChange={setEditFee} />
                                                                 </div>
                                                                 <div className="space-y-1">
                                                                     <Label className="text-[11px] text-muted-foreground">工時（分）</Label>
-                                                                    <Input inputMode="decimal" value={editMinutes} onChange={(event) => setEditMinutes(normalizeEditAmount(event.target.value))} />
+                                                                    <Input inputMode="decimal" value={editMinutes} onChange={(event) => setEditMinutes(normalizeEditNumber(event.target.value))} />
                                                                 </div>
                                                                 <div className="space-y-1">
                                                                     <Label className="text-[11px] text-muted-foreground">平台實付</Label>
-                                                                    <Input inputMode="decimal" value={editPaid} onChange={(event) => setEditPaid(normalizeEditAmount(event.target.value))} />
+                                                                    <CentsInput inputMode="numeric" value={editPaid} onValueChange={setEditPaid} />
                                                                 </div>
                                                             </div>
                                                             <div className="flex justify-end gap-2">
@@ -1185,7 +1355,7 @@ export const HistoryView = ({
                                                                 setEditingRunId(run.id);
                                                                 setEditFee(String(Number((run as any)?.fee || 0).toFixed(2)));
                                                                 setEditMinutes(String(Math.round(Number((run as any)?.duration || 0) / 60)));
-                                                                setEditPaid((run as any)?.platformPaid !== undefined ? String((run as any).platformPaid) : '');
+                                                                setEditPaid((run as any)?.platformPaid !== undefined ? Number((run as any).platformPaid).toFixed(2) : '');
                                                             }}
                                                         >
                                                             <Pencil className="mr-2 h-4 w-4" />

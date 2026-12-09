@@ -164,28 +164,41 @@ test('settings-utils：每公里成本依動力模式計算', () => {
   assert.equal(calcVehicleVariableCostPerKm(null), 0);
 });
 
-test('新安裝預設 Ionex MIG9，月費與每公里成本分開', () => {
+test('新安裝預設光陽 GP 125，MIG9 月費與每公里成本分開', () => {
   const { vehicles, activeVehicleId } = resolveVehicleSelection();
-  assert.equal(activeVehicleId, 'ionex-mig9');
-  assert.equal(getVehicleDisplayName(vehicles[0]), 'Ionex MIG9');
-  assert.equal(vehicles[0].monthlyFixedCost, 498);
-  close(calcVehicleVariableCostPerKm(vehicles[0]), 0.6);
+  assert.equal(activeVehicleId, 'vehicle1');
+  assert.equal(getVehicleDisplayName(vehicles[0]), '光陽 GP 125');
+  close(calcVehicleVariableCostPerKm(vehicles[0]), 30 / 35 + 1.5);
+  assert.equal(getVehicleDisplayName(vehicles[1]), 'Ionex MIG9');
+  assert.equal(vehicles[1].monthlyFixedCost, 498);
+  close(calcVehicleVariableCostPerKm(vehicles[1]), 0.6);
 });
 
-test('加入 MIG9 預設時保留既有車輛和自訂選擇', () => {
+test('新增 MIG9 車種時保留現有選擇，並遷移舊的預設選擇到 GP 125', () => {
   const stock = createDefaultVehicle('vehicle1', 'gas', '光陽', 'GP 125');
   const backup = createDefaultVehicle('vehicle2', 'ev_metered', 'Gogoro', 'VIVA');
   const legacyVehicles = [stock, backup];
   const upgraded = resolveVehicleSelection(legacyVehicles, stock.id);
-  assert.equal(upgraded.activeVehicleId, 'ionex-mig9');
-  assert.deepEqual(upgraded.vehicles.slice(1), legacyVehicles);
+  assert.equal(upgraded.activeVehicleId, stock.id);
+  assert.deepEqual(upgraded.vehicles.slice(0, 2), legacyVehicles);
+  assert.equal(upgraded.vehicles[2].id, 'ionex-mig9');
   assert.equal(resolveVehicleSelection(legacyVehicles, stock.id, true).activeVehicleId, stock.id);
   assert.equal(resolveVehicleSelection(legacyVehicles, backup.id).activeVehicleId, backup.id);
 
   const edited = { ...stock, gasPricePerL: 32 };
   assert.equal(resolveVehicleSelection([edited, backup], edited.id).activeVehicleId, edited.id);
-  const ionex = { ...upgraded.vehicles[0], monthlyFixedCost: 520 };
-  assert.equal(resolveVehicleSelection([ionex, stock, backup], ionex.id).vehicles[0].monthlyFixedCost, 520);
+  const ionex = upgraded.vehicles[2];
+  assert.equal(resolveVehicleSelection([ionex, stock, backup], ionex.id).activeVehicleId, stock.id);
+  const customizedIonex = { ...ionex, monthlyFixedCost: 520 };
+  assert.equal(
+    resolveVehicleSelection([customizedIonex, stock, backup], customizedIonex.id).activeVehicleId,
+    customizedIonex.id
+  );
+  assert.equal(
+    resolveVehicleSelection([ionex, stock, backup], ionex.id, true).activeVehicleId,
+    ionex.id
+  );
+  assert.equal(resolveVehicleSelection([ionex], ionex.id).vehicles[0].id, 'vehicle1');
 });
 
 test('settings-utils：顯示名稱與時長格式', () => {

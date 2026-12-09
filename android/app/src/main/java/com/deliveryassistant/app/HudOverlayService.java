@@ -51,6 +51,7 @@ public class HudOverlayService extends Service {
     private static final String HUD_DRAFT_PREFS = "hud_editor_drafts";
     private static final String PREF_X = "posX";
     private static final String PREF_Y = "posY";
+    private static final String PREF_DOCK_SIDE = "dockSide";
 
     public static final String ACTION_SHOW = "com.deliveryassistant.app.HUD_SHOW";
     public static final String ACTION_UPDATE = "com.deliveryassistant.app.HUD_UPDATE";
@@ -379,6 +380,9 @@ public class HudOverlayService extends Service {
         if (result.ok && result.snapshot != null) {
             applyEngineSnapshotToDisplay(result.snapshot);
             broadcastEngineSnapshot(result.snapshot);
+            if ("summary".equals(result.snapshot.appState)) {
+                mainHandler.postDelayed(this::resetCompletedRunForHud, 350L);
+            }
             pendingSync = false;
             showOverlay();
             return true;
@@ -398,6 +402,21 @@ public class HudOverlayService extends Service {
             showOverlay();
             return false;
         }
+    }
+
+    private void resetCompletedRunForHud() {
+        if (engine == null) engine = DeliveryEngine.get(this);
+        DeliveryEngine.Snapshot current = engine.snapshot();
+        if (!"summary".equals(current.appState)) return;
+
+        DeliveryEngine.Result reset = engine.reset(null);
+        if (!reset.ok || reset.snapshot == null) {
+            Log.e(TAG, "could not return completed HUD run to idle: " + reset.reason);
+            return;
+        }
+        applyEngineSnapshotToDisplay(reset.snapshot);
+        broadcastEngineSnapshot(reset.snapshot);
+        showOverlay();
     }
 
     private void pushAction(String action) {
@@ -603,6 +622,7 @@ public class HudOverlayService extends Service {
     private String hudPresentation = "mini";
     private String renderedPresentation = null;
     private boolean peekOnRight = true;
+    private String hudDockSide = "right";
     private TextView miniBadgeView;
     private TextView miniFeeView;
     private TextView miniSubView;
@@ -649,10 +669,6 @@ public class HudOverlayService extends Service {
     private org.json.JSONObject storeRatios = new org.json.JSONObject();
     private org.json.JSONObject storeSamples = new org.json.JSONObject();
     private double addOnStoreRatio = 1d;
-    /** 金額輸入「末兩位為分」（4500 → 45.00）；由設定頁經 payload 帶進來。 */
-    private boolean feeInputCents = true;
-    /** 使用者在遮罩模式下按了小數點 → 這一筆改用一般小數輸入。 */
-    private boolean feeDecimalMode = false;
     /** 程式化改寫文字（預填）時不要觸發遮罩，否則 45 → 0.45。 */
     private boolean feeLock = false;
     /** 目前加單面板選的店家前綴（沒有就空字串）。 */
@@ -723,7 +739,9 @@ public class HudOverlayService extends Service {
         createNotificationChannel();
         registerScreenReceiver();
         engine = DeliveryEngine.get(this);
-        engineFirst = getSharedPreferences(HUD_PREFS, MODE_PRIVATE).getBoolean("engineFirst", true);
+        android.content.SharedPreferences prefs = getSharedPreferences(HUD_PREFS, MODE_PRIVATE);
+        engineFirst = prefs.getBoolean("engineFirst", true);
+        hudDockSide = prefs.getString(PREF_DOCK_SIDE, "right");
         Log.i(TAG, "engineFirst=" + engineFirst);
     }
 
@@ -864,7 +882,19 @@ public class HudOverlayService extends Service {
         try {
             JSONObject json = new JSONObject(payload);
             String nextMode = json.optString("mode", currentMode);
-            autoSimplified = json.optBoolean("autoSimplified", false);
+            boolean nextAutoSimplified = json.optBoolean("autoSimplified", false);
+            boolean shouldCollapse = nextAutoSimplified && !autoSimplified;
+            autoSimplified = nextAutoSimplified;
+            String nextDockSide = json.optString("hudDockSide", "");
+            if ("left".equals(nextDockSide) || "right".equals(nextDockSide)) {
+                hudDockSide = nextDockSide;
+                getSharedPreferences(HUD_PREFS, MODE_PRIVATE).edit()
+                        .putString(PREF_DOCK_SIDE, hudDockSide)
+                        .apply();
+            } else {
+                hudDockSide = getSharedPreferences(HUD_PREFS, MODE_PRIVATE)
+                        .getString(PREF_DOCK_SIDE, "right");
+            }
             activeOrderId = json.optString("activeOrderId", "");
             // 同版型更新時不會重建按鈕，這裡主動改標籤；否則走到最後一單仍顯示「下一站」。
             if (completeButton != null) {
@@ -895,9 +925,11 @@ public class HudOverlayService extends Service {
             hudOpacity = Math.max(0.4f, Math.min(1f, opacityPercent / 100f));
             legP80Minutes = json.optInt("legP80Minutes", legP80Minutes);
             legP90Minutes = json.optInt("legP90Minutes", legP90Minutes);
-            feeInputCents = json.optBoolean("feeInputCents", feeInputCents);
             currentMode = nextMode;
             hudState = json.optString("hudState", hudState);
+            if (shouldCollapse && "running".equals(hudState)) {
+                hudPresentation = "mini";
+            }
             sizePercent = json.optInt("hudSizePercent", sizePercent);
             widthDp = json.optInt("hudWidthDp", widthDp);
             heightDp = json.optInt("hudHeightDp", heightDp);
@@ -979,8 +1011,17 @@ public class HudOverlayService extends Service {
     /** 切換 HUD v2 呈現模式（mini / drawer / peek）並立即重畫。 */
     private void switchPresentation(String next) {
         if (next == null || next.equals(hudPresentation)) return;
+        if ("drawer".equals(next) && "running".equals(hudState)) {
+            notifyHudExpanded();
+        }
         hudPresentation = next;
         showOverlay();
+    }
+
+    private void notifyHudExpanded() {
+        Intent event = new Intent(BROADCAST_EVENT).setPackage(getPackageName());
+        event.putExtra("type", "hudExpanded");
+        sendBroadcast(event);
     }
 
     /**
@@ -1424,12 +1465,17 @@ public class HudOverlayService extends Service {
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
         int maxX = Math.max(0, metrics.widthPixels - Math.max(1, widthPx));
         int maxY = Math.max(0, metrics.heightPixels - Math.max(1, heightPx));
-        int rawX = prefs.getInt(PREF_X, dp(12));
+        int rawX = prefs.getInt(PREF_X, "right".equals(hudDockSide)
+                ? Math.max(0, metrics.widthPixels - Math.max(1, widthPx) - dp(12))
+                : dp(12));
         int rawY = prefs.getInt(PREF_Y, dp(120));
         // H7：座標是絕對 px，旋轉／分割畫面後舊值可能在畫面外，而且 prefs 會一直保留 →
         // 「HUD 從此看不到」且不會自我修復。一律收斂並寫回。
         params.x = Math.max(0, Math.min(rawX, maxX));
         params.y = Math.max(0, Math.min(rawY, maxY));
+        if ("idle".equals(hudState)) {
+            params.x = "right".equals(hudDockSide) ? maxX : 0;
+        }
         if (params.x != rawX || params.y != rawY) {
             prefs.edit().putInt(PREF_X, params.x).putInt(PREF_Y, params.y).apply();
         }
@@ -1466,6 +1512,17 @@ public class HudOverlayService extends Service {
             if (params.width != desiredWidth) {
                 params.width = desiredWidth;
                 windowManager.updateViewLayout(overlayView, params);
+            }
+            if ("idle".equals(hudState)) {
+                android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+                int dockX = "right".equals(hudDockSide)
+                        ? Math.max(0, metrics.widthPixels - Math.max(1, params.width))
+                        : 0;
+                if (params.x != dockX) {
+                    params.x = dockX;
+                    windowManager.updateViewLayout(overlayView, params);
+                    getSharedPreferences(HUD_PREFS, MODE_PRIVATE).edit().putInt(PREF_X, dockX).apply();
+                }
             }
             updateDisplayText();
             return;
@@ -1711,6 +1768,18 @@ public class HudOverlayService extends Service {
         miniSubView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         miniSubView.setSingleLine(true);
         infoTap.addView(miniSubView);
+
+        TextView dragHandle = new TextView(this);
+        dragHandle.setText("⋮⋮");
+        dragHandle.setTextColor(getColor(R.color.hud_text_muted));
+        dragHandle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        dragHandle.setGravity(Gravity.CENTER);
+        dragHandle.setContentDescription("拖曳 HUD");
+        dragHandle.setBackground(rounded(getColor(R.color.hud_secondary), 10f, getColor(R.color.hud_outline)));
+        LinearLayout.LayoutParams dragLp = new LinearLayout.LayoutParams(dp(32), dp(34));
+        dragLp.rightMargin = dp(4);
+        container.addView(dragHandle, 0, dragLp);
+        attachDragHandle(dragHandle);
 
         container.addView(infoTap, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -2097,6 +2166,58 @@ public class HudOverlayService extends Service {
         });
     }
 
+    private void attachDragHandle(View handle) {
+        handle.setOnTouchListener(new View.OnTouchListener() {
+            private int startX;
+            private int startY;
+            private float touchX;
+            private float touchY;
+            private boolean moved;
+
+            @Override
+            public boolean onTouch(View view, MotionEvent event) {
+                if (overlayView == null) return false;
+                WindowManager.LayoutParams params = (WindowManager.LayoutParams) overlayView.getLayoutParams();
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startX = params.x;
+                        startY = params.y;
+                        touchX = event.getRawX();
+                        touchY = event.getRawY();
+                        moved = false;
+                        notifyHudTouch();
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        int dx = Math.round(event.getRawX() - touchX);
+                        int dy = Math.round(event.getRawY() - touchY);
+                        if (!moved && Math.abs(dx) <= dp(6) && Math.abs(dy) <= dp(6)) return true;
+                        moved = true;
+                        params.x = startX + dx;
+                        params.y = startY + dy;
+                        clampToScreen(overlayView, params);
+                        try {
+                            windowManager.updateViewLayout(overlayView, params);
+                        } catch (Exception error) {
+                            Log.w(TAG, "could not drag HUD using its handle", error);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        if (moved) {
+                            snapToEdge(overlayView, params);
+                            getSharedPreferences(HUD_PREFS, MODE_PRIVATE).edit()
+                                    .putInt(PREF_X, params.x)
+                                    .putInt(PREF_Y, params.y)
+                                    .apply();
+                        }
+                        return true;
+                    default:
+                        return true;
+                }
+            }
+        });
+    }
+
     /* ---------------------------------------------------------------- */
     /* 輸入編輯器（開始配送 / 加單）                                      */
     /* ---------------------------------------------------------------- */
@@ -2109,6 +2230,16 @@ public class HudOverlayService extends Service {
         peekOnRight = (params.x + width / 2) >= (metrics.widthPixels / 2);
         int maxX = Math.max(0, metrics.widthPixels - width);
         int margin = dp(28);
+        if ("idle".equals(hudState)) {
+            params.x = "right".equals(hudDockSide) ? maxX : 0;
+            peekOnRight = "right".equals(hudDockSide);
+            try {
+                windowManager.updateViewLayout(view, params);
+            } catch (Exception error) {
+                Log.w(TAG, "could not dock idle HUD", error);
+            }
+            return;
+        }
         // 使用者刻意推到「出界區」（只留一條邊看地圖）就尊重它，不要吸回全可見。
         if (params.x < 0 || params.x > maxX) {
             return;
@@ -2342,16 +2473,11 @@ public class HudOverlayService extends Service {
 
     /**
      * 解析 HUD 輸入的金額（與前端 parseFeeInput 同一條規則）。
-     * 含小數點照一般小數；不含且 ≥3 位數時末兩位視為「分」（4500 → 45.00）。
+     * 無論是否有小數點，都取數字字串並將末兩位視為「分」。
      */
     private double parseFeeText(String text) {
-        String cleaned = text == null ? "" : text.replaceAll("[^0-9.]", "");
-        if (cleaned.isEmpty()) return 0d;
-        if (cleaned.contains(".")) return parseDoubleSafe(cleaned);
-        String digits = cleaned.replaceFirst("^0+(?=\\d)", "");
-        if (digits.isEmpty()) return 0d;
-        if (!feeInputCents || digits.length() < 3) return parseDoubleSafe(digits);
-        return parseDoubleSafe(digits) / 100d;
+        String digits = text == null ? "" : text.replaceAll("[^0-9]", "").replaceFirst("^0+(?=\\d)", "");
+        return digits.isEmpty() ? 0d : parseDoubleSafe(digits) / 100d;
     }
 
     /** 依金額推估分鐘（與前端 estimateMinutesFromFee 同一條公式）。 */
@@ -2431,6 +2557,7 @@ public class HudOverlayService extends Service {
     }
 
     private void openEditor(String kind) {
+        if ("running".equals(hudState)) notifyHudExpanded();
         pendingActionKind = kind;
         removeEditor();
         JSONObject savedDraft = getEditorDraft(this, kind);
@@ -2462,7 +2589,7 @@ public class HudOverlayService extends Service {
         String prefillMinutes = hasSavedDraft
                 ? savedDraft.optString("minutes", "")
                 : (isAddOn ? defaultMinutes : (editorPrefillMinutes.isEmpty() ? defaultMinutes : editorPrefillMinutes));
-        if (feeInputCents && !prefillFee.isEmpty() && !prefillFee.contains(".")) {
+        if (!prefillFee.isEmpty() && !prefillFee.contains(".")) {
             prefillFee = String.format(java.util.Locale.US, "%.2f", parseDoubleSafe(prefillFee));
         }
         feeLock = true;
@@ -2545,10 +2672,7 @@ public class HudOverlayService extends Service {
         fieldHint.setTextColor(getColor(R.color.hud_text_muted));
         fieldHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         panel.addView(fieldHint);
-        /*
-         * 遮罩要在「任何輸入來源」都成立：與前端 fee-mask.ts 完全同規則——
-         * ≤2 位數照原樣視為「元」（45 → 45），≥3 位數末兩位視為「分」（4500 → 45.00）。
-         */
+        /* 遮罩要在任何輸入來源都成立，末兩位固定視為分。 */
         fee.addTextChangedListener(new android.text.TextWatcher() {
             private boolean formatting = false;
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -2556,22 +2680,15 @@ public class HudOverlayService extends Service {
             @Override public void afterTextChanged(android.text.Editable s) {
                 if (formatting || feeLock) return;
                 String text = s == null ? "" : s.toString();
-                if (feeInputCents && !feeDecimalMode) {
-                    String digits = text.replaceAll("[^0-9]", "").replaceFirst("^0+(?=\\d)", "");
-                    String formatted;
-                    if (digits.isEmpty()) {
-                        formatted = "";
-                    } else if (digits.length() <= 2) {
-                        formatted = digits;
-                    } else {
-                        formatted = String.format(java.util.Locale.US, "%.2f", parseDoubleSafe(digits) / 100d);
-                    }
-                    if (!formatted.equals(text)) {
-                        formatting = true;
-                        s.replace(0, s.length(), formatted);
-                        fee.setSelection(s.length());
-                        formatting = false;
-                    }
+                String digits = text.replaceAll("[^0-9]", "").replaceFirst("^0+(?=\\d)", "");
+                String formatted = digits.isEmpty()
+                        ? ""
+                        : String.format(java.util.Locale.US, "%.2f", parseDoubleSafe(digits) / 100d);
+                if (!formatted.equals(text)) {
+                    formatting = true;
+                    s.replace(0, s.length(), formatted);
+                    fee.setSelection(s.length());
+                    formatting = false;
                 }
                 // 只要分鐘欄為空或仍為上次自動值（且未手動覆寫），就跟著金額即時更新預估分鐘。
                 if (!minutesManual[0]) {
@@ -2681,12 +2798,11 @@ public class HudOverlayService extends Service {
         // 懸浮窗叫不出系統鍵盤（實測 mInputShown=false），所以輸入只能靠這組最小數字鍵。
         /*
          * 預填值是「建議值」不是「已輸入」：使用者第一次按數字鍵時要直接取代，
-         * 否則「預填 45」+「按 5 3 . 0 9」會變成 4553.09（實機發生過，還被寫進戰績）。
+         * 否則「預填 45」+「按 5 3 0 9」會變成 4553.09（實機發生過，還被寫進戰績）。
          */
-        feeDecimalMode = false;
         final boolean[] feeFresh = {true};
         final boolean[] minutesFresh = {true};
-        String[][] keypad = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {".", "0", "⌫"}};
+        String[][] keypad = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {"00", "0", "⌫"}};
         for (String[] rowKeys : keypad) {
             LinearLayout keyRow = new LinearLayout(this);
             keyRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -2708,29 +2824,17 @@ public class HudOverlayService extends Service {
                      * 金額「末兩位為分」：欄位直接顯示 x.xx（不是事後在下面提示）。
                      * 使用者 2026-11-23 要求「輸入當下就要看到 45.00」，看得到才不會打錯。
                      */
-                    if (!editingMinutes && feeInputCents && !feeDecimalMode) {
+                    if (!editingMinutes) {
                         String digits = fresh[0] ? "" : field.getText().toString().replaceAll("[^0-9]", "").replaceFirst("^0+(?=\\d)", "");
                         if ("⌫".equals(keyText)) {
                             digits = digits.isEmpty() ? "" : digits.substring(0, digits.length() - 1);
-                        } else if (".".equals(keyText)) {
-                            // 按小數點＝我要自己打小數（例如 53.09）：切回一般輸入，保留整數部分。
-                            feeDecimalMode = true;
-                            String display = field.getText().toString();
-                            String integerPart = display.contains(".")
-                                    ? display.substring(0, display.indexOf('.')) : display;
-                            field.setText(integerPart + ".");
-                            field.setSelection(field.getText().length());
-                            fresh[0] = false;
-                            return;
-                        } else if (digits.length() < 7) {
+                        } else if (digits.length() + keyText.length() <= 7) {
                             digits = (digits + keyText).replaceFirst("^0+(?=\\d)", "");
                         }
                         fresh[0] = false;
                         String nextDisplay;
                         if (digits.isEmpty()) {
                             nextDisplay = "";
-                        } else if (digits.length() <= 2) {
-                            nextDisplay = digits;
                         } else {
                             nextDisplay = String.format(java.util.Locale.US, "%.2f", parseDoubleSafe(digits) / 100d);
                         }
@@ -2743,19 +2847,8 @@ public class HudOverlayService extends Service {
                         if (!current.isEmpty()) {
                             field.setText(current.substring(0, current.length() - 1));
                         }
-                    } else if (".".equals(keyText)) {
-                        // 分鐘只收整數
-                        if (editingMinutes) {
-                            return;
-                        }
-                        if (fresh[0]) {
-                            field.setText("0.");
-                            fresh[0] = false;
-                        } else if (!current.contains(".")) {
-                            field.setText(current + ".");
-                        }
                     } else {
-                        if (editingMinutes && current.length() >= 3 && !fresh[0]) {
+                        if (editingMinutes && current.length() + keyText.length() > 3 && !fresh[0]) {
                             return;
                         }
                         field.setText(fresh[0] ? keyText : current + keyText);
@@ -2872,6 +2965,7 @@ public class HudOverlayService extends Service {
     }
 
     private void removeEditor() {
+        boolean wasOpen = editorView != null;
         if (editorView != null) {
             try {
                 windowManager.removeView(editorView);
@@ -2882,6 +2976,9 @@ public class HudOverlayService extends Service {
         editorKey4Btn = null;
         editorKey5Btn = null;
         editorConfirmBtn = null;
+        if (wasOpen && overlayView != null && "running".equals(hudState)) {
+            notifyHudExpanded();
+        }
         // H2：編輯器開著時被延後的重建，現在補做一次。
         if (pendingOverlayRefresh) {
             pendingOverlayRefresh = false;

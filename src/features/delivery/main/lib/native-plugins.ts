@@ -130,10 +130,10 @@ export interface HudBasePayload {
   commonStores?: string[];
   storeRatios?: Record<string, number>;
   storeSamples?: Record<string, number>;
-  feeInputCents?: boolean;
   targetPerMinute?: number;
   addOnTargetPerMinute?: number;
   hudOpacityPercent?: number;
+  hudDockSide?: 'left' | 'right';
   dilutionTolerance?: number;
   feeValue: number;
   distanceKmValue: number;
@@ -568,7 +568,6 @@ export interface HudPayloadSeed {
   commonStores?: string[];
   storeRatios?: Record<string, number>;
   storeSamples?: Record<string, number>;
-  feeInputCents?: boolean;
   targetPerMinute?: number;
   addOnTargetPerMinute?: number;
   hudOpacityPercent?: number;
