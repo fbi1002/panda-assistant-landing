@@ -1,0 +1,9 @@
+instructions: |
+  This repository contains the Panda delivery-assistant app. App source is maintained on
+  the fbi1002-project-overview branch; the main branch serves the GitHub Pages website and
+  downloads and has separate history. Keep app changes on the app branch and do not merge
+  unrelated histories or replace the website contents. Follow .github/skills/app-release/SKILL.md
+  for app versioning, validation, and Android builds.
+
+automation:
+  remote_control: true
