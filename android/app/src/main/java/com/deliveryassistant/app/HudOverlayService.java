@@ -52,6 +52,7 @@ public class HudOverlayService extends Service {
     private static final String PREF_X = "posX";
     private static final String PREF_Y = "posY";
     private static final String PREF_DOCK_SIDE = "dockSide";
+    private static final int IDLE_HUD_SIZE_DP = 48;
 
     public static final String ACTION_SHOW = "com.deliveryassistant.app.HUD_SHOW";
     public static final String ACTION_UPDATE = "com.deliveryassistant.app.HUD_UPDATE";
@@ -1504,13 +1505,19 @@ public class HudOverlayService extends Service {
                 && effectivePresentation.equals(renderedPresentation);
         if (sameLayout) {
             WindowManager.LayoutParams params = (WindowManager.LayoutParams) overlayView.getLayoutParams();
-            int desiredWidth = "simple".equals(currentMode)
+            int desiredWidth = "idle".equals(effectivePresentation)
+                    ? dp(IDLE_HUD_SIZE_DP)
+                    : "simple".equals(currentMode)
                     ? dp(72)
                     : "peek".equals(effectivePresentation)
                             ? dp(34)
                             : Math.max(dp(236), dp(widthDp));
-            if (params.width != desiredWidth) {
+            int desiredHeight = "idle".equals(effectivePresentation)
+                    ? dp(IDLE_HUD_SIZE_DP)
+                    : "simple".equals(currentMode) ? dp(72) : ViewGroupHeightWrap();
+            if (params.width != desiredWidth || params.height != desiredHeight) {
                 params.width = desiredWidth;
+                params.height = desiredHeight;
                 windowManager.updateViewLayout(overlayView, params);
             }
             if ("idle".equals(hudState)) {
@@ -1537,12 +1544,16 @@ public class HudOverlayService extends Service {
         renderedState = hudState;
         renderedPresentation = effectivePresentation;
         try {
-            int desiredWidth = "simple".equals(currentMode)
+            int desiredWidth = "idle".equals(effectivePresentation)
+                    ? dp(IDLE_HUD_SIZE_DP)
+                    : "simple".equals(currentMode)
                     ? dp(72)
                     : "peek".equals(effectivePresentation)
                             ? dp(34)
                             : Math.max(dp(236), dp(widthDp));
-            int desiredHeight = "simple".equals(currentMode) ? dp(72) : ViewGroupHeightWrap();
+            int desiredHeight = "idle".equals(effectivePresentation)
+                    ? dp(IDLE_HUD_SIZE_DP)
+                    : "simple".equals(currentMode) ? dp(72) : ViewGroupHeightWrap();
             WindowManager.LayoutParams lp = baseParams(desiredWidth, desiredHeight);
             if ("peek".equals(effectivePresentation)) {
                 android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -1688,42 +1699,19 @@ public class HudOverlayService extends Service {
         return buildMiniBarView();
     }
 
-    /** 待命模式精簡條：不擋畫面，直接提供「開始配送」與「首頁」。 */
+    /** 待命時以小圖示貼齊所選螢幕側邊，點擊後回到主程式。 */
     private View buildIdleView() {
         container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(dp(12), dp(10), dp(12), dp(10));
-        container.setBackground(rounded(getColor(R.color.hud_surface), 18f, getColor(R.color.hud_outline)));
+        container.setGravity(Gravity.CENTER);
+        container.setBackground(rounded(getColor(R.color.hud_surface), IDLE_HUD_SIZE_DP / 2f, getColor(R.color.hud_outline)));
+        container.setContentDescription("待命 HUD，點擊開啟熊貓跑單輔助");
+        container.setOnClickListener(view -> openMainApp());
 
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView title = new TextView(this);
-        title.setText("熊貓跑單輔助 HUD · 待命");
-        title.setTextColor(getColor(R.color.hud_text_muted));
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        header.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView openApp = new TextView(this);
-        openApp.setText("首頁");
-        openApp.setTextColor(getColor(R.color.hud_highlight));
-        openApp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        openApp.setTypeface(openApp.getTypeface(), android.graphics.Typeface.BOLD);
-        openApp.setGravity(Gravity.CENTER);
-        openApp.setPadding(dp(8), dp(3), dp(8), dp(3));
-        openApp.setBackground(rounded(getColor(R.color.hud_action), 10f, getColor(R.color.hud_action)));
-        openApp.setOnClickListener(view -> openMainApp());
-        header.addView(openApp);
-        container.addView(header);
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setPadding(0, dp(8), 0, 0);
-        startButton = hudButton("開始配送", getColor(R.color.hud_action));
-        startButton.setOnClickListener(view -> openEditor("start_delivery"));
-        actions.addView(startButton);
-        container.addView(actions);
+        android.widget.ImageView appIcon = new android.widget.ImageView(this);
+        appIcon.setImageResource(R.mipmap.ic_launcher_round);
+        appIcon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        container.addView(appIcon, new LinearLayout.LayoutParams(dp(36), dp(36)));
         attachDrag(container);
         return container;
     }

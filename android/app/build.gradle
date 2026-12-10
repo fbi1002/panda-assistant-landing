@@ -10,8 +10,8 @@ android {
         applicationId "com.deliveryassistant.app"
         minSdk 24
         targetSdk 35
-        versionCode 1202118
-        versionName "1.2.1.18"
+        versionCode 1202119
+        versionName "1.2.1.19"
     }
 
     buildTypes {
