@@ -2545,6 +2545,27 @@ export default function DeliveryDashboard() {
     };
   }, [scheduleHudCollapse, settings.hudAutoSimplifySeconds]);
 
+  /**
+   * 待機 HUD 被拖到另一側吸附時，原生會廣播 hudDockSideChanged → 同步回「HUD 靠邊」設定。
+   * 沒接這個事件的話，設定頁仍是舊側，下一份 payload（hudDockSide）一送來原生又把
+   * HUD 拉回原本那側，等於待機時的拖曳吸附失效。
+   */
+  useEffect(() => {
+    if (!isAndroidNative()) return;
+    let subscription: { remove: () => Promise<void> | void } | null = null;
+    void addHudListener('hudDockSideChanged', (data) => {
+      const side = typeof data === 'string' ? data : (data as { side?: string } | null)?.side;
+      if (side === 'left' || side === 'right') updateSettings({ hudDockSide: side });
+    })
+      .then((handle) => {
+        subscription = handle as { remove: () => Promise<void> | void };
+      })
+      .catch(() => {});
+    return () => {
+      void subscription?.remove();
+    };
+  }, [updateSettings]);
+
   useEffect(() => {
     if (!hydrated) return;
     const syncDebugFlags = () => {

@@ -1,9 +1,9 @@
 {
   "name": "delivery-assistant",
-  "version": "1.2.1.20",
+  "version": "1.2.1.21",
   "private": true,
-  "appVersion": "1.2.1.20",
-  "androidVersionCode": 1202120,
+  "appVersion": "1.2.1.21",
+  "androidVersionCode": 1202121,
   "scripts": {
     "dev": "next dev --turbopack -p 9002",
     "build": "next build",

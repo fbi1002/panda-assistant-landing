@@ -2237,8 +2237,24 @@ public class HudOverlayService extends Service {
         int maxX = Math.max(0, metrics.widthPixels - width);
         int margin = dp(28);
         if ("idle".equals(hudState)) {
-            params.x = "right".equals(hudDockSide) ? maxX : 0;
-            peekOnRight = "right".equals(hudDockSide);
+            /*
+             * 待機時也要吸附：松手就貼到「最近的那一側」（不用像跑單時貼進 28dp 才吸），
+             * 並且把側邊廣播回前端更新「HUD 靠邊」設定 —— 否則前端設定仍是舊的，
+             * 下一份 payload 一進來（L1475/L1484/L1532 都按 hudDockSide 對位）就會把
+             * HUD 拉回原本那側，使用者看到的就是「拖了又跳回去」。
+             */
+            String side = peekOnRight ? "right" : "left";
+            params.x = peekOnRight ? maxX : 0;
+            if (!side.equals(hudDockSide)) {
+                hudDockSide = side;
+                getSharedPreferences(HUD_PREFS, MODE_PRIVATE).edit()
+                        .putString(PREF_DOCK_SIDE, side)
+                        .apply();
+                Intent dockEvent = new Intent(BROADCAST_EVENT).setPackage(getPackageName());
+                dockEvent.putExtra("type", "hudDockSideChanged");
+                dockEvent.putExtra("payload", "\"" + side + "\"");
+                sendBroadcast(dockEvent);
+            }
             try {
                 windowManager.updateViewLayout(view, params);
             } catch (Exception error) {
