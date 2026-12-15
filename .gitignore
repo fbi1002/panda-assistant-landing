@@ -16,3 +16,6 @@ android/build/
 V1.0/
 /README.txt
 tsconfig.tsbuildinfo
+
+# Graphify 程式碼知識圖譜產物（本地重建，不進版控）
+graphify-out/

@@ -68,7 +68,7 @@ export const LEGACY_DEFAULT_MESSAGE_TEMPLATES: MessageTemplate[] = [
   },
 ];
 
-/** V1.2.1.20 起的預設範本：短句、重點就好；送達前提醒語氣加重，並新增「已經到了」。 */
+/** V1.2.1.20 起的預設範本：短句、重點就好；口氣一律和緩，並新增「已經到了」。 */
 export const DEFAULT_MESSAGE_TEMPLATES: MessageTemplate[] = [
   {
     id: '1',
@@ -102,14 +102,14 @@ export const DEFAULT_MESSAGE_TEMPLATES: MessageTemplate[] = [
     id: '5',
     icon: 'Bike',
     title: '送達前提醒・請準備取餐',
-    template: '單號#... 餐點馬上到！請立刻準備取餐，並注意來電，謝謝配合！',
+    template: '單號#... 餐點快到了，再麻煩您準備一下並留意來電，謝謝。',
     category: 'customer',
   },
   {
     id: '6',
     icon: 'Bell',
     title: '已經到了・請盡快取餐',
-    template: '單號#... 我已經到了，請盡快取餐，謝謝！',
+    template: '單號#... 我已經到了，再麻煩您出來取餐，謝謝。',
     category: 'customer',
   },
 ];

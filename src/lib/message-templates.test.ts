@@ -69,7 +69,7 @@ test('舊 APK 五則預設範本：原文、分類、順序（僅作遷移比對
   );
 });
 
-test('新版六則預設範本：短句、占位符都在、第 5 則語氣加重、第 6 則是「已經到了」', () => {
+test('新版六則預設範本：短句、口氣和緩、占位符都在、第 6 則是「已經到了」', () => {
   assert.equal(DEFAULT_MESSAGE_TEMPLATES.length, 6);
   assert.deepEqual(
     DEFAULT_MESSAGE_TEMPLATES.map((item) => [item.id, item.icon, item.title, item.category]),
@@ -92,12 +92,20 @@ test('新版六則預設範本：短句、占位符都在、第 5 則語氣加�
     const body = item.template.replace('單號#... ', '');
     assert.ok(body.length <= 32, `第 ${item.id} 則太長（${body.length} 字）：${body}`);
   }
-  // 第 5 則加重語氣：有驚嘆號、要求「立刻準備取餐」
-  assert.ok(byId('5').includes('！'));
-  assert.ok(byId('5').includes('立刻') || byId('5').includes('馬上'));
-  assert.ok(byId('5').includes('準備取餐'));
-  // 第 6 則就是使用者要的那句
-  assert.equal(byId('6'), '單號#... 我已經到了，請盡快取餐，謝謝！');
+  // 全體口氣和緩：不用驚嘆號、不用命令式「立刻／馬上」，並保留禮貌結尾
+  for (const item of DEFAULT_MESSAGE_TEMPLATES) {
+    assert.ok(!item.template.includes('！'), `第 ${item.id} 則不可用驚嘆號：${item.template}`);
+    assert.ok(!/立刻|馬上/.test(item.template), `第 ${item.id} 則不可命令式：${item.template}`);
+  }
+  for (const id of ['1', '3', '4', '5', '6']) {
+    assert.ok(/謝謝|協助/.test(byId(id)), `第 ${id} 則缺少禮貌結尾：${byId(id)}`);
+  }
+  // 第 5 則仍是送達前提醒（請對方準備取餐、留意來電）
+  assert.ok(byId('5').includes('準備'));
+  assert.ok(byId('5').includes('來電'));
+  // 第 6 則：已經到了
+  assert.ok(byId('6').includes('我已經到了'));
+  assert.ok(byId('6').includes('取餐'));
   // 1~5 都不能跟舊版一樣（舊版有長篇贅字）
   for (const id of ['1', '2', '3', '4', '5']) {
     assert.notEqual(byId(id), LEGACY_DEFAULT_MESSAGE_TEMPLATES.find((i) => i.id === id)!.template);
