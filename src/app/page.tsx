@@ -2794,61 +2794,6 @@ export default function DeliveryDashboard() {
       <main className="app-scroll mx-auto flex w-full max-w-2xl flex-col px-3 pb-[calc(6rem+env(safe-area-inset-bottom))]">
         {tab === 'calculator' && appState !== 'running' && (
           <>
-          <section
-            aria-label="跑單助手功能總覽"
-            className="relative mb-2 overflow-hidden rounded-2xl border border-primary/25 bg-[linear-gradient(135deg,hsl(var(--card)),hsl(var(--primary)/0.12))] p-3 shadow-[0_14px_32px_-20px_hsl(var(--primary)/0.65)]"
-          >
-            <div aria-hidden="true" className="absolute -right-8 -top-10 h-28 w-28 rounded-full bg-primary/10 blur-2xl" />
-            <div className="relative">
-              <div className="flex items-center gap-2">
-                <div className="rounded-xl bg-primary/15 p-2 text-primary">
-                  <Gauge className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[10px] font-bold tracking-[0.16em] text-primary">熊貓跑單輔助</p>
-                  <h2 className="text-sm font-black tracking-tight">讓每一單，都更有把握</h2>
-                </div>
-              </div>
-              <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-                從接單評估、跑單 HUD 到收工結算，關鍵資訊一眼掌握。
-              </p>
-              <div className="mt-2 grid grid-cols-3 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => document.getElementById('fee-input')?.focus()}
-                  className="flex min-h-[3.5rem] flex-col items-start justify-center rounded-xl border border-white/10 bg-background/55 px-2 py-1.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  <span className="flex items-center gap-1 text-[11px] font-black text-foreground">
-                    <Calculator className="h-3.5 w-3.5 text-primary" />
-                    接單評估
-                  </span>
-                  <span className="mt-0.5 text-[9px] leading-tight text-muted-foreground">報酬・法定下限</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab('settings')}
-                  className="flex min-h-[3.5rem] flex-col items-start justify-center rounded-xl border border-white/10 bg-background/55 px-2 py-1.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  <span className="flex items-center gap-1 text-[11px] font-black text-foreground">
-                    <Gauge className="h-3.5 w-3.5 text-primary" />
-                    懸浮 HUD
-                  </span>
-                  <span className="mt-0.5 text-[9px] leading-tight text-muted-foreground">跑單中快速操作</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab('history')}
-                  className="flex min-h-[3.5rem] flex-col items-start justify-center rounded-xl border border-white/10 bg-background/55 px-2 py-1.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  <span className="flex items-center gap-1 text-[11px] font-black text-foreground">
-                    <HistoryIcon className="h-3.5 w-3.5 text-primary" />
-                    戰績分析
-                  </span>
-                  <span className="mt-0.5 text-[9px] leading-tight text-muted-foreground">日・週・月・季・年</span>
-                </button>
-              </div>
-            </div>
-          </section>
           <IdlePanel
             vehicleName={getVehicleDisplayName(activeVehicle)}
             dayOrders={dayOrders}
