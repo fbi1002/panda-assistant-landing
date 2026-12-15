@@ -32,8 +32,14 @@ export const ADD_ON_COUNT_MIN = 1;
 export const ADD_ON_COUNT_MAX = 3;
 
 /** CSV 欄位一律加引號並轉義內部引號（與原始 `toCsvCell` 相同）。 */
+// 防 CSV 公式注入：以 = + @ 或 Tab/CR 開頭，或以 '-' 開頭但非單純數字者（如 -2+3），
+// 前置單引號讓 Excel/Sheets 當成純文字。數值與負數（-12.5）不受影響。
+const CSV_PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
+const isCsvFormulaLike = (text: string): boolean =>
+  /^[=+@\t\x0d]/.test(text) || (text.startsWith('-') && !CSV_PLAIN_NUMBER.test(text));
 export const toCsvCell = (value: unknown): string => {
-  const text = value === null || value === undefined ? '' : String(value);
+  const raw = value === null || value === undefined ? '' : String(value);
+  const text = isCsvFormulaLike(raw) ? `'${raw}` : raw;
   return `"${text.replace(/"/g, '""')}"`;
 };
 

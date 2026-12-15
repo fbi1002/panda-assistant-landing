@@ -346,11 +346,18 @@ export const HistoryView = ({
                 : records.filter((run) => monthKeyOfRun(run) === selectedMonthKey),
         [historyScope, records, runDateKey, selectedDateKey, monthKeyOfRun, selectedMonthKey]
     );
-    const monthSnapshotSummary = monthSnapshotRecords.reduce((acc, item) => {
-        acc.orderCount += Number(item.orderCount || 0);
-        acc.distanceKm += Number(item.distanceKm || 0);
-        return acc;
-    }, { orderCount: 0, distanceKm: 0 });
+    const monthSnapshotSummary = useMemo(
+        () =>
+            monthSnapshotRecords.reduce(
+                (acc, item) => {
+                    acc.orderCount += Number(item.orderCount || 0);
+                    acc.distanceKm += Number(item.distanceKm || 0);
+                    return acc;
+                },
+                { orderCount: 0, distanceKm: 0 }
+            ),
+        [monthSnapshotRecords]
+    );
 
     const [statsOpenSections, setStatsOpenSections] = useState<string[]>([
         'stats-settlement',

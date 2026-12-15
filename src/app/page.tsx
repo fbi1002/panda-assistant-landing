@@ -3288,7 +3288,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
       >
         <div className="flex shrink-0 items-center justify-between border-b border-border/50 px-4 py-2.5">
           <h2 className="text-base font-black">{title}</h2>
-          <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg" onClick={onClose}>
+          <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg" onClick={onClose} aria-label="關閉">
             <X className="h-4 w-4" />
           </Button>
         </div>

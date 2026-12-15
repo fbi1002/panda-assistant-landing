@@ -228,6 +228,14 @@ test('run-utils：CSV 儲存格一律加引號並轉義', () => {
   assert.equal(toCsvCell(12.5), '"12.5"');
 });
 
+test('run-utils：CSV 公式注入前置單引號（數值與負數不受影響）', () => {
+  assert.equal(toCsvCell('=1+1'), '"\'=1+1"');
+  assert.equal(toCsvCell('+886'), '"\'+886"');
+  assert.equal(toCsvCell('@SUM(A1)'), '"\'@SUM(A1)"');
+  assert.equal(toCsvCell('-2+3'), '"\'-2+3"');
+  assert.equal(toCsvCell('-12.5'), '"-12.5"');
+});
+
 test('run-utils：全形數字正規化', () => {
   assert.equal(normalizeDigitChars('１２３'), '123');
   assert.equal(normalizeDigitChars('a１b'), 'a1b');
