@@ -622,8 +622,12 @@ public class HudOverlayService extends Service {
     /** HUD v2 呈現模式：mini（44dp 超薄條）｜ drawer（展開多單整列清單）｜ peek（側邊半隱藏耳）。 */
     private String hudPresentation = "mini";
     private String renderedPresentation = null;
-    private boolean peekOnRight = true;
+    /** 靠邊側只有一個真相：hudDockSide（left／right）；側邊耳一律由它推導。 */
     private String hudDockSide = "right";
+    /** 前端上一份 payload 帶來的 hudDockSide；只有值真的變了才接受，重送的舊值忽略。 */
+    private String lastPayloadDockSide = null;
+    /** 拖曳中（超過 6dp）不讓定時 payload 的對位把 HUD 拉回去。 */
+    private boolean hudDragging = false;
     private TextView miniBadgeView;
     private TextView miniFeeView;
     private TextView miniSubView;
@@ -888,10 +892,20 @@ public class HudOverlayService extends Service {
             autoSimplified = nextAutoSimplified;
             String nextDockSide = json.optString("hudDockSide", "");
             if ("left".equals(nextDockSide) || "right".equals(nextDockSide)) {
-                hudDockSide = nextDockSide;
-                getSharedPreferences(HUD_PREFS, MODE_PRIVATE).edit()
-                        .putString(PREF_DOCK_SIDE, hudDockSide)
-                        .apply();
+                /*
+                 * 只有前端「真的改了設定」才接受。HUD 顯示時 WebView 多半在背景被凍結，
+                 * 前端會持續重送拖曳前的舊側；若照單全收，原生剛吸附好的側邊立刻被拉回，
+                 * 使用者看到的就是「收邊沒固定、忽然左邊右邊」。
+                 */
+                if (!nextDockSide.equals(lastPayloadDockSide)) {
+                    lastPayloadDockSide = nextDockSide;
+                    if (!nextDockSide.equals(hudDockSide)) {
+                        hudDockSide = nextDockSide;
+                        getSharedPreferences(HUD_PREFS, MODE_PRIVATE).edit()
+                                .putString(PREF_DOCK_SIDE, hudDockSide)
+                                .apply();
+                    }
+                }
             } else {
                 hudDockSide = getSharedPreferences(HUD_PREFS, MODE_PRIVATE)
                         .getString(PREF_DOCK_SIDE, "right");
@@ -1527,7 +1541,7 @@ public class HudOverlayService extends Service {
                 params.height = desiredHeight;
                 windowManager.updateViewLayout(overlayView, params);
             }
-            if ("idle".equals(hudState)) {
+            if ("idle".equals(hudState) && !hudDragging) {
                 android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
                 int dockX = "right".equals(hudDockSide)
                         ? Math.max(0, metrics.widthPixels - Math.max(1, params.width))
@@ -1564,7 +1578,7 @@ public class HudOverlayService extends Service {
             WindowManager.LayoutParams lp = baseParams(desiredWidth, desiredHeight);
             if ("peek".equals(effectivePresentation)) {
                 android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-                lp.x = peekOnRight ? Math.max(0, dm.widthPixels - desiredWidth) : 0;
+                lp.x = "right".equals(hudDockSide) ? Math.max(0, dm.widthPixels - desiredWidth) : 0;
             }
             windowManager.addView(overlayView, lp);
             attachDrag(overlayView);
@@ -1888,7 +1902,7 @@ public class HudOverlayService extends Service {
         bg.setColor(getColor(R.color.hud_surface));
         bg.setStroke(dp(2), getColor(R.color.hud_action));
         float r = dp(14);
-        if (peekOnRight) {
+        if ("right".equals(hudDockSide)) {
             bg.setCornerRadii(new float[]{r, r, 0, 0, 0, 0, r, r});
         } else {
             bg.setCornerRadii(new float[]{0, 0, r, r, r, r, 0, 0});
@@ -2147,6 +2161,7 @@ public class HudOverlayService extends Service {
                         int dx = (int) (event.getRawX() - touchX);
                         int dy = (int) (event.getRawY() - touchY);
                         if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) {
+                            hudDragging = true;
                             params.x = startX + dx;
                             params.y = startY + dy;
                             clampToScreen(v, params);
@@ -2160,6 +2175,7 @@ public class HudOverlayService extends Service {
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
                         // #4：放開時若靠邊就吸附（像其他懸浮視窗一樣貼齊左右邊緣）。
+                        hudDragging = false;
                         snapToEdge(v, params);
                         getSharedPreferences(HUD_PREFS, MODE_PRIVATE).edit()
                                 .putInt(PREF_X, params.x)
@@ -2191,6 +2207,7 @@ public class HudOverlayService extends Service {
                         touchX = event.getRawX();
                         touchY = event.getRawY();
                         moved = false;
+                        hudDragging = false;
                         notifyHudTouch();
                         return true;
                     case MotionEvent.ACTION_MOVE:
@@ -2198,6 +2215,7 @@ public class HudOverlayService extends Service {
                         int dy = Math.round(event.getRawY() - touchY);
                         if (!moved && Math.abs(dx) <= dp(6) && Math.abs(dy) <= dp(6)) return true;
                         moved = true;
+                        hudDragging = true;
                         params.x = startX + dx;
                         params.y = startY + dy;
                         clampToScreen(overlayView, params);
@@ -2209,6 +2227,7 @@ public class HudOverlayService extends Service {
                         return true;
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
+                        hudDragging = false;
                         if (moved) {
                             snapToEdge(overlayView, params);
                             getSharedPreferences(HUD_PREFS, MODE_PRIVATE).edit()
@@ -2233,28 +2252,16 @@ public class HudOverlayService extends Service {
     private void snapToEdge(View view, WindowManager.LayoutParams params) {
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
         int width = view.getWidth() > 0 ? view.getWidth() : dp(200);
-        peekOnRight = (params.x + width / 2) >= (metrics.widthPixels / 2);
+        boolean rightSide = (params.x + width / 2) >= (metrics.widthPixels / 2);
         int maxX = Math.max(0, metrics.widthPixels - width);
         int margin = dp(28);
+        /*
+         * 側邊一律取「放手時中心離哪邊近」：待機、跑單、側邊耳共用 hudDockSide 這一個真相。
+         * 之前跑單拖到左邊只改側邊耳旗標、不改 hudDockSide，回待機時就跳回右邊（忽然左右）。
+         */
+        applyDockSide(rightSide ? "right" : "left");
         if ("idle".equals(hudState)) {
-            /*
-             * 待機時也要吸附：松手就貼到「最近的那一側」（不用像跑單時貼進 28dp 才吸），
-             * 並且把側邊廣播回前端更新「HUD 靠邊」設定 —— 否則前端設定仍是舊的，
-             * 下一份 payload 一進來（L1475/L1484/L1532 都按 hudDockSide 對位）就會把
-             * HUD 拉回原本那側，使用者看到的就是「拖了又跳回去」。
-             */
-            String side = peekOnRight ? "right" : "left";
-            params.x = peekOnRight ? maxX : 0;
-            if (!side.equals(hudDockSide)) {
-                hudDockSide = side;
-                getSharedPreferences(HUD_PREFS, MODE_PRIVATE).edit()
-                        .putString(PREF_DOCK_SIDE, side)
-                        .apply();
-                Intent dockEvent = new Intent(BROADCAST_EVENT).setPackage(getPackageName());
-                dockEvent.putExtra("type", "hudDockSideChanged");
-                dockEvent.putExtra("payload", "\"" + side + "\"");
-                sendBroadcast(dockEvent);
-            }
+            params.x = rightSide ? maxX : 0;
             try {
                 windowManager.updateViewLayout(view, params);
             } catch (Exception error) {
@@ -2277,6 +2284,26 @@ public class HudOverlayService extends Service {
             windowManager.updateViewLayout(view, params);
         } catch (Exception ignored) {
         }
+    }
+
+    /** 記住靠邊側；只有真的變了才寫檔＋廣播前端，避免左右來回。 */
+    private void applyDockSide(String side) {
+        if (side == null || side.equals(hudDockSide)) return;
+        hudDockSide = side;
+        getSharedPreferences(HUD_PREFS, MODE_PRIVATE).edit()
+                .putString(PREF_DOCK_SIDE, side)
+                .apply();
+        Intent dockEvent = new Intent(BROADCAST_EVENT).setPackage(getPackageName());
+        dockEvent.putExtra("type", "hudDockSideChanged");
+        dockEvent.putExtra("payload", "\"" + side + "\"");
+        sendBroadcast(dockEvent);
+    }
+
+    /** 目前靠邊側（給前端啟動／回前景時對帳）。 */
+    public static String currentDockSide(Context context) {
+        String side = context.getSharedPreferences(HUD_PREFS, MODE_PRIVATE)
+                .getString(PREF_DOCK_SIDE, "right");
+        return "left".equals(side) ? "left" : "right";
     }
     /**
      * 允許把 HUD 拖到「部分出界」：只要還留 SLIVER dp 在畫面上就點得到。

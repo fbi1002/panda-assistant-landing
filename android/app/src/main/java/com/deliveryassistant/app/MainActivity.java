@@ -563,6 +563,10 @@ public class MainActivity extends AppCompatActivity {
             case "checkPermission":
                 resolveBridge(id, true, "{\"granted\":" + canDrawOverlay() + "}");
                 return;
+            case "getHudDockSide":
+                // HUD 靠邊側以原生為準（拖曳吸附時原生即時寫檔），前端啟動／回前景用來對帳。
+                resolveBridge(id, true, "{\"side\":\"" + HudOverlayService.currentDockSide(this) + "\"}");
+                return;
             case "consumeHudAction":
                 JSONObject action = HudOverlayService.consumeAction();
                 resolveBridge(id, true, action == null ? "{\"action\":\"\"}" : action.toString());

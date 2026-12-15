@@ -134,6 +134,7 @@ import {
   requestBatteryExemption,
   getEngineSnapshot,
   getHudEditorDraft,
+  getHudDockSide,
   listPendingRuns,
   ackPendingRun,
   runEngineCommand,
@@ -2456,6 +2457,12 @@ export default function DeliveryDashboard() {
       setIsBackground(!isActive);
       if (isActive) {
         void refreshHudPermission().catch(() => setHudError(true));
+        // 回前景時向原生對帳靠邊側：背景凍結期間的廣播可能漏接，避免舊設定把 HUD 拉回去。
+        void getHudDockSide()
+          .then((side) => {
+            if (side) updateSettings({ hudDockSide: side });
+          })
+          .catch(() => {});
         if (latestRunRef.current.appState === 'idle') {
           void getHudEditorDraft('start_delivery').then((draft) => {
             if (draft === null) setHudError(true);
@@ -2565,6 +2572,16 @@ export default function DeliveryDashboard() {
       void subscription?.remove();
     };
   }, [updateSettings]);
+
+  /** 啟動後向原生對帳靠邊側（native 是拖曳吸附的即時真相）。 */
+  useEffect(() => {
+    if (!hydrated || !isAndroidNative()) return;
+    void getHudDockSide()
+      .then((side) => {
+        if (side) updateSettings({ hudDockSide: side });
+      })
+      .catch(() => {});
+  }, [hydrated, updateSettings]);
 
   useEffect(() => {
     if (!hydrated) return;

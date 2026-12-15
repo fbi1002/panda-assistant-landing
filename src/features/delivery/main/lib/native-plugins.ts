@@ -251,6 +251,8 @@ export interface HudOverlayPlugin {
   /** 重置原生狀態機（回到待機）。 */
   resetEngine: () => Promise<unknown>;
   checkPermission: () => Promise<OverlayPermissionResult>;
+  /** 原生目前記住的 HUD 靠邊側（前端啟動／回前景時對帳用）。 */
+  getHudDockSide: () => Promise<{ side?: 'left' | 'right' }>;
   getDiagnostics: (options?: { limit?: number }) => Promise<HudDiagnosticsResult>;
   consumeHudAction: () => Promise<HudAction>;
   addListener: (
@@ -275,6 +277,7 @@ const browserHudOverlay: HudOverlayPlugin = {
   runEngineCommand: () => Promise.resolve(null),
   resetEngine: () => Promise.resolve(null),
   checkPermission: () => Promise.resolve({ granted: false }),
+  getHudDockSide: () => Promise.resolve({ side: 'right' as const }),
   getDiagnostics: () => Promise.resolve({}),
   consumeHudAction: () => Promise.resolve({ action: '' }),
   addListener: () => createNoopListenerHandle(),
@@ -402,6 +405,16 @@ export const getHudDiagnostics = async (
     return await getHudOverlay().getDiagnostics(options);
   } catch {
     return {};
+  }
+};
+
+/** 讀原生目前記住的 HUD 靠邊側；拿不到時回 null。 */
+export const getHudDockSide = async (): Promise<'left' | 'right' | null> => {
+  try {
+    const result = await getHudOverlay().getHudDockSide();
+    return result?.side === 'left' || result?.side === 'right' ? result.side : null;
+  } catch {
+    return null;
   }
 };
 
