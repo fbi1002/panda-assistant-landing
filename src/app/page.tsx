@@ -2721,6 +2721,24 @@ export default function DeliveryDashboard() {
   const dayOrders = todaySummary.orderCount;
   const dayTotal = todaySummary.grossIncome;
 
+  // 首次載入骨架：SSR 預渲染時 localStorage 還讀不到，若直接畫預設資料，
+  // 使用者會先看到一閃的預設費率再跳成存檔內容（dejank Pattern 1/9）。
+  // 等 hydrate 完成（下一個 effect）才畫真正介面，畫面只會出現骨架→內容一次。
+  if (!hydrated) {
+    return (
+      <div className="app-shell bg-background" aria-busy="true" aria-live="polite">
+        <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 px-4 pt-[calc(0.75rem+env(safe-area-inset-top))]">
+          <div className="h-9 w-36 animate-pulse rounded-lg bg-muted/60" />
+          <div className="h-28 animate-pulse rounded-2xl bg-muted/50" />
+          <div className="h-20 animate-pulse rounded-2xl bg-muted/40" />
+          <div className="h-20 animate-pulse rounded-2xl bg-muted/40" />
+          <div className="h-14 animate-pulse rounded-2xl bg-muted/30" />
+          <span className="sr-only">載入中…</span>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell bg-background">
       {/*
@@ -3070,7 +3088,7 @@ export default function DeliveryDashboard() {
               key={key}
               type="button"
               onClick={() => setTab(key)}
-              className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition-all duration-150 ${
+              className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition-colors duration-150 ${
                 tab === key
                   ? 'bg-primary/15 text-primary ring-1 ring-primary/40 shadow-[0_0_18px_-6px_hsl(var(--primary))]'
                   : 'text-muted-foreground/80'
