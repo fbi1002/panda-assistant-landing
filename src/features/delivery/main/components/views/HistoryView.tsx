@@ -741,61 +741,56 @@ export const HistoryView = ({
                                 <CardHeader className="p-4 pb-2">
                                     <CardTitle className="text-lg">今日戰績</CardTitle>
                                 </CardHeader>
-                                <CardContent className="grid grid-cols-2 gap-3 p-4 pt-0">
-                                    <div className="rounded-lg bg-muted p-3 text-center">
-                                        <Label className="text-xs">單數</Label>
-                                        <p className="text-2xl font-bold">{todayOrderCount}</p>
-                                    </div>
-                                    <div className="rounded-lg bg-muted p-3 text-center">
-                                        <Label className="text-sm">收入</Label>
-                                        <p className="text-2xl font-bold">${todayTotalFee.toFixed(2)}</p>
-                                    </div>
-                                    <div className="rounded-lg bg-muted p-3 text-center">
-                                        <Label className="text-xs">今日工時</Label>
-                                        <p className="text-lg font-bold">{formatDurationText(todayWorkSeconds)}</p>
-                                        {currentRunRideKm > 0 && <p className="text-[11px] text-muted-foreground">本趟 {currentRunRideKm.toFixed(1)} km</p>}
-                                    </div>
-                                    <div className="rounded-lg bg-muted p-3 text-center">
-                                        <Label className="text-xs">平均時薪</Label>
-                                        <p className="text-lg font-bold text-primary">{todayHourlyRate > 0 ? `$${todayHourlyRate.toFixed(0)}/時` : '--'}</p>
-                                        <p className="text-[11px] text-muted-foreground">
-                                            {todayMinutesPerOrder > 0 ? `平均每單 ${todayMinutesPerOrder.toFixed(0)} 分` : '尚無資料'}
+                                <CardContent className="space-y-3 p-4 pt-0">
+                                    <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-4 text-center">
+                                        <p className="text-xs text-muted-foreground">今日淨利（扣變動成本）</p>
+                                        <p className="mt-1 text-4xl font-black leading-none tabular-nums text-primary">
+                                            ${todayNetProfit.toFixed(2)}
                                         </p>
+                                        <p className="mt-2 text-xs text-muted-foreground tabular-nums">
+                                            {todayOrderCount} 單 · 收入 ${todayTotalFee.toFixed(2)} · 變動成本 ${todayVariableCost.toFixed(2)}
+                                        </p>
+                                        <p className="mt-0.5 text-[11px] text-muted-foreground">變動成本依 GPS 里程估算，僅供參考</p>
                                     </div>
-                                    <div className="rounded-lg bg-muted p-3 text-center">
-                                        <Label className="text-xs">變動成本</Label>
-                                        <p className="text-lg font-bold text-destructive">${todayVariableCost.toFixed(2)}</p>
-                                        <p className="text-[11px] text-muted-foreground">依 GPS 里程估算，僅供參考</p>
-                                    </div>
-                                    <div className="rounded-lg bg-muted p-3 text-center">
-                                        <Label className="text-xs">淨利</Label>
-                                        <p className="text-2xl font-bold text-primary">${todayNetProfit.toFixed(2)}</p>
+                                    <div className="grid grid-cols-3 gap-2 text-center">
+                                        <div className="rounded-lg border border-border/60 px-2 py-2.5">
+                                            <p className="text-[11px] text-muted-foreground">今日工時</p>
+                                            <p className="mt-0.5 text-base font-bold tabular-nums">{formatDurationText(todayWorkSeconds)}</p>
+                                            {currentRunRideKm > 0 && <p className="text-[10px] text-muted-foreground">本趟 {currentRunRideKm.toFixed(1)} km</p>}
+                                        </div>
+                                        <div className="rounded-lg border border-border/60 px-2 py-2.5">
+                                            <p className="text-[11px] text-muted-foreground">平均時薪</p>
+                                            <p className="mt-0.5 text-base font-bold tabular-nums text-primary">{todayHourlyRate > 0 ? `$${todayHourlyRate.toFixed(0)}` : '--'}</p>
+                                            <p className="text-[10px] text-muted-foreground">
+                                                {todayMinutesPerOrder > 0 ? `平均每單 ${todayMinutesPerOrder.toFixed(0)} 分` : '尚無資料'}
+                                            </p>
+                                        </div>
+                                        <div className="rounded-lg border border-border/60 px-2 py-2.5">
+                                            <p className="text-[11px] text-muted-foreground">跑單時薪</p>
+                                            <p className="mt-0.5 text-base font-bold tabular-nums">${deliveryHourly.toFixed(0)}</p>
+                                        </div>
                                     </div>
                                     {onlineSeconds > 0 && (
-                                        <>
-                                            <div className="rounded-lg bg-muted p-3 text-center">
-                                                <Label className="text-xs">閒置時間</Label>
-                                                <p className="text-lg font-bold">{formatDurationText(idleSeconds)}</p>
+                                        <div className="grid grid-cols-4 gap-2 rounded-lg bg-muted/50 px-2 py-2 text-center">
+                                            <div>
+                                                <p className="text-[10px] text-muted-foreground">上線</p>
+                                                <p className="text-sm font-semibold tabular-nums">{formatDurationText(onlineSeconds)}</p>
                                             </div>
-                                            <div className="rounded-lg bg-muted p-3 text-center">
-                                                <Label className="text-xs">上線時間</Label>
-                                                <p className="text-lg font-bold">{formatDurationText(onlineSeconds)}</p>
+                                            <div>
+                                                <p className="text-[10px] text-muted-foreground">閒置</p>
+                                                <p className="text-sm font-semibold tabular-nums">{formatDurationText(idleSeconds)}</p>
                                             </div>
-                                            <div className="rounded-lg bg-muted p-3 text-center">
-                                                <Label className="text-xs">毛收入時薪</Label>
-                                                <p className="text-lg font-bold">${effectiveHourly.toFixed(0)}/時</p>
-                                                <p className="text-[11px] text-muted-foreground">淨利 ${netHourly.toFixed(0)}/時</p>
+                                            <div>
+                                                <p className="text-[10px] text-muted-foreground">毛時薪</p>
+                                                <p className="text-sm font-semibold tabular-nums">${effectiveHourly.toFixed(0)}</p>
+                                                <p className="text-[10px] text-muted-foreground">淨 ${netHourly.toFixed(0)}</p>
                                             </div>
-                                            <div className="rounded-lg bg-muted p-3 text-center">
-                                                <Label className="text-xs">閒置率</Label>
-                                                <p className="text-lg font-bold">{idleRate.toFixed(0)}%</p>
+                                            <div>
+                                                <p className="text-[10px] text-muted-foreground">閒置率</p>
+                                                <p className="text-sm font-semibold tabular-nums">{idleRate.toFixed(0)}%</p>
                                             </div>
-                                        </>
+                                        </div>
                                     )}
-                                    <div className="rounded-lg bg-muted p-3 text-center">
-                                        <Label className="text-xs">跑單時薪</Label>
-                                        <p className="text-lg font-bold">${deliveryHourly.toFixed(0)}/時</p>
-                                    </div>
                                 </CardContent>
                             </Card>
                         </AccordionContent>
