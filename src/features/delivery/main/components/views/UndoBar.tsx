@@ -4,10 +4,10 @@ import React from 'react';
 import { Button } from '@/components/ui/button';
 import type { PendingUndoAction } from '@/features/delivery/main/types';
 import { undoSecondsLeft } from '@/features/delivery/main/lib/undo-restore';
+import { useNow } from '@/features/delivery/main/lib/use-now';
 
 export interface UndoBarProps {
   pendingUndo: PendingUndoAction | null;
-  now: number;
   onUndo: () => void;
   /** 位置由頁面決定（跑單中沒有底部導覽列，可以更貼底）。 */
   className?: string;
@@ -23,8 +23,11 @@ export interface UndoBarProps {
  * 另外原本掛在 RunningPanel 裡（只有 appState === 'running' 才渲染），
  * 取消後 appState 變 'idle' → 元件卸載 → 「8 秒內可復原」永遠看不到。
  */
-export const UndoBar = ({ pendingUndo, now, onUndo, className }: UndoBarProps) => {
+export const UndoBar = ({ pendingUndo, onUndo, className }: UndoBarProps) => {
+  // 只有倒數列顯示時才每秒跳（onUndo 期間 pendingUndo=null，計時器自動停）。
+  const realNow = useNow(!!pendingUndo);
   if (!pendingUndo) return null;
+  const now = Math.max(realNow, Date.now());
   const seconds = undoSecondsLeft(pendingUndo, now);
   const label = pendingUndo.type === 'cancel' ? '已取消跑單' : '已完成本單';
 

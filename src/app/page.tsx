@@ -124,7 +124,8 @@ import {
 } from '@/features/delivery/main/lib/run-utils';
 import { describeTimeEstimateBasis, estimateMinutesFromFee, estimateP80Minutes, estimateP90Minutes, storeTimeRatio } from '@/features/delivery/main/lib/time-estimate';
 import { COMMON_STORES, STORE_TIME_RATIO } from '@/features/delivery/main/lib/estimate-model';
-import { computeAddOnAdvice, type AddOnRoute } from '@/features/delivery/main/lib/add-on-advice';
+import { type AddOnRoute } from '@/features/delivery/main/lib/add-on-advice';
+import { AddOnAdviceCard } from '@/features/delivery/main/components/views/AddOnAdviceCard';
 import {
   addAppStateListener,
   addHudListener,
@@ -382,7 +383,6 @@ export default function DeliveryDashboard() {
   const [addOnMinutesManual, setAddOnMinutesManual] = useState(false);
   /** 靜態店家字典是否已送給原生 HUD（每趟背景期僅需送一次，避免每秒重複序列化）。 */
   const hudDictionariesSentRef = useRef(false);
-  const [now, setNow] = useState(() => Date.now());
   const [addOnDraft, setAddOnDraft] = useState<{ feeInput: string; count: number; minutes: string }>({
     // 使用者指定：夾單預設 1 單、45 元、11 分（45 元＝專法地板，11 分內都是 45）。
     feeInput: '45',
@@ -700,19 +700,14 @@ export default function DeliveryDashboard() {
   }, [appState, orders, currentLegIndex, runStartTime, runDistanceKm, distanceResetUsed, hasGpsFix, feeInput, estTimeInput, estTimeSource, batchCount]);
 
   // -------------------------------------------------------------- clock/undo
-  // 只在「有東西需要每跳秒更新」時才跑計時器：跑單中，或 undo 倒數進行中。
-  // 之前是無條件每秒 setNow，導致閒置時整個頁面（含 800+ 行的戰績頁）每秒重繪。
-  useEffect(() => {
-    if (appState !== 'running' && !pendingUndo) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [appState, pendingUndo]);
-
+  // 秒級跳動（跑單計時、復原倒數）已下放到 RunningPanel／QueueView／UndoBar／AddOnAdviceCard
+  // 各自的 useNow()，page 不再持有 now state → 跑單中不再每秒重繪整頁（3000+ 行 JSX）。
   useEffect(() => {
     if (!pendingUndo) return;
-    if (now >= pendingUndo.expiresAt) setPendingUndo(null);
-  }, [now, pendingUndo]);
+    const ms = Math.max(0, pendingUndo.expiresAt - Date.now());
+    const timer = window.setTimeout(() => setPendingUndo(null), ms);
+    return () => window.clearTimeout(timer);
+  }, [pendingUndo]);
 
   // ---------------------------------------------------------------- GPS track
   // 2026-11-16 使用者決定：取消 GPS 記錄（專法報酬不看里程，且每次跑單都會彈定位權限）。
@@ -726,7 +721,8 @@ export default function DeliveryDashboard() {
   const tipAmount = Number(tipInput || 0);
   const quotedReward = rules.excludeTipsFromReward ? Math.max(0, feeValue - tipAmount) : feeValue;
   const multiplier = calcMultiplier(quotedReward, multiplierBaseFee > 0 ? multiplierBaseFee : calcBaseCost(orderType, batchCount, rules), rules);
-  const serviceDate = taipeiDate.format(now);
+  // 服務日期只在跨日變（todayDateKey 由上面 60 秒的換日 effect 維護），不依賴秒級時鐘。
+  const serviceDate = taipeiDate.format(Date.now());
 
   const idleEval = useMemo(
     () =>
@@ -795,15 +791,15 @@ export default function DeliveryDashboard() {
   const totalPlannedFee = useMemo(() => calcPlannedFee(orders), [orders]);
   const plannedMinutes = useMemo(() => calcPlannedMinutes(orders), [orders]);
   const globalCpm = useMemo(() => calcGlobalCpm(totalPlannedFee, plannedMinutes), [totalPlannedFee, plannedMinutes]);
-  const runElapsedSeconds = appState === 'running' && runStartTime ? Math.max(0, (now - runStartTime) / 1000) : 0;
   /**
-   * 本單計時：從「這一單自己的接單時間」起算。
-   * 疊單時兩單同時接單 → 與整趟時間相同；夾單（後加）則從加單當下起算，
-   * 不能沿用整趟時間（否則第 2 單一進來就顯示跑了 30 分鐘）。
+   * 本單起算時間（疊單＝整趟起點；夾單＝該單 acceptedAt）。交給 RunningPanel 自己用 useNow 算秒數，
+   * page 不再訂閱秒級時鐘。
    */
-  const activeElapsedSeconds = appState === 'running' && activeOrder
-    ? Math.max(0, (now - (activeOrder.acceptedAt || activeOrder.startTime || runStartTime)) / 1000)
-    : 0;
+  const activeStartedAt = activeOrder
+    ? activeOrder.acceptedAt || activeOrder.startTime || runStartTime
+    : runStartTime;
+  const runElapsedSecondsLive = () =>
+    appState === 'running' && runStartTime ? Math.max(0, (Date.now() - runStartTime) / 1000) : 0;
 
   const projectedRemainingSeconds = useMemo(() => calcRemainingSeconds(orders, currentLegIndex), [orders, currentLegIndex]);
   // 專法報酬只看時間，不再計算「每公里淨利」（距離僅作 GPS 記錄）。
@@ -1731,32 +1727,7 @@ export default function DeliveryDashboard() {
       void reportEvent('outboxCommitted', `key=${runKey} orders=${outboxOrders.length}`);
     }
   }, [commitRunToHistory]);
-  /** 主頁夾單面板的即時建議（與 HUD 原生端同一套算式）。 */
-  const addOnAdvice = useMemo(
-    () =>
-      computeAddOnAdvice({
-        baseFee: totalPlannedFee,
-        plannedMinutes,
-        elapsedMinutes: runElapsedSeconds / 60,
-        addFee: parseFeeInput(addOnDraft.feeInput),
-        addMinutes: Number(addOnDraft.minutes),
-        route: addOnRoute,
-        targetPerMinute: settings.addOnTargetPerMinute,
-        dilutionTolerance: settings.addOnDilutionPercent / 100,
-        rules,
-      }),
-    [
-      totalPlannedFee,
-      plannedMinutes,
-      runElapsedSeconds,
-      addOnDraft.feeInput,
-      addOnDraft.minutes,
-      addOnRoute,
-      settings.addOnTargetPerMinute,
-      settings.addOnDilutionPercent,
-      rules,
-    ],
-  );
+  /** 主頁夾單面板的即時建議已移到 AddOnAdviceCard（自己訂閱 useNow，跟頁面解耦）。 */
   const handleAddOnConfirm = useCallback(
     (feeText: string, count: number, providedFees?: number[] | null, hudMinutes?: number, minutesManual?: boolean) => {
       const fee = parseFeeInput(feeText);
@@ -2894,8 +2865,8 @@ export default function DeliveryDashboard() {
           <RunningPanel
             currentLegIndex={currentLegIndex}
             orders={orders}
-            activeElapsedTime={activeElapsedSeconds}
-            now={now}
+            runStartTime={runStartTime}
+            activeStartedAt={activeStartedAt}
             rules={rules}
             onEditOrder={handleEditOrder}
             onDeleteOrder={handleDeleteOrder}
@@ -2909,7 +2880,6 @@ export default function DeliveryDashboard() {
             activeEstTime={activeOrder?.estTime ?? 0}
             activeEstTimeSource={normalizeEstimateSource(activeOrder?.estTimeSource)}
             completedOrders={completedOrders}
-            sharedRunElapsedSeconds={runElapsedSeconds}
             projectedRemainingSeconds={projectedRemainingSeconds}
             runLowFeeWarning={idleEval.lowFeeWarning}
             runMinExpectedFee={calcMinExpectedFee(batchCount, multiplier, orderType, rules)}
@@ -2938,7 +2908,6 @@ export default function DeliveryDashboard() {
             orders={orders}
             currentLegIndex={currentLegIndex}
             runStateRef={runStateRef}
-            now={now}
             rules={rules}
             onEditOrder={handleEditOrder}
             onDeleteOrder={handleDeleteOrder}
@@ -3082,7 +3051,6 @@ export default function DeliveryDashboard() {
       {/* 全域復原列：取消後 appState 已是 idle，所以不能掛在 RunningPanel 裡；位置置頂避免被鍵盤蓋住。 */}
       <UndoBar
         pendingUndo={pendingUndo}
-        now={now}
         onUndo={handleUndo}
       />
 
@@ -3165,22 +3133,19 @@ export default function DeliveryDashboard() {
               </p>
             </div>
 
-            {/* 加單建議 */}
-            <div
-              className={[
-                'rounded-2xl border px-3 py-2 text-[11px] leading-snug',
-                addOnAdvice.level === 'good'
-                  ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300'
-                  : addOnAdvice.level === 'warn'
-                    ? 'border-amber-400/40 bg-amber-500/10 text-amber-300'
-                    : addOnAdvice.level === 'bad'
-                      ? 'border-destructive/40 bg-destructive/10 text-destructive'
-                      : 'border-border/60 bg-muted/30 text-muted-foreground',
-              ].join(' ')}
-            >
-              <p className="font-bold tabular-nums">{addOnAdvice.summary}</p>
-              {addOnAdvice.verdict ? <p className="mt-0.5 font-semibold">{addOnAdvice.verdict}</p> : null}
-            </div>
+            {/* 加單建議（自帶秒級時鐘，不再吃 page 的 now） */}
+            <AddOnAdviceCard
+              baseFee={totalPlannedFee}
+              plannedMinutes={plannedMinutes}
+              runStartTime={runStartTime}
+              running={appState === 'running'}
+              addFee={parseFeeInput(addOnDraft.feeInput)}
+              addMinutes={Number(addOnDraft.minutes)}
+              route={addOnRoute}
+              targetPerMinute={settings.addOnTargetPerMinute}
+              dilutionTolerance={settings.addOnDilutionPercent / 100}
+              rules={rules}
+            />
 
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">單數</Label>

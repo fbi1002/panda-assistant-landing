@@ -12,12 +12,15 @@ import { ACTIVE_RATE_RULES, minimumBasicRewardForOrder, roundServiceMinutes, typ
 import { describeOrderCard } from "@/features/delivery/main/lib/order-display";
 import { describeEstimateSource, type EstimateSource } from "@/features/delivery/main/lib/estimate-source";
 import { RunFooterActions } from "@/features/delivery/main/components/views/RunFooterActions";
+import { useNow } from "@/features/delivery/main/lib/use-now";
 
 export interface RunningPanelProps {
     currentLegIndex: number;
     orders: Order[];
-    activeElapsedTime: number;
-    now?: number;
+    /** 整趟起點（epoch ms）；本元件自帶 useNow 秒級計時，page 不必每秒重繪。 */
+    runStartTime: number;
+    /** 目前這一單的起算時間（epoch ms；疊單＝runStartTime、夾單＝acceptedAt）。 */
+    activeStartedAt: number;
     rules?: RateRules;
     onEditOrder: (index: number) => void;
     onDeleteOrder: (index: number) => void;
@@ -37,7 +40,6 @@ export interface RunningPanelProps {
     /** 這分鐘數的來源；算單面必須分得出來是平台給的、歷史推的、還是我自己改的。 */
     activeEstTimeSource?: EstimateSource;
     completedOrders: Order[];
-    sharedRunElapsedSeconds: number;
     projectedRemainingSeconds: number;
     runLowFeeWarning: boolean;
     runMinExpectedFee: number;
@@ -66,8 +68,8 @@ const formatMmSs = (seconds: number) => {
 export const RunningPanel = ({
     currentLegIndex,
     orders,
-    activeElapsedTime,
-    now = Date.now(),
+    runStartTime,
+    activeStartedAt,
     rules = ACTIVE_RATE_RULES,
     onEditOrder,
     onDeleteOrder,
@@ -80,7 +82,6 @@ export const RunningPanel = ({
     activeEstTime,
     activeEstTimeSource = 'history',
     completedOrders,
-    sharedRunElapsedSeconds,
     projectedRemainingSeconds,
     runLowFeeWarning,
     runMinExpectedFee,
@@ -106,6 +107,9 @@ export const RunningPanel = ({
                 ? 'text-destructive'
                 : 'text-primary';
 
+    const now = useNow();
+    const activeElapsedTime = Math.max(0, (now - activeStartedAt) / 1000);
+    const sharedRunElapsedSeconds = Math.max(0, (now - runStartTime) / 1000);
     // 明細實證（666 筆）：最終發放 = max(預估報酬, 依實際服務時間算的金額)，跑得久才補差、跑得短不扣。
     // activeElapsedTime 的單位是「秒」，minimumBasicRewardForOrder 也吃秒，不要再乘 60。
     const legalNow = minimumBasicRewardForOrder(Math.max(0, activeElapsedTime), ACTIVE_RATE_RULES);

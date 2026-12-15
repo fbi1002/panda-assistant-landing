@@ -21,6 +21,7 @@ import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { SortablePendingOrderCard } from "@/features/delivery/main/components/SortablePendingOrderCard";
 import type { RateRules } from "@/features/delivery/main/lib/rate-rules";
 import { describeOrderCard } from "@/features/delivery/main/lib/order-display";
+import { useNow } from "@/features/delivery/main/lib/use-now";
 
 type DeliveryAppState = 'idle' | 'running' | 'summary';
 
@@ -35,8 +36,6 @@ interface QueueViewProps {
     orders?: Order[];
     currentLegIndex?: number;
     runStateRef: React.MutableRefObject<QueueRunStateSnapshot>;
-    /** 讓每張卡片用同一把時鐘算「已服務／已接單」，和主畫面一致。 */
-    now: number;
     rules: RateRules;
     onEditOrder: (index: number) => void;
     onDeleteOrder: (index: number) => void;
@@ -53,7 +52,6 @@ export const QueueView = ({
     orders: ordersProp,
     currentLegIndex: currentLegIndexProp,
     runStateRef,
-    now,
     rules,
     onEditOrder,
     onDeleteOrder,
@@ -62,6 +60,8 @@ export const QueueView = ({
     onBackToCalculator,
     targetPerMinute = 0,
 }: QueueViewProps) => {
+    // 佇列頁自帶秒級時鐘（僅 appState === 'running' 才跳），不再讓 page 每秒重繪。
+    const now = useNow(appState === 'running');
     const { toast } = useToast();
     const queueSensors = useSensors(
         useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
