@@ -202,7 +202,7 @@ public class HudOverlayService extends Service {
                 result.put("rootH", overlayView.getHeight());
                 result.put("mode", currentMode);
                 result.put("state", hudState);
-                result.put("presentation", "running".equals(hudState) ? hudPresentation : "idle");
+                result.put("presentation", effectivePresentation());
                 result.put("nextButton", rectOf(completeButton != null ? completeButton : miniActionBtn));
                 result.put("addOnButton", rectOf(addOnButton != null ? addOnButton : miniAddBtn));
                 result.put("startButton", rectOf(startButton));
@@ -313,6 +313,7 @@ public class HudOverlayService extends Service {
                 return;
             }
             hudState = "running";
+            idleExpanded = false;
             optimisticRunning = true;
             lastEngineOrders.clear();
             lastEngineOrders.addAll(snapshot.orders);
@@ -543,6 +544,7 @@ public class HudOverlayService extends Service {
                 return;
         }
         hudState = optimisticRunning ? "running" : "idle";
+        if (!optimisticRunning) idleExpanded = false;
         lastLeg = optimisticRunning && optimisticLeg >= optimisticTotal;
         try {
             displayPayload.put("hudState", hudState);
@@ -621,6 +623,8 @@ public class HudOverlayService extends Service {
     private LinearLayout metricsRow;
     /** HUD v2 呈現模式：mini（44dp 超薄條）｜ drawer（展開多單整列清單）｜ peek（側邊半隱藏耳）。 */
     private String hudPresentation = "mini";
+    /** 待機時使用者是否把側邊耳展開成超薄條（預設 false＝待機自動收邊）。 */
+    private boolean idleExpanded = false;
     private String renderedPresentation = null;
     /** 靠邊側只有一個真相：hudDockSide（left／right）；側邊耳一律由它推導。 */
     private String hudDockSide = "right";
@@ -941,7 +945,9 @@ public class HudOverlayService extends Service {
             legP80Minutes = json.optInt("legP80Minutes", legP80Minutes);
             legP90Minutes = json.optInt("legP90Minutes", legP90Minutes);
             currentMode = nextMode;
-            hudState = json.optString("hudState", hudState);
+            String prevHudState = hudState;
+        hudState = json.optString("hudState", hudState);
+        if ("running".equals(prevHudState) && "idle".equals(hudState)) idleExpanded = false;
             if (shouldCollapse && "running".equals(hudState)) {
                 hudPresentation = "mini";
             }
@@ -1254,8 +1260,12 @@ public class HudOverlayService extends Service {
     /** 更新側邊半隱藏耳朵的剩餘單數與燈號。 */
     private void updatePeekEarDisplay() {
         if (peekCountView == null) return;
-        int rem = countRemainingOrders();
-        peekCountView.setText(String.valueOf(Math.max(1, rem)));
+        if ("idle".equals(hudState)) {
+            peekCountView.setText("待機");
+        } else {
+            int rem = countRemainingOrders();
+            peekCountView.setText(String.valueOf(Math.max(1, rem)));
+        }
         if (peekDotView != null) {
             long nowMs = System.currentTimeMillis();
             boolean over = hasAnyOverQuoteOrder(nowMs);
@@ -1514,9 +1524,11 @@ public class HudOverlayService extends Service {
             return;
         }
         // 完整版待機不再縮成圓球：改收成超薄條（圓球只屬於精簡版）。
-        String effectivePresentation = "simple".equals(currentMode)
-                ? "simple"
-                : ("idle".equals(hudState) ? "mini" : hudPresentation);
+        /*
+         * 待機一律自動收邊成側邊耳（peek）；使用者在待機時點耳朵才展開成超薄條。
+         * 之前 idle 強制 mini，所以按 ⇥ 收邊沒作用、待機也永遠不會收邊。
+         */
+        String effectivePresentation = effectivePresentation();
         // 重要：只有「版型」改變（full/simple、idle/running 或 mini/drawer/peek）才重建視窗。
         // 每次狀態更新都 remove+add 的話，重建瞬間的點擊會被吞掉，
         // 實機表現就是「HUD 按了有時沒反應」。
@@ -1705,14 +1717,17 @@ public class HudOverlayService extends Service {
         addOnButton = null;
     }
 
+    /** 目前實際要畫的呈現模式：待機自動收邊（peek），除非使用者在待機時點耳朵展開（idleExpanded）。 */
+    private String effectivePresentation() {
+        if ("simple".equals(currentMode)) return "simple";
+        if ("idle".equals(hudState)) return idleExpanded ? "mini" : "peek";
+        return hudPresentation;
+    }
+
     private View buildFullView() {
         // H11：先清掉上一輪的參考，避免對已 detach 的舊按鈕 setText（無效寫入、狀態錯亂）。
         clearOverlayViewRefs();
-        if ("idle".equals(hudState)) {
-            // 完整版待機：超薄條（不再出現圓球）；圓球只留給精簡版。
-            return buildMiniBarView();
-        }
-        if ("peek".equals(hudPresentation)) {
+        if ("peek".equals(effectivePresentation())) {
             return buildPeekEarView();
         }
         if ("drawer".equals(hudPresentation)) {
@@ -1876,6 +1891,11 @@ public class HudOverlayService extends Service {
         miniPeekBtn.setGravity(Gravity.CENTER);
         miniPeekBtn.setOnClickListener(v -> {
             v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            if ("idle".equals(hudState)) {
+                idleExpanded = false;
+                showOverlay();
+                return;
+            }
             switchPresentation("peek");
         });
         LinearLayout.LayoutParams peekLp = new LinearLayout.LayoutParams(dp(30), dp(34));
@@ -1929,9 +1949,20 @@ public class HudOverlayService extends Service {
         unit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         unit.setGravity(Gravity.CENTER);
         ear.addView(unit);
+        if ("idle".equals(hudState)) {
+            peekCountView.setText("待機");
+            peekCountView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+            unit.setVisibility(View.GONE);
+        }
 
         ear.setOnClickListener(v -> {
             v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            if ("idle".equals(hudState)) {
+                // 待機的耳朵點一下 → 展開成超薄條（開單入口）；再按 ⇥ 就收回去。
+                idleExpanded = true;
+                showOverlay();
+                return;
+            }
             switchPresentation("mini");
         });
         peekRootView = ear;
