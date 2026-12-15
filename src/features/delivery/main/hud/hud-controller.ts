@@ -309,15 +309,15 @@ export const createHudActionDeduper = (windowMs: number = HUD_ACTION_DEDUPE_WIND
 };
 
 /**
- * 有效 HUD 模式：自動精簡只在使用者設定秒數且處於背景時生效；
- * 手動選「精簡」則是使用者的明確選擇，不因 expand 而還原。
+ * 有效 HUD 模式：只有使用者明確選「精簡」才是圓球版；
+ * 「完整版」永遠不變圓球（自動精簡只會讓原生端把完整面板收成超薄條）。
  */
 export const resolveEffectiveHudMode = (input: {
   mode: 'full' | 'simple';
   autoSimplified: boolean;
 }): 'full' | 'simple' => {
   if (input.mode === 'simple') return 'simple';
-  return input.autoSimplified ? 'simple' : 'full';
+  return 'full';
 };
 
 /**

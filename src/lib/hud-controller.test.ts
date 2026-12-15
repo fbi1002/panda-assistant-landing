@@ -197,9 +197,10 @@ test('deduper keeps native IDs independent from the legacy time window', () => {
   assert.equal(deduper.accept('next_leg', 5100, 'third'), false);
 });
 
-test('resolveEffectiveHudMode keeps manual simple and honours auto-simplify', () => {
+test('resolveEffectiveHudMode：精簡版才是圓球；完整版就算自動精簡也不切圓球', () => {
   assert.equal(resolveEffectiveHudMode({ mode: 'simple', autoSimplified: false }), 'simple');
-  assert.equal(resolveEffectiveHudMode({ mode: 'full', autoSimplified: true }), 'simple');
+  assert.equal(resolveEffectiveHudMode({ mode: 'simple', autoSimplified: true }), 'simple');
+  assert.equal(resolveEffectiveHudMode({ mode: 'full', autoSimplified: true }), 'full');
   assert.equal(resolveEffectiveHudMode({ mode: 'full', autoSimplified: false }), 'full');
 });
 

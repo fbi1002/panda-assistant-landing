@@ -1205,6 +1205,12 @@ public class HudOverlayService extends Service {
     /** 更新 44dp 超薄條文字與按鈕標籤。 */
     private void updateMiniBarDisplay() {
         if (miniBadgeView == null) return;
+        if ("idle".equals(hudState)) {
+            miniBadgeView.setText("待機");
+            if (miniFeeView != null) miniFeeView.setText("$--");
+            if (miniSubView != null) miniSubView.setText("點一下開單");
+            return;
+        }
         int total = Math.max(1, lastEngineOrders.isEmpty() ? optimisticTotal : lastEngineOrders.size());
         int rem = countRemainingOrders();
         miniBadgeView.setText(total > 1 ? (rem + "/" + total + "單") : "1/1單");
@@ -1493,9 +1499,10 @@ public class HudOverlayService extends Service {
             Log.w(TAG, "overlay permission missing");
             return;
         }
+        // 完整版待機不再縮成圓球：改收成超薄條（圓球只屬於精簡版）。
         String effectivePresentation = "simple".equals(currentMode)
                 ? "simple"
-                : ("idle".equals(hudState) ? "idle" : hudPresentation);
+                : ("idle".equals(hudState) ? "mini" : hudPresentation);
         // 重要：只有「版型」改變（full/simple、idle/running 或 mini/drawer/peek）才重建視窗。
         // 每次狀態更新都 remove+add 的話，重建瞬間的點擊會被吞掉，
         // 實機表現就是「HUD 按了有時沒反應」。
@@ -1688,7 +1695,8 @@ public class HudOverlayService extends Service {
         // H11：先清掉上一輪的參考，避免對已 detach 的舊按鈕 setText（無效寫入、狀態錯亂）。
         clearOverlayViewRefs();
         if ("idle".equals(hudState)) {
-            return buildIdleView();
+            // 完整版待機：超薄條（不再出現圓球）；圓球只留給精簡版。
+            return buildMiniBarView();
         }
         if ("peek".equals(hudPresentation)) {
             return buildPeekEarView();
@@ -1730,6 +1738,10 @@ public class HudOverlayService extends Service {
         infoTap.setGravity(Gravity.CENTER_VERTICAL);
         infoTap.setOnClickListener(v -> {
             v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            if ("idle".equals(hudState)) {
+                openMainApp();
+                return;
+            }
             switchPresentation("drawer");
         });
 
@@ -1855,6 +1867,12 @@ public class HudOverlayService extends Service {
         LinearLayout.LayoutParams peekLp = new LinearLayout.LayoutParams(dp(30), dp(34));
         peekLp.leftMargin = dp(2);
         container.addView(miniPeekBtn, peekLp);
+
+        if ("idle".equals(hudState)) {
+            // 待機中的超薄條只當「開單入口」：不給完成/+，避免誤觸。
+            miniActionBtn.setVisibility(View.GONE);
+            miniAddBtn.setVisibility(View.GONE);
+        }
 
         attachDrag(container);
         return container;
