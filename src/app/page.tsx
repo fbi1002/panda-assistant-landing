@@ -30,6 +30,7 @@ import {
 } from '@/features/delivery/main/lib/message-templates';
 import { resolveRestoredRunTiming } from '@/features/delivery/main/lib/run-snapshot';
 import { formatFeeInputHint, parseFeeInput } from '@/features/delivery/main/lib/fee-input';
+import { computeFeePresets } from '@/features/delivery/main/lib/fee-presets';
 import { CentsInput } from '@/features/delivery/main/components/CentsInput';
 import { buildUndoRestore } from '@/features/delivery/main/lib/undo-restore';
 import { normalizeEstimateSource, nextSourceOnTypedInput, type EstimateSource } from '@/features/delivery/main/lib/estimate-source';
@@ -877,6 +878,13 @@ export default function DeliveryDashboard() {
     },
     [patchData]
   );
+
+  // 套用新版五則建議範本（畫面端已做兩段確認）；只覆蓋 messageTemplates 一個欄位。
+  const handleResetMessageTemplates = useCallback(() => {
+    patchData(() => ({
+      messageTemplates: DEFAULT_MESSAGE_TEMPLATES.map((item) => ({ ...item })),
+    }));
+  }, [patchData]);
 
   const refreshHudPermission = useCallback(async () => {
     if (!isAndroidNative()) return;
@@ -2724,6 +2732,9 @@ export default function DeliveryDashboard() {
     () => summarizeDay(data.history as Run[], todayDateKey),
     [data.history, todayDateKey]
   );
+  // 金額快捷 chips：依本機歷史（30 天，樣本不足 15 筆改看 90 天）統計前 4 名；
+  // 只讀 data.history，任何新增／編輯／刪除單都會自動重算。
+  const feePresets = useMemo(() => computeFeePresets(data.history).presets, [data.history]);
   const dayOrders = todaySummary.orderCount;
   const dayTotal = todaySummary.grossIncome;
 
@@ -2826,6 +2837,7 @@ export default function DeliveryDashboard() {
             setFeeInput={handleFeeInputChange}
             feeHint={feeInput.includes('.') ? '' : formatFeeInputHint(feeValue)}
             feeValue={feeValue}
+            feePresets={feePresets}
             estTimeInput={estTimeInput}
             setEstTimeInput={handleEstTimeInputChange}
             estTimeSource={estTimeSource}
@@ -2934,6 +2946,7 @@ export default function DeliveryDashboard() {
             onCreateTemplate={handleCreateMessageTemplate}
             onUpdateTemplate={handleUpdateMessageTemplate}
             onDeleteTemplate={handleDeleteMessageTemplate}
+            onResetTemplates={handleResetMessageTemplates}
           />
         )}
 

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
-import { Eraser, Rocket } from 'lucide-react';
+import { Eraser, Rocket, X } from 'lucide-react';
 import { CentsInput } from '@/features/delivery/main/components/CentsInput';
 import { describeEstimateSource, type EstimateSource } from '@/features/delivery/main/lib/estimate-source';
 interface IdleEvalConfig {
@@ -32,6 +32,8 @@ export interface IdlePanelProps {
     feeHint?: string;
     /** 解析後的金額（元）；沒給就用 Number(feeInput) 的舊行為。 */
     feeValue?: number;
+    /** 常用金額快捷（元，由小到大）；由 page 依本機歷史統計後傳入。 */
+    feePresets?: number[];
     estTimeInput: string;
     setEstTimeInput: (value: string) => void;
     /**
@@ -82,6 +84,7 @@ export const IdlePanel = ({
     setFeeInput,
     feeHint,
     feeValue,
+    feePresets,
     estTimeInput,
     setEstTimeInput,
     estTimeSource,
@@ -178,25 +181,35 @@ export const IdlePanel = ({
                     */}
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5">
                         <div className="relative">
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-lg font-black text-foreground/60">$</span>
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-2xl font-black text-foreground/60">$</span>
                             <CentsInput
                                 id="fee-input"
                                 type="tel"
                                 inputMode="numeric"
-                                className="h-12 rounded-[1.15rem] border-input bg-background pl-8 pr-3 text-[1.5rem] font-black tracking-tight shadow-none outdoor-boost outdoor-kpi"
+                                className="h-14 rounded-[1.15rem] border-input bg-background pl-9 pr-11 text-[1.9rem] font-black tracking-tight shadow-none outdoor-boost outdoor-kpi"
                                 value={feeInput}
                                 onValueChange={setFeeInput}
-                                placeholder="預估金額"
+                                placeholder="金額"
                                 autoFocus
                             />
+                            {feeInput ? (
+                                <button
+                                    type="button"
+                                    aria-label="清空金額"
+                                    onClick={() => setFeeInput('')}
+                                    className="absolute right-1.5 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-foreground/50 transition-colors hover:bg-destructive/15 hover:text-destructive"
+                                >
+                                    <X className="h-5 w-5" />
+                                </button>
+                            ) : null}
                         </div>
-                        <div className="flex h-12 shrink-0 items-center gap-1 rounded-[1.15rem] border border-input bg-background px-2">
+                        <div className="flex h-14 shrink-0 items-center gap-1 rounded-[1.15rem] border border-input bg-background px-2">
                             <Label htmlFor="est-minutes" className="text-[10px] font-semibold text-muted-foreground">預估</Label>
                             <Input
                                 id="est-minutes"
                                 type="tel"
                                 inputMode="numeric"
-                                className="h-9 w-11 rounded-lg border-input bg-background px-0 text-center text-base font-black text-foreground shadow-none focus-visible:ring-0"
+                                className="h-11 w-16 rounded-lg border-input bg-background px-0 text-center text-lg font-black text-foreground shadow-none focus-visible:ring-0"
                                 value={estTimeInput}
                                 onChange={(event) => setEstTimeInput(event.target.value.replace(/[^\d]/g, '').slice(0, 3))}
                                 placeholder="20"
@@ -204,6 +217,25 @@ export const IdlePanel = ({
                             <span className="text-[10px] font-semibold text-muted-foreground">分</span>
                         </div>
                     </div>
+                    {feePresets && feePresets.length > 0 ? (
+                        <div className="flex items-center gap-1.5" role="group" aria-label="常用金額">
+                            {feePresets.map((preset) => {
+                                const cents = String(Math.round(preset * 100));
+                                const active = feeInput === cents;
+                                return (
+                                    <Button
+                                        key={preset}
+                                        type="button"
+                                        variant={active ? 'default' : 'outline'}
+                                        className="h-11 flex-1 rounded-xl px-0 text-base font-black tabular-nums"
+                                        onClick={() => setFeeInput(cents)}
+                                    >
+                                        {preset}
+                                    </Button>
+                                );
+                            })}
+                        </div>
+                    ) : null}
                     {feeHint ? (
                         <p className="mt-1 text-right text-[11px] font-semibold text-brand">{feeHint}</p>
                     ) : null}

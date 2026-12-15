@@ -9,6 +9,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_MESSAGE_TEMPLATES,
+  LEGACY_DEFAULT_MESSAGE_TEMPLATES,
+  isLegacyDefaultTemplates,
   normalizeTemplate,
   resolveMessageTemplates,
   resolveTemplateText,
@@ -48,7 +50,26 @@ test('多個占位符：有單號時全部代入，留白時全部移除', () =>
   assert.equal(resolveTemplateText(twice, ''), '第一段\n第二段');
 });
 
-test('舊 APK 五則預設範本：原文、分類、順序', () => {
+test('舊 APK 五則預設範本：原文、分類、順序（僅作遷移比對基準）', () => {
+  assert.equal(LEGACY_DEFAULT_MESSAGE_TEMPLATES.length, 5);
+  assert.deepEqual(
+    LEGACY_DEFAULT_MESSAGE_TEMPLATES.map((item) => [item.id, item.icon, item.title, item.category]),
+    [
+      ['1', 'HelpCircle', '詢問是否上樓', 'customer'],
+      ['2', 'Rocket', '取餐完成・3分鐘抵達', 'customer'],
+      ['3', 'ClipboardList', '平台回報・客戶失聯', 'platform'],
+      ['4', 'MapPin', '已放指定位置通知', 'customer'],
+      ['5', 'Bike', '送達前提醒接聽', 'customer'],
+    ]
+  );
+  assert.equal(LEGACY_DEFAULT_MESSAGE_TEMPLATES[0].template, '單號#... 請問需要送上樓嗎?');
+  assert.equal(
+    LEGACY_DEFAULT_MESSAGE_TEMPLATES[2].template,
+    '單號#... 已依規定等候並多次聯繫未果, 請協助處理, 謝謝'
+  );
+});
+
+test('新版五則預設範本：口氣和緩、上樓含「請事先告知」、單號占位符都在', () => {
   assert.equal(DEFAULT_MESSAGE_TEMPLATES.length, 5);
   assert.deepEqual(
     DEFAULT_MESSAGE_TEMPLATES.map((item) => [item.id, item.icon, item.title, item.category]),
@@ -60,14 +81,44 @@ test('舊 APK 五則預設範本：原文、分類、順序', () => {
       ['5', 'Bike', '送達前提醒接聽', 'customer'],
     ]
   );
-  assert.equal(DEFAULT_MESSAGE_TEMPLATES[0].template, '單號#... 請問需要送上樓嗎?');
-  assert.equal(
-    DEFAULT_MESSAGE_TEMPLATES[2].template,
-    '單號#... 已依規定等候並多次聯繫未果, 請協助處理, 謝謝'
-  );
-  // 客戶 4 則、平台 1 則
-  assert.equal(DEFAULT_MESSAGE_TEMPLATES.filter((item) => item.category === 'customer').length, 4);
-  assert.equal(DEFAULT_MESSAGE_TEMPLATES.filter((item) => item.category === 'platform').length, 1);
+  for (const item of DEFAULT_MESSAGE_TEMPLATES) {
+    assert.ok(item.template.startsWith('單號#... '), `第 ${item.id} 則缺占位符`);
+  }
+  assert.ok(DEFAULT_MESSAGE_TEMPLATES[0].template.includes('請事先告知'));
+  // 新版每一則都不能跟舊版一樣（第 3 則平台回報除外，維持原文）
+  for (const id of ['1', '2', '4', '5']) {
+    const n = DEFAULT_MESSAGE_TEMPLATES.find((i) => i.id === id)!;
+    const o = LEGACY_DEFAULT_MESSAGE_TEMPLATES.find((i) => i.id === id)!;
+    assert.notEqual(n.template, o.template, `第 ${id} 則應該已改寫`);
+  }
+  // 新版 2 號不再有舊版長篇贅字
+  assert.ok(!DEFAULT_MESSAGE_TEMPLATES[1].template.includes('莫大的鼓舞'));
+});
+
+test('遷移：手機裡還是舊版五則預設 → 自動換成新版', () => {
+  const upgraded = resolveMessageTemplates(LEGACY_DEFAULT_MESSAGE_TEMPLATES, undefined);
+  assert.equal(upgraded[0].template, DEFAULT_MESSAGE_TEMPLATES[0].template);
+  assert.notEqual(upgraded[1].template, LEGACY_DEFAULT_MESSAGE_TEMPLATES[1].template);
+  // 結果不是共用常數
+  upgraded[0].title = '改';
+  assert.equal(DEFAULT_MESSAGE_TEMPLATES[0].title, '詢問是否上樓');
+});
+
+test('遷移：舊版預設放在 legacy 來源也一樣會換新', () => {
+  const upgraded = resolveMessageTemplates(undefined, LEGACY_DEFAULT_MESSAGE_TEMPLATES);
+  assert.equal(upgraded[1].template, DEFAULT_MESSAGE_TEMPLATES[1].template);
+});
+
+test('遷移：使用者改過任一句（自訂）→ 不覆蓋', () => {
+  const edited = LEGACY_DEFAULT_MESSAGE_TEMPLATES.map((item) => ({ ...item }));
+  edited[1].template = '我的短版：到了';
+  const kept = resolveMessageTemplates(edited, undefined);
+  assert.equal(kept[1].template, '我的短版：到了');
+  assert.equal(isLegacyDefaultTemplates(edited), false);
+  // 刪掉一則也不算整組沿用
+  const trimmed = LEGACY_DEFAULT_MESSAGE_TEMPLATES.slice(0, 4);
+  assert.equal(isLegacyDefaultTemplates(trimmed), false);
+  assert.equal(resolveMessageTemplates(trimmed, undefined).length, 4);
 });
 
 test('遷移：目前資料有陣列就沿用（含空陣列，不補預設）', () => {

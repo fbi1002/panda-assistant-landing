@@ -42,6 +42,8 @@ export interface MessagesViewProps {
   onCreateTemplate: (draft: MessageTemplateDraft) => void;
   onUpdateTemplate: (id: string, draft: MessageTemplateDraft) => void;
   onDeleteTemplate: (id: string) => void;
+  /** 選填：把範本整組換回新版五則建議（自訂會被覆蓋，呼叫端負責寫回資料）。 */
+  onResetTemplates?: () => void;
 }
 
 const previewOf = (text: string, limit = 46) => {
@@ -64,11 +66,13 @@ export const MessagesView = ({
   onCreateTemplate,
   onUpdateTemplate,
   onDeleteTemplate,
+  onResetTemplates,
 }: MessagesViewProps) => {
   const { toast } = useToast();
   const [editing, setEditing] = useState<{ mode: 'new' | 'edit'; id?: string } | null>(null);
   const [draft, setDraft] = useState<MessageTemplateDraft>({ title: '', template: '', category: 'customer' });
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
 
   const customerTemplates = useMemo(() => templates.filter((item) => item.category === 'customer'), [templates]);
   const platformTemplates = useMemo(() => templates.filter((item) => item.category === 'platform'), [templates]);
@@ -227,6 +231,24 @@ export const MessagesView = ({
             <Plus className="mr-1 h-4 w-4" />
             新增範本
           </Button>
+          {onResetTemplates && (
+            <Button
+              variant={confirmReset ? 'destructive' : 'outline'}
+              className="h-10 w-full text-xs font-semibold"
+              onClick={() => {
+                if (!confirmReset) {
+                  setConfirmReset(true);
+                  window.setTimeout(() => setConfirmReset(false), 4000);
+                  return;
+                }
+                setConfirmReset(false);
+                onResetTemplates();
+                toast({ title: '已套用新版建議範本', description: '五則範本已換成新版文字。' });
+              }}
+            >
+              {confirmReset ? '再按一次：覆蓋成新版五則（自訂會消失）' : '套用新版建議範本'}
+            </Button>
+          )}
         </CardContent>
       </Card>
 

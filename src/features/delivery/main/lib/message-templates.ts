@@ -9,8 +9,11 @@ import type { MessageTemplate } from '../types';
  */
 export const MESSAGE_PLACEHOLDER = '單號#...';
 
-/** 舊 APK 的五則預設範本（順序、圖示、標題、分類、原文都照舊）。 */
-export const DEFAULT_MESSAGE_TEMPLATES: MessageTemplate[] = [
+/**
+ * V1.2.1.19 以前的五則預設範本（順序、圖示、標題、分類、原文都照舊）。
+ * 只留作「使用者是否還沿用舊預設」的比對基準，不再當成畫面預設。
+ */
+export const LEGACY_DEFAULT_MESSAGE_TEMPLATES: MessageTemplate[] = [
   {
     id: '1',
     icon: 'HelpCircle',
@@ -64,6 +67,57 @@ export const DEFAULT_MESSAGE_TEMPLATES: MessageTemplate[] = [
     category: 'customer',
   },
 ];
+
+/** V1.2.1.20 起的新預設範本：口氣和緩、重點短；上樓改成請客戶事先告知。 */
+export const DEFAULT_MESSAGE_TEMPLATES: MessageTemplate[] = [
+  {
+    id: '1',
+    icon: 'HelpCircle',
+    title: '詢問是否上樓',
+    template: '單號#... 您好，餐點到了，請問需要送上樓嗎？如果需要，請事先告知樓層與是否有電梯；不方便上樓也完全沒關係，跟我說一聲就好，謝謝您。',
+    category: 'customer',
+  },
+  {
+    id: '2',
+    icon: 'Rocket',
+    title: '取餐完成・3分鐘抵達',
+    template: '單號#... 您好，餐點已取到，約 3 分鐘後抵達，再麻煩您留意一下，謝謝您。',
+    category: 'customer',
+  },
+  {
+    id: '3',
+    icon: 'ClipboardList',
+    title: '平台回報・客戶失聯',
+    template: '單號#... 已依規定等候並多次聯繫未果, 請協助處理, 謝謝',
+    category: 'platform',
+  },
+  {
+    id: '4',
+    icon: 'MapPin',
+    title: '已放指定位置通知',
+    template: '單號#... 您好，餐點已依您的指示放在指定位置，再麻煩您盡快取用，謝謝您。',
+    category: 'customer',
+  },
+  {
+    id: '5',
+    icon: 'Bike',
+    title: '送達前提醒接聽',
+    template: '單號#... 您好，我是外送夥伴，餐點即將抵達，請留意訊息或稍後的來電，謝謝您。',
+    category: 'customer',
+  },
+];
+
+/**
+ * 使用者手機裡的範本是否仍是舊版預設（內容比對，不計標題／圖示）。
+ * 只有「整組五則內文都跟舊預設一樣」才算，改過任何一句就當自訂保留。
+ */
+export function isLegacyDefaultTemplates(list: MessageTemplate[]): boolean {
+  if (list.length !== LEGACY_DEFAULT_MESSAGE_TEMPLATES.length) return false;
+  return LEGACY_DEFAULT_MESSAGE_TEMPLATES.every((legacy) => {
+    const hit = list.find((item) => item.id === legacy.id);
+    return !!hit && hit.template === legacy.template;
+  });
+}
 
 const PLACEHOLDER_TOKEN = /單號#\.\.\.\s*\n?/g;
 
@@ -120,10 +174,19 @@ export function resolveMessageTemplates(saved: unknown, legacy: unknown): Messag
   };
 
   const fromSaved = pick(saved);
-  if (fromSaved !== null) return fromSaved;
+  if (fromSaved !== null) {
+    // 還整組沿用舊版預設（沒自訂過）→ 換成新版預設；有改過任何一句就原樣保留。
+    return isLegacyDefaultTemplates(fromSaved)
+      ? DEFAULT_MESSAGE_TEMPLATES.map((item) => ({ ...item }))
+      : fromSaved;
+  }
 
   const fromLegacy = pick(legacy);
-  if (fromLegacy !== null) return fromLegacy;
+  if (fromLegacy !== null) {
+    return isLegacyDefaultTemplates(fromLegacy)
+      ? DEFAULT_MESSAGE_TEMPLATES.map((item) => ({ ...item }))
+      : fromLegacy;
+  }
 
   return DEFAULT_MESSAGE_TEMPLATES.map((item) => ({ ...item }));
 }
