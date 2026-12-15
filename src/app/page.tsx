@@ -10,7 +10,19 @@ import { Bike, Calculator, ClipboardList, Gauge, History as HistoryIcon, Message
 import { IdlePanel } from '@/features/delivery/main/components/views/IdlePanel';
 import { RunningPanel } from '@/features/delivery/main/components/views/RunningPanel';
 import { QueueView } from '@/features/delivery/main/components/QueueView';
-import { HistoryView } from '@/features/delivery/main/components/views/HistoryView';
+import dynamic from 'next/dynamic';
+
+// 戰績頁（約 1400 行）只有切到「戰績」分頁才需要，改成動態載入以縮小首屏 JS 與啟動解析時間。
+const HistoryView = dynamic(
+  () =>
+    import('@/features/delivery/main/components/views/HistoryView').then((m) => m.HistoryView),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="py-16 text-center text-sm text-muted-foreground">載入戰績中…</div>
+    ),
+  }
+);
 import { SettingsView } from '@/features/delivery/main/components/views/SettingsView';
 import { VehicleMaintenanceView } from '@/features/delivery/main/components/views/VehicleMaintenanceView';
 import { OfferSummary } from '@/features/delivery/main/components/views/OfferSummary';
