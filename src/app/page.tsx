@@ -479,7 +479,7 @@ export default function DeliveryDashboard() {
       // 訊息範本遷移：
       //   1. panda_data_v28.messageTemplates 有陣列就沿用（含使用者刪到空陣列）。
       //   2. 沒有欄位才依序往回找舊 key（v27～v22）裡的同名欄位。
-      //   3. 都找不到（真正的新安裝）才補五則預設，且只在這次補一次。
+      //   3. 都找不到（真正的新安裝）才補新版預設，且只在這次補一次。
       const legacyTemplates = (() => {
         for (const key of LEGACY_AGE_KEYS) {
           const raw = readJson<{ messageTemplates?: unknown }>(key);
@@ -879,7 +879,7 @@ export default function DeliveryDashboard() {
     [patchData]
   );
 
-  // 套用新版五則建議範本（畫面端已做兩段確認）；只覆蓋 messageTemplates 一個欄位。
+  // 套用新版六則建議範本（畫面端已做兩段確認）；只覆蓋 messageTemplates 一個欄位。
   const handleResetMessageTemplates = useCallback(() => {
     patchData(() => ({
       messageTemplates: DEFAULT_MESSAGE_TEMPLATES.map((item) => ({ ...item })),

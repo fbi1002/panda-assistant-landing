@@ -68,41 +68,48 @@ export const LEGACY_DEFAULT_MESSAGE_TEMPLATES: MessageTemplate[] = [
   },
 ];
 
-/** V1.2.1.20 起的新預設範本：口氣和緩、重點短；上樓改成請客戶事先告知。 */
+/** V1.2.1.20 起的預設範本：短句、重點就好；送達前提醒語氣加重，並新增「已經到了」。 */
 export const DEFAULT_MESSAGE_TEMPLATES: MessageTemplate[] = [
   {
     id: '1',
     icon: 'HelpCircle',
     title: '詢問是否上樓',
-    template: '單號#... 您好，餐點到了，請問需要送上樓嗎？如果需要，請事先告知樓層與是否有電梯；不方便上樓也完全沒關係，跟我說一聲就好，謝謝您。',
+    template: '單號#... 餐點到了，請問要送上樓嗎？要的話請先告知樓層，謝謝。',
     category: 'customer',
   },
   {
     id: '2',
     icon: 'Rocket',
     title: '取餐完成・3分鐘抵達',
-    template: '單號#... 您好，餐點已取到，約 3 分鐘後抵達，再麻煩您留意一下，謝謝您。',
+    template: '單號#... 餐點已取到，約 3 分鐘到，請留意。',
     category: 'customer',
   },
   {
     id: '3',
     icon: 'ClipboardList',
     title: '平台回報・客戶失聯',
-    template: '單號#... 已依規定等候並多次聯繫未果, 請協助處理, 謝謝',
+    template: '單號#... 已等候並多次聯繫未果，請協助處理，謝謝',
     category: 'platform',
   },
   {
     id: '4',
     icon: 'MapPin',
     title: '已放指定位置通知',
-    template: '單號#... 您好，餐點已依您的指示放在指定位置，再麻煩您盡快取用，謝謝您。',
+    template: '單號#... 餐點已放在指定位置，請盡快取用，謝謝。',
     category: 'customer',
   },
   {
     id: '5',
     icon: 'Bike',
-    title: '送達前提醒接聽',
-    template: '單號#... 您好，我是外送夥伴，餐點即將抵達，請留意訊息或稍後的來電，謝謝您。',
+    title: '送達前提醒・請準備取餐',
+    template: '單號#... 餐點馬上到！請立刻準備取餐，並注意來電，謝謝配合！',
+    category: 'customer',
+  },
+  {
+    id: '6',
+    icon: 'Bell',
+    title: '已經到了・請盡快取餐',
+    template: '單號#... 我已經到了，請盡快取餐，謝謝！',
     category: 'customer',
   },
 ];

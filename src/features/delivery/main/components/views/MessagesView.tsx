@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
+  Bell,
   Bike,
   ClipboardList,
   Copy,
@@ -22,6 +23,7 @@ import type { MessageTemplate } from '@/features/delivery/main/types';
 import { resolveTemplateText } from '@/features/delivery/main/lib/message-templates';
 
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  Bell,
   HelpCircle,
   Rocket,
   ClipboardList,
@@ -42,7 +44,7 @@ export interface MessagesViewProps {
   onCreateTemplate: (draft: MessageTemplateDraft) => void;
   onUpdateTemplate: (id: string, draft: MessageTemplateDraft) => void;
   onDeleteTemplate: (id: string) => void;
-  /** 選填：把範本整組換回新版五則建議（自訂會被覆蓋，呼叫端負責寫回資料）。 */
+  /** 選填：把範本整組換回新版六則建議（自訂會被覆蓋，呼叫端負責寫回資料）。 */
   onResetTemplates?: () => void;
 }
 
@@ -243,10 +245,10 @@ export const MessagesView = ({
                 }
                 setConfirmReset(false);
                 onResetTemplates();
-                toast({ title: '已套用新版建議範本', description: '五則範本已換成新版文字。' });
+                toast({ title: '已套用新版建議範本', description: '六則範本已換成新版文字。' });
               }}
             >
-              {confirmReset ? '再按一次：覆蓋成新版五則（自訂會消失）' : '套用新版建議範本'}
+              {confirmReset ? '再按一次：覆蓋成新版六則（自訂會消失）' : '套用新版建議範本'}
             </Button>
           )}
         </CardContent>
