@@ -579,11 +579,24 @@ export default function DeliveryDashboard() {
   }, []);
 
   // ------------------------------------------------------------------ persist
+  // 記住上一次「已成功寫入」的 data 參考：saveStatus 切回 idle 時不再對同一份 data 重複寫碟。
+  const lastSavedDataRef = useRef<PersistedData | null>(null);
   useEffect(() => {
     if (!hydrated) return;
     dataRef.current = data;
-    const ok = writeJson(DATA_KEY, data);
-    if (ok) {
+    // 關鍵資料零延遲：跑單收尾（pendingFinalize）或待對帳 ack 存在時，必須立刻同步落盤。
+    const critical =
+      pendingFinalizeRef.current !== null || pendingAckRunKeysRef.current.length > 0;
+    // 同一份 data 僅因 saveStatus 切換而重跑（非 error）：跳過重複寫入。
+    if (!critical && saveStatus !== 'error' && lastSavedDataRef.current === data) return;
+
+    const persistNow = () => {
+      const ok = writeJson(DATA_KEY, dataRef.current);
+      if (!ok) {
+        setSaveStatus('error');
+        return;
+      }
+      lastSavedDataRef.current = dataRef.current;
       if (saveStatus === 'error') setSaveStatus('idle');
       if (pendingAckRunKeysRef.current.length > 0) {
         const keysToAck = pendingAckRunKeysRef.current.splice(0);
@@ -604,10 +617,37 @@ export default function DeliveryDashboard() {
       } else if (saveStatus === 'saving') {
         setSaveStatus('idle');
       }
-    } else if (saveStatus !== 'error') {
-      setSaveStatus('error');
+    };
+
+    if (critical) {
+      persistNow();
+      return;
     }
+    // 一般狀態變更：300ms 防抖後寫入，降低 WebView 主執行緒高頻寫碟開銷。
+    const timer = window.setTimeout(persistNow, 300);
+    return () => window.clearTimeout(timer);
   }, [data, hydrated, saveStatus]);
+
+  // 切背景／關頁防遺失：data 與上次成功寫入不同時立即 flush。
+  useEffect(() => {
+    if (!hydrated) return;
+    const flushIfDirty = () => {
+      if (dataRef.current && dataRef.current !== lastSavedDataRef.current) {
+        if (writeJson(DATA_KEY, dataRef.current)) {
+          lastSavedDataRef.current = dataRef.current;
+        }
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) flushIfDirty();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', flushIfDirty);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', flushIfDirty);
+    };
+  }, [hydrated]);
 
   // 台北時區跨午夜自動換日 + 自動將過往日期歸檔到 dailySnapshots。
   useEffect(() => {
