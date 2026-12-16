@@ -73,4 +73,19 @@ for (const file of ['index.html', '404.html']) {
   injected += 1;
 }
 
+// 防呆驗證：兩份 HTML 都必須已注入 native-bridge.js，缺一即失敗（V1.2.1.25 教訓：
+// HUD 完全不見的主因就是 assets 內的 HTML 沒有這支 script）。
+for (const file of ['index.html', '404.html']) {
+  const target = path.join(ASSETS_DIR, file);
+  if (!fs.existsSync(target)) {
+    console.error(`[android-sync][FAIL] 缺少 ${file}，無法確認 native-bridge.js 注入`);
+    process.exit(1);
+  }
+  if (!fs.readFileSync(target, 'utf8').includes('native-bridge.js')) {
+    console.error(`[android-sync][FAIL] ${file} 未包含 native-bridge.js，同步中止`);
+    process.exit(1);
+  }
+}
+
 console.log(`[android-sync] 複製 ${copied} 個檔案，注入 bridge 到 ${injected} 個 HTML，輸出 ${ASSETS_DIR}`);
+console.log('[android-sync] 防呆驗證通過：index.html 與 404.html 均已注入 native-bridge.js');
