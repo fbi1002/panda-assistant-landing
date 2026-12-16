@@ -9,10 +9,19 @@ import { Bike, Calculator, ClipboardList, Gauge, History as HistoryIcon, Message
 
 import { IdlePanel } from '@/features/delivery/main/components/views/IdlePanel';
 import { RunningPanel } from '@/features/delivery/main/components/views/RunningPanel';
-import { QueueView } from '@/features/delivery/main/components/QueueView';
 import dynamic from 'next/dynamic';
+import type { MessageTemplateDraft } from '@/features/delivery/main/components/views/MessagesView';
 
-// 戰績頁（約 1400 行）只有切到「戰績」分頁才需要，改成動態載入以縮小首屏 JS 與啟動解析時間。
+// 非首屏分頁與除錯面板改為動態載入，避免啟動時就解析 dnd-kit 與次要分頁，大幅縮小首屏 JS。
+const QueueView = dynamic(
+  () => import('@/features/delivery/main/components/QueueView').then((m) => m.QueueView),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="py-16 text-center text-sm text-muted-foreground">載入送單清單中…</div>
+    ),
+  }
+);
 const HistoryView = dynamic(
   () =>
     import('@/features/delivery/main/components/views/HistoryView').then((m) => m.HistoryView),
@@ -23,8 +32,42 @@ const HistoryView = dynamic(
     ),
   }
 );
-import { SettingsView } from '@/features/delivery/main/components/views/SettingsView';
-import { VehicleMaintenanceView } from '@/features/delivery/main/components/views/VehicleMaintenanceView';
+const SettingsView = dynamic(
+  () =>
+    import('@/features/delivery/main/components/views/SettingsView').then((m) => m.SettingsView),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="py-16 text-center text-sm text-muted-foreground">載入設定中…</div>
+    ),
+  }
+);
+const VehicleMaintenanceView = dynamic(
+  () =>
+    import('@/features/delivery/main/components/views/VehicleMaintenanceView').then(
+      (m) => m.VehicleMaintenanceView
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="py-16 text-center text-sm text-muted-foreground">載入車輛保養中…</div>
+    ),
+  }
+);
+const MessagesView = dynamic(
+  () =>
+    import('@/features/delivery/main/components/views/MessagesView').then((m) => m.MessagesView),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="py-16 text-center text-sm text-muted-foreground">載入訊息範本中…</div>
+    ),
+  }
+);
+const HudDebugPanel = dynamic(
+  () => import('@/features/delivery/main/hud/HudDebugPanel').then((m) => m.HudDebugPanel),
+  { ssr: false }
+);
 import { OfferSummary } from '@/features/delivery/main/components/views/OfferSummary';
 import { UndoBar } from '@/features/delivery/main/components/views/UndoBar';
 
@@ -35,7 +78,6 @@ import {
   RUN_SNAPSHOT_KEY,
   RUN_SNAPSHOT_MAX_AGE_MS,
 } from '@/features/delivery/main/lib/storage-keys';
-import { MessagesView, type MessageTemplateDraft } from '@/features/delivery/main/components/views/MessagesView';
 import {
   DEFAULT_MESSAGE_TEMPLATES,
   resolveMessageTemplates,
@@ -91,7 +133,6 @@ import {
   parseHudAction,
   shouldScheduleAutoSimplify,
 } from '@/features/delivery/main/hud/hud-controller';
-import { HudDebugPanel } from '@/features/delivery/main/hud/HudDebugPanel';
 import {
   calcGlobalCpm,
   calcPlannedFee,
@@ -2481,7 +2522,7 @@ export default function DeliveryDashboard() {
     return () => {
       void listener.then((handle) => handle.remove());
     };
-  }, [adoptEngineSnapshot, applyHudEditorDraft, drainPendingEngineRuns, refreshHudPermission]);
+  }, [adoptEngineSnapshot, applyHudEditorDraft, drainPendingEngineRuns, refreshHudPermission, updateSettings]);
 
   useEffect(() => {
     const enabled = shouldScheduleAutoSimplify({
@@ -3233,22 +3274,24 @@ export default function DeliveryDashboard() {
         </Modal>
       )}
 
-      <HudDebugPanel
-        visible={hudDebugVisible}
-        onClose={() => setHudDebugVisible(false)}
-        native={isAndroidNative()}
-        enabled={settings.hudEnabled}
-        mode={hudMode}
-        autoSimplified={hudAutoSimplified}
-        accepted={hudDiagnostics.accepted}
-        dropped={hudDiagnostics.dropped}
-        lastRaw={hudDiagnostics.lastRaw}
-        lastIntent={hudDiagnostics.lastIntent}
-        rulesVersion={rules.version}
-        hudSizeDp={hudLayout}
-        appState={appState}
-        onForceRefresh={() => setHudAutoSimplified(false)}
-      />
+      {hudDebugVisible && (
+        <HudDebugPanel
+          visible={hudDebugVisible}
+          onClose={() => setHudDebugVisible(false)}
+          native={isAndroidNative()}
+          enabled={settings.hudEnabled}
+          mode={hudMode}
+          autoSimplified={hudAutoSimplified}
+          accepted={hudDiagnostics.accepted}
+          dropped={hudDiagnostics.dropped}
+          lastRaw={hudDiagnostics.lastRaw}
+          lastIntent={hudDiagnostics.lastIntent}
+          rulesVersion={rules.version}
+          hudSizeDp={hudLayout}
+          appState={appState}
+          onForceRefresh={() => setHudAutoSimplified(false)}
+        />
+      )}
     </div>
   );
 }
