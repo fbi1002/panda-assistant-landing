@@ -2421,6 +2421,11 @@ export default function DeliveryDashboard() {
     });
   }, [appState, batchCount, estTimeInput, estTimeSource, feeInput, hydrated]);
 
+  // 金額快捷 chips：依本機歷史（30 天，樣本不足 15 筆改看 90 天）統計前 4 名；
+  // 只讀 data.history，任何新增／編輯／刪除單都會自動重算。
+  // 同時經 HUD payload（feePresets）同步原生開單編輯器：自學習全平台共用一組。
+  const feePresets = useMemo(() => computeFeePresets(data.history).presets, [data.history]);
+
   useEffect(() => {
     if (!hydrated || !isAndroidNative()) return;
     // A1（2026-11-16 使用者選定）：HUD 只在「離開主頁」時出現。
@@ -2440,6 +2445,8 @@ export default function DeliveryDashboard() {
     const seedWithDicts: HudPayloadSeed = {
       ...hudSeedBase,
       hudPayloadSeq: hudSeqRef.current,
+      // 自學習常用金額：隨每次 updateHud 同步，HUD 開單編輯器快捷鍵永遠是最新排名。
+      feePresets: [...feePresets],
       ...(includeDictionaries
         ? {
             commonStores: [...COMMON_STORES],
@@ -2455,7 +2462,7 @@ export default function DeliveryDashboard() {
     void updateHud(buildHudUpdatePayload(seedWithDicts, hudDisplay))
       .then(() => setHudError(false))
       .catch(() => setHudError(true));
-  }, [hydrated, hudDisplay, hudPermission, settings.hudEnabled, hudSeedBase, isBackground]);
+  }, [hydrated, hudDisplay, hudPermission, settings.hudEnabled, hudSeedBase, feePresets, isBackground]);
 
   // Read one action per interval so the next action sees the committed React state.
   handleHudActionRef.current = handleHudAction;
@@ -2834,9 +2841,6 @@ export default function DeliveryDashboard() {
     () => summarizeDay(data.history as Run[], todayDateKey),
     [data.history, todayDateKey]
   );
-  // 金額快捷 chips：依本機歷史（30 天，樣本不足 15 筆改看 90 天）統計前 4 名；
-  // 只讀 data.history，任何新增／編輯／刪除單都會自動重算。
-  const feePresets = useMemo(() => computeFeePresets(data.history).presets, [data.history]);
   const dayOrders = todaySummary.orderCount;
   const dayTotal = todaySummary.grossIncome;
 

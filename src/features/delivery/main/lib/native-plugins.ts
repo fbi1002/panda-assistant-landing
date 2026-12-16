@@ -130,6 +130,8 @@ export interface HudBasePayload {
   commonStores?: string[];
   storeRatios?: Record<string, number>;
   storeSamples?: Record<string, number>;
+  /** 自學習常用金額（前 4 名，隨 payload 同步；原生 HUD 開單編輯器快捷按鍵用）。 */
+  feePresets?: number[];
   targetPerMinute?: number;
   addOnTargetPerMinute?: number;
   hudOpacityPercent?: number;
@@ -581,6 +583,8 @@ export interface HudPayloadSeed {
   commonStores?: string[];
   storeRatios?: Record<string, number>;
   storeSamples?: Record<string, number>;
+  /** 自學習常用金額（前 4 名，隨 payload 同步；原生 HUD 開單編輯器快捷按鍵用）。 */
+  feePresets?: number[];
   targetPerMinute?: number;
   addOnTargetPerMinute?: number;
   hudOpacityPercent?: number;

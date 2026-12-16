@@ -677,6 +677,8 @@ public class HudOverlayService extends Service {
     private String[] commonStores = new String[0];
     private org.json.JSONObject storeRatios = new org.json.JSONObject();
     private org.json.JSONObject storeSamples = new org.json.JSONObject();
+    /** 前端自學習常用金額（前 4 名，隨 payload 同步；HUD 開單編輯器快捷按鍵用）。 */
+    private double[] feePresets = new double[0];
     private double addOnStoreRatio = 1d;
     /** 程式化改寫文字（預填）時不要觸發遮罩，否則 45 → 0.45。 */
     private boolean feeLock = false;
@@ -928,6 +930,14 @@ public class HudOverlayService extends Service {
                 String[] parsedStores = new String[stores.length()];
                 for (int i = 0; i < stores.length(); i += 1) parsedStores[i] = stores.optString(i, "");
                 commonStores = parsedStores;
+            }
+            org.json.JSONArray feePresetsArr = json.optJSONArray("feePresets");
+            if (feePresetsArr != null) {
+                double[] parsedFeePresets = new double[feePresetsArr.length()];
+                for (int i = 0; i < feePresetsArr.length(); i += 1) {
+                    parsedFeePresets[i] = feePresetsArr.optDouble(i, 0d);
+                }
+                feePresets = parsedFeePresets;
             }
             org.json.JSONObject ratios = json.optJSONObject("storeRatios");
             if (ratios != null) storeRatios = ratios;
@@ -2730,6 +2740,31 @@ public class HudOverlayService extends Service {
         centsHint.setTypeface(centsHint.getTypeface(), android.graphics.Typeface.BOLD);
         centsHint.setVisibility(View.GONE);
         panel.addView(centsHint);
+        /*
+         * 自學習常用金額快捷列（前端 feePresets 同步前 4 名，WORKORDER-HM-20261216-02）：
+         * 點一下直接代入金額欄；下方 fee 的 TextWatcher 會自動重算預估分鐘，
+         * 小數金額（含「.」）會讓分換算提示自動隱藏，不影響既有計算邏輯。
+         */
+        if (feePresets.length > 0) {
+            LinearLayout presetRow = new LinearLayout(this);
+            presetRow.setOrientation(LinearLayout.HORIZONTAL);
+            presetRow.setPadding(0, dp(4), 0, 0);
+            for (int i = 0; i < Math.min(4, feePresets.length); i += 1) {
+                final double preset = feePresets[i];
+                if (preset <= 0) continue;
+                Button presetButton = hudButton(String.format(java.util.Locale.US, "$%.2f", preset), getColor(R.color.hud_secondary));
+                presetButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                LinearLayout.LayoutParams presetParams = (LinearLayout.LayoutParams) presetButton.getLayoutParams();
+                presetParams.height = dp(36);
+                presetButton.setLayoutParams(presetParams);
+                presetButton.setOnClickListener(view -> {
+                    fee.setText(String.format(java.util.Locale.US, "%.2f", preset));
+                    fee.setSelection(fee.getText().length());
+                });
+                presetRow.addView(presetButton);
+            }
+            panel.addView(presetRow);
+        }
         final Runnable updateCentsHint = () -> {
             String rawFee = fee.getText().toString();
             double value = parseFeeText(rawFee);
