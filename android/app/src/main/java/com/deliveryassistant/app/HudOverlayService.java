@@ -958,7 +958,7 @@ public class HudOverlayService extends Service {
             String prevHudState = hudState;
         hudState = json.optString("hudState", hudState);
         if ("running".equals(prevHudState) && "idle".equals(hudState)) idleExpanded = false;
-            if (shouldCollapse && "running".equals(hudState)) {
+            if (shouldCollapse && "running".equals(hudState) && "drawer".equals(hudPresentation)) {
                 hudPresentation = "mini";
             }
             sizePercent = json.optInt("hudSizePercent", sizePercent);
@@ -1553,7 +1553,7 @@ public class HudOverlayService extends Service {
                     : "simple".equals(currentMode)
                     ? dp(72)
                     : "peek".equals(effectivePresentation)
-                            ? dp(34)
+                            ? dp(48)
                             : Math.max(dp(236), dp(widthDp));
             int desiredHeight = "idle".equals(effectivePresentation)
                     ? dp(IDLE_HUD_SIZE_DP)
@@ -1592,7 +1592,7 @@ public class HudOverlayService extends Service {
                     : "simple".equals(currentMode)
                     ? dp(72)
                     : "peek".equals(effectivePresentation)
-                            ? dp(34)
+                            ? dp(48)
                             : Math.max(dp(236), dp(widthDp));
             int desiredHeight = "idle".equals(effectivePresentation)
                     ? dp(IDLE_HUD_SIZE_DP)
@@ -1922,16 +1922,17 @@ public class HudOverlayService extends Service {
         return container;
     }
 
-    /** HUD v2 方案 B：靠邊半隱藏側邊耳朵（僅 34dp 寬，幾乎零遮擋地圖，單擊彈回超薄條）。 */
+    /** HUD v2 方案 B：靠邊半隱藏側邊耳朵（僅 48dp 寬，幾乎零遮擋地圖，單擊彈回超薄條）。 */
     private View buildPeekEarView() {
         LinearLayout ear = new LinearLayout(this);
         ear.setOrientation(LinearLayout.VERTICAL);
         ear.setGravity(Gravity.CENTER);
-        ear.setPadding(dp(4), dp(10), dp(4), dp(10));
+        ear.setPadding(dp(6), dp(14), dp(6), dp(14));
+        ear.setMinimumHeight(dp(68));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(getColor(R.color.hud_surface));
         bg.setStroke(dp(2), getColor(R.color.hud_action));
-        float r = dp(14);
+        float r = dp(18);
         if ("right".equals(hudDockSide)) {
             bg.setCornerRadii(new float[]{r, r, 0, 0, 0, 0, r, r});
         } else {
@@ -1941,14 +1942,14 @@ public class HudOverlayService extends Service {
 
         peekDotView = new View(this);
         peekDotView.setBackground(rounded(getColor(R.color.hud_ok), 99f, getColor(R.color.hud_ok)));
-        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(8), dp(8));
-        dotLp.bottomMargin = dp(4);
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(10), dp(10));
+        dotLp.bottomMargin = dp(6);
         ear.addView(peekDotView, dotLp);
 
         peekCountView = new TextView(this);
         peekCountView.setText(String.valueOf(Math.max(1, countRemainingOrders())));
         peekCountView.setTextColor(Color.WHITE);
-        peekCountView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        peekCountView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         peekCountView.setTypeface(peekCountView.getTypeface(), android.graphics.Typeface.BOLD);
         peekCountView.setGravity(Gravity.CENTER);
         ear.addView(peekCountView);
@@ -1956,12 +1957,12 @@ public class HudOverlayService extends Service {
         TextView unit = new TextView(this);
         unit.setText("單");
         unit.setTextColor(getColor(R.color.hud_text_muted));
-        unit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        unit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         unit.setGravity(Gravity.CENTER);
         ear.addView(unit);
         if ("idle".equals(hudState)) {
             peekCountView.setText("待機");
-            peekCountView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+            peekCountView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             unit.setVisibility(View.GONE);
         }
 
