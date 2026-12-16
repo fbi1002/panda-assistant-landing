@@ -7,12 +7,19 @@ export const FEE_PRESET_FLOOR = 45;
 export const FEE_PRESET_CEILING = 2000;
 /** 常用金額不足時顯示的後備四檔（元）。 */
 export const FALLBACK_FEE_PRESETS = [45, 60, 80, 100] as const;
-/** 取樣視窗（天）：先看 30 天，樣本不足 15 筆才拉長到 90 天。 */
+/** 取樣視窗（天）：保留近 90 天內樣本並依新舊分層加權。 */
 export const FEE_PRESET_WINDOWS = [30, 90] as const;
-/** 視窗內至少要這麼多單才採用；不足就走後備。 */
-export const FEE_PRESET_MIN_SAMPLES = 15;
+/** 視窗內只要有有效樣本就立即補位自學習，不再苦等 15 筆。 */
+export const FEE_PRESET_MIN_SAMPLES = 1;
 /** 顯示幾顆 chip。 */
 export const FEE_PRESET_COUNT = 4;
+
+/** 近期加權倍率：越新的報價權重越高，平台調價時可快速自適應。 */
+export function recencyWeight(daysAgo: number): number {
+  if (daysAgo <= 7) return 3;
+  if (daysAgo <= 30) return 1.5;
+  return 1;
+}
 
 export interface FeePresetResult {
   /** 由小到大的金額（元），含後備補位。 */
@@ -58,14 +65,14 @@ export function isPlausibleOrderFee(fee: number): boolean {
 }
 
 /**
- * 從本機歷史算出金額快捷 chips。
+ * 從本機歷史算出金額快捷 chips（精準至小數點後兩位、支援即時補位與近期加權）。
  *
- * 規則（與設計報告 §六 一致）：
- * 1. 只看最近 30 天內的單；樣本 < 15 筆 → 拉長到 90 天；再不足 → 後備 45/60/80/100。
- * 2. 剔除 < 45 或 > 2000 的異常值。
- * 3. 四捨五入到 1 元 → 計數 → 取前 4 名（同票金額小的優先）。
- * 4. 不足 4 名用後備補（去重）。
- * 5. 最後金額由小到大排序，位置固定。
+ * 規則：
+ * 1. 取最近 90 天內的有效逐單金額（剔除 < 45 或 > 2000 的異常值）。
+ * 2. 以整數「分」（Math.round(fee * 100)）作為計數與去重鍵，保留小數點後兩位且避免浮點誤差。
+ * 3. 近期加權：近 7 天 ×3、8–30 天 ×1.5、31–90 天 ×1；依加權總分取前 4 名（同分金額小的優先）。
+ * 4. 只要有 1 筆有效樣本就立即進榜；不足 4 名以後備 45/60/80/100（分制去重）補齊。
+ * 5. 最後轉回元（最多兩位小數）由小到大排序，位置固定。
  *
  * 純函式：同樣輸入永遠同樣輸出，不讀 localStorage、不看時鐘（now 可注入）。
  */
@@ -85,48 +92,47 @@ export function computeFeePresets(
   });
   if (todayNo === null) return fallback();
 
-  let picked: number[] = [];
-  let usedWindow = 0;
-  for (const windowDays of FEE_PRESET_WINDOWS) {
-    const samples: number[] = [];
-    for (const run of runs) {
-      if (!run) continue;
-      const key = resolveHistoryRunDateKey(run as Run | OldRun);
-      const dayNo = dayNumber(key);
-      if (dayNo === null) continue;
-      const diff = todayNo - dayNo;
-      if (diff < 0 || diff > windowDays) continue;
-      for (const fee of extractOrderFees(run)) {
-        if (isPlausibleOrderFee(fee)) samples.push(Math.round(fee));
-      }
-    }
-    if (samples.length >= FEE_PRESET_MIN_SAMPLES) {
-      picked = samples;
-      usedWindow = windowDays;
-      break;
+  const maxWindowDays = FEE_PRESET_WINDOWS[FEE_PRESET_WINDOWS.length - 1];
+  const scores = new Map<number, number>();
+  let sampleCount = 0;
+  let maxObservedDiff = 0;
+
+  for (const run of runs) {
+    if (!run) continue;
+    const key = resolveHistoryRunDateKey(run as Run | OldRun);
+    const dayNo = dayNumber(key);
+    if (dayNo === null) continue;
+    const diff = todayNo - dayNo;
+    if (diff < 0 || diff > maxWindowDays) continue;
+    const weight = recencyWeight(diff);
+    for (const fee of extractOrderFees(run)) {
+      if (!isPlausibleOrderFee(fee)) continue;
+      const cents = Math.round(fee * 100);
+      scores.set(cents, (scores.get(cents) ?? 0) + weight);
+      sampleCount += 1;
+      if (diff > maxObservedDiff) maxObservedDiff = diff;
     }
   }
 
-  if (picked.length === 0) return fallback();
+  if (sampleCount < FEE_PRESET_MIN_SAMPLES) return fallback();
 
-  const counts = new Map<number, number>();
-  for (const fee of picked) counts.set(fee, (counts.get(fee) ?? 0) + 1);
-  const ranked = [...counts.entries()]
+  const rankedCents = [...scores.entries()]
     .sort((a, b) => b[1] - a[1] || a[0] - b[0])
     .slice(0, FEE_PRESET_COUNT)
-    .map(([fee]) => fee);
+    .map(([cents]) => cents);
 
-  const presets = [...ranked];
+  const presetCents = [...rankedCents];
   for (const back of FALLBACK_FEE_PRESETS) {
-    if (presets.length >= FEE_PRESET_COUNT) break;
-    if (!presets.includes(back)) presets.push(back);
+    if (presetCents.length >= FEE_PRESET_COUNT) break;
+    const backCents = Math.round(back * 100);
+    if (!presetCents.includes(backCents)) presetCents.push(backCents);
   }
-  presets.sort((a, b) => a - b);
+  presetCents.sort((a, b) => a - b);
 
   return {
-    presets,
-    sampleCount: picked.length,
-    windowDays: usedWindow,
+    presets: presetCents.map((cents) => Number((cents / 100).toFixed(2))),
+    sampleCount,
+    windowDays: maxObservedDiff <= FEE_PRESET_WINDOWS[0] ? FEE_PRESET_WINDOWS[0] : maxWindowDays,
     source: 'history',
   };
 }

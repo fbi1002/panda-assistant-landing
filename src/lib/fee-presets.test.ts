@@ -39,10 +39,50 @@ test('完全沒有歷史 → 後備 45/60/80/100，由小到大', () => {
   assert.deepEqual(computeFeePresets(undefined, NOW).presets, [45, 60, 80, 100]);
 });
 
-test('樣本不足 15 筆 → 走後備，不硬用 2 筆的雜訊', () => {
-  const r = computeFeePresets([mkRun(1, 60), mkRun(2, 60), mkRun(3, 70)], NOW);
-  assert.equal(r.source, 'fallback');
-  assert.deepEqual(r.presets, [45, 60, 80, 100]);
+test('少量有效樣本（不滿 15 筆）即刻進榜自學習，不足 4 顆以後備補位', () => {
+  const r = computeFeePresets([mkRun(1, 52.99), mkRun(2, 52.99), mkRun(3, 71.5)], NOW);
+  assert.equal(r.source, 'history');
+  assert.equal(r.sampleCount, 3);
+  assert.equal(r.windowDays, 30);
+  assert.deepEqual(r.presets, [45, 52.99, 60, 71.5]);
+});
+
+test('小數點後兩位精準進榜且不被四捨五入合併（分制防浮點誤差）', () => {
+  const runs = [
+    mkRun(1, 48.92),
+    mkRun(1, 48.92000000000001),
+    mkRun(2, 49.01),
+    mkRun(2, 49.01),
+    mkRun(3, 52.99),
+    mkRun(4, 61.13),
+    mkRun(5, 88.88),
+  ];
+  const r = computeFeePresets(runs, NOW);
+  assert.equal(r.source, 'history');
+  assert.deepEqual(r.presets, [48.92, 49.01, 52.99, 61.13]);
+});
+
+test('近期加權：近 7 天新報價（×3）可超越 40 天前舊報價（×1）', () => {
+  const runs = [
+    // 40 天前出現 4 次（總分 4×1 = 4）
+    mkRun(40, 70),
+    mkRun(41, 70),
+    mkRun(42, 70),
+    mkRun(43, 70),
+    // 近 7 天各出現 2 次（總分 2×3 = 6）
+    mkRun(1, 48.92),
+    mkRun(2, 48.92),
+    mkRun(1, 52.99),
+    mkRun(2, 52.99),
+    mkRun(1, 57.06),
+    mkRun(2, 57.06),
+    mkRun(1, 61.13),
+    mkRun(2, 61.13),
+  ];
+  const r = computeFeePresets(runs, NOW);
+  assert.equal(r.source, 'history');
+  assert.equal(r.windowDays, 90);
+  assert.deepEqual(r.presets, [48.92, 52.99, 57.06, 61.13]);
 });
 
 test('15 筆以上取前 4 名、由小到大，60 元最常出現會進榜', () => {
@@ -93,17 +133,19 @@ test('90 天以前的舊單不計入', () => {
   assert.ok(!r.presets.includes(110));
 });
 
-test('有 breakdown 的疊單 → 逐單金額各自取樣', () => {
-  const run = mkRun(1, 122, {
+test('有 breakdown 的疊單 → 逐單小數金額各自取樣並即時進榜', () => {
+  const run = mkRun(1, 122.45, {
     orderCount: 2,
     breakdown: [
-      { fee: 60, duration: 300, cpm: 12 },
-      { fee: 62, duration: 300, cpm: 12.4 },
+      { fee: 60.2, duration: 300, cpm: 12 },
+      { fee: 62.25, duration: 300, cpm: 12.45 },
     ] as Run['breakdown'],
   });
   const fees = extractOrderFees(run);
-  assert.deepEqual(fees.map((f) => Math.round(f)), [60, 62]);
-  assert.equal(computeFeePresets([run], NOW).source, 'fallback');
+  assert.deepEqual(fees, [60.2, 62.25]);
+  const r = computeFeePresets([run], NOW);
+  assert.equal(r.source, 'history');
+  assert.deepEqual(r.presets, [45, 60, 60.2, 62.25]);
 });
 
 test('沒有 breakdown 的舊紀錄 → 整趟金額分給單數', () => {
