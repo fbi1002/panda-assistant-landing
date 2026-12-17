@@ -5,6 +5,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CentsInput } from "@/features/delivery/main/components/CentsInput";
+import { HistoryAnalyticsCard } from './HistoryAnalyticsCard';
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -740,6 +741,8 @@ export const HistoryView = ({
                             </Card>
                         </AccordionContent>
                     </AccordionItem>
+
+                    <HistoryAnalyticsCard runs={displayedRuns} />
 
                     <AccordionItem value="stats-today" className="rounded-xl border border-border/70 bg-card/20 px-3">
                         <AccordionTrigger className="py-2 text-sm font-semibold hover:no-underline">今日統計</AccordionTrigger>

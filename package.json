@@ -11,6 +11,7 @@
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
     "test:hud": "tsx --test src/lib/*.test.ts",
     "check:encoding": "node scripts/check-encoding.mjs",
+    "mirror:src": "node scripts/mirror-src-to-gd.mjs",
     "check:version": "node scripts/verify-version.mjs",
     "sync:sw-version": "node scripts/sync-sw-version.mjs"
   },
