@@ -133,7 +133,7 @@ export const IdlePanel = ({
     const allowedMinutes = targetPerMinute > 0 ? parsedFee / targetPerMinute : 0;
 
     return (
-        <div className="flex h-full min-h-0 flex-col gap-1.5">
+        <div className="flex min-h-full flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2 px-1 text-[11px] font-semibold text-muted-foreground">
                 <span>
                     今日 <b className="text-foreground">{dayOrders}</b> 單 · <b className="text-foreground">${dayTotal.toFixed(0)}</b>
@@ -332,7 +332,7 @@ export const IdlePanel = ({
 
             {children}
 
-            <div className="mt-auto grid grid-cols-[auto_1fr] items-center gap-2 rounded-[1.15rem] border border-primary/20 bg-background/95 px-2 py-2 shadow-[0_-4px_20px_rgba(0,0,0,0.16)]">
+            <div className="sticky bottom-[calc(3.7rem+env(safe-area-inset-bottom))] z-20 mt-auto grid grid-cols-[auto_1fr] items-center gap-2 rounded-[1.15rem] border border-primary/20 bg-background px-2 py-2 shadow-[0_-4px_20px_rgba(0,0,0,0.16)]">
                 <Button
                     variant="ghost"
                     size="icon"

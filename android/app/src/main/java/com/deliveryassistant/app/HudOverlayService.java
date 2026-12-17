@@ -228,9 +228,22 @@ public class HudOverlayService extends Service {
             }
             if (editorView != null) {
                 result.put("editorOpen", true);
-                result.put("editorKey4", rectOf(editorKey4Btn));
-                result.put("editorKey5", rectOf(editorKey5Btn));
                 result.put("editorConfirm", rectOf(editorConfirmBtn));
+                result.put("editorPrevPage", rectOf(editorPrevPageBtn));
+                result.put("editorNextPage", rectOf(editorNextPageBtn));
+                result.put("editorPage", editorPresetPage + 1);
+                result.put("editorPageCount", editorPresetPageCount);
+                if (!editorPresetButtons.isEmpty()) {
+                    org.json.JSONArray presetArr = new org.json.JSONArray();
+                    for (int i = 0; i < editorPresetButtons.size(); i += 1) {
+                        org.json.JSONObject rect = rectOf(editorPresetButtons.get(i));
+                        if (rect == null) continue;
+                        rect.put("index", i);
+                        rect.put("text", editorPresetButtons.get(i).getText().toString());
+                        presetArr.put(rect);
+                    }
+                    result.put("editorPresets", presetArr);
+                }
             }
             Log.i("HUD_BOUNDS", result.toString());
         } catch (Exception error) {
@@ -747,9 +760,14 @@ public class HudOverlayService extends Service {
     private int editorPrefillCount = 1;
 
     private View editorView;
-    private Button editorKey4Btn;
-    private Button editorKey5Btn;
     private Button editorConfirmBtn;
+    private Button editorPrevPageBtn;
+    private Button editorNextPageBtn;
+    /** 快選金額目前頁面（0 起算）；每次開面板歸零。 */
+    private int editorPresetPage = 0;
+    private int editorPresetPageCount = 1;
+    /** 目前頁面上的快選金額按鈕（dumpBounds 自動化用）。 */
+    private final java.util.List<Button> editorPresetButtons = new java.util.ArrayList<>();
     private String pendingActionKind = "";
 
     @Override
@@ -1648,7 +1666,15 @@ public class HudOverlayService extends Service {
                 lp.x = "right".equals(hudDockSide) ? Math.max(0, dm.widthPixels - desiredWidth) : 0;
             }
             windowManager.addView(overlayView, lp);
-            attachDrag(overlayView);
+            attachDrag(overlayView, "peek".equals(effectivePresentation) ? () -> {
+                // 小耳朵雙擊（單點無動作）→ 展開 44dp 超薄條；超過 touchSlop 的拖曳不會觸發。
+                if ("idle".equals(hudState)) {
+                    idleExpanded = true;
+                    showOverlay();
+                    return;
+                }
+                switchPresentation("mini");
+            } : null);
             mainHandler.removeCallbacks(overlayHealthCheck);
             mainHandler.postDelayed(overlayHealthCheck, 3000);
             // 浮窗顯示期間定期叫醒 JS：背景 WebView 的計時器會被節流，
@@ -1824,7 +1850,8 @@ public class HudOverlayService extends Service {
         infoTap.setOnClickListener(v -> {
             v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
             if ("idle".equals(hudState)) {
-                openMainApp();
+                // idle 尚未開單 → 直接叫出金額編輯器（與「▶ 開始」同 mode：start），不跳回主程式。
+                openEditor("start");
                 return;
             }
             switchPresentation("drawer");
@@ -2021,16 +2048,7 @@ public class HudOverlayService extends Service {
             unit.setVisibility(View.GONE);
         }
 
-        ear.setOnClickListener(v -> {
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
-            if ("idle".equals(hudState)) {
-                // 待機的耳朵點一下 → 展開成超薄條（開單入口）；再按 ⇥ 就收回去。
-                idleExpanded = true;
-                showOverlay();
-                return;
-            }
-            switchPresentation("mini");
-        });
+        // 小耳朵單點不再有任何動作；雙擊才展開成 44dp 超薄條（雙擊由 attachDrag 的 GestureDetector 觸發）。
         peekRootView = ear;
         container = ear;
         return ear;
@@ -2237,17 +2255,51 @@ public class HudOverlayService extends Service {
     }
 
     private void attachDrag(View view) {
+        attachDrag(view, null);
+    }
+
+    /** 拖曳觸控＋選用雙擊回呼；拖曳超過 touchSlop 後放手絕不觸發點擊／雙擊。 */
+    private void attachDrag(View view, final Runnable onDoubleTap) {
         view.setOnTouchListener(new View.OnTouchListener() {
             private int startX;
             private int startY;
             private float touchX;
             private float touchY;
+            private boolean moved;
+            private android.view.GestureDetector gestureDetector;
+
+            private void ensureGestureDetector() {
+                if (onDoubleTap == null || gestureDetector != null) return;
+                gestureDetector = new android.view.GestureDetector(HudOverlayService.this,
+                        new android.view.GestureDetector.SimpleOnGestureListener() {
+                            @Override
+                            public boolean onDoubleTap(MotionEvent e) {
+                                return true; // 允許後續 onDoubleTapEvent
+                            }
+
+                            @Override
+                            public boolean onDoubleTapEvent(MotionEvent e) {
+                                // 第二下放開、且這串觸控沒拖曳過 → 才算雙擊（拖曳絕不觸發）。
+                                if (e.getActionMasked() == MotionEvent.ACTION_UP && !moved) {
+                                    onDoubleTap.run();
+                                }
+                                return true;
+                            }
+                        });
+            }
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
                 WindowManager.LayoutParams params = (WindowManager.LayoutParams) v.getLayoutParams();
-                switch (event.getActionMasked()) {
+                int action = event.getActionMasked();
+                boolean isUpOrCancel = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL;
+                if (onDoubleTap != null && !isUpOrCancel) {
+                    ensureGestureDetector();
+                    gestureDetector.onTouchEvent(event);
+                }
+                switch (action) {
                     case MotionEvent.ACTION_DOWN:
+                        moved = false;
                         startX = params.x;
                         startY = params.y;
                         touchX = event.getRawX();
@@ -2262,6 +2314,7 @@ public class HudOverlayService extends Service {
                         int dx = (int) (event.getRawX() - touchX);
                         int dy = (int) (event.getRawY() - touchY);
                         if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) {
+                            moved = true;
                             hudDragging = true;
                             params.x = startX + dx;
                             params.y = startY + dy;
@@ -2284,6 +2337,12 @@ public class HudOverlayService extends Service {
                                 .putInt(PREF_X, params.x)
                                 .putInt(PREF_Y, params.y)
                                 .apply();
+                        if (onDoubleTap != null) {
+                            ensureGestureDetector();
+                            gestureDetector.onTouchEvent(event);
+                        }
+                        // 拖曳過（>touchSlop）→ 吃掉 UP 擋掉 performClick；純點擊 → 放行。
+                        return moved;
                     default:
                         return false;
                 }
@@ -2722,8 +2781,9 @@ public class HudOverlayService extends Service {
         panel.setPadding(dp(12), dp(12), dp(12), dp(12));
         panel.setBackground(rounded(getColor(R.color.hud_surface), 18f, getColor(R.color.hud_outline)));
 
+        boolean isAddOn = "add_on".equals(kind);
         TextView label = new TextView(this);
-        label.setText("start_delivery".equals(kind) ? "輸入總金額、單數與預估時間" : "輸入夾單金額與單數");
+        label.setText(isAddOn ? "選夾單金額（常用快選）" : "選新單總金額（常用快選）");
         label.setTextColor(Color.WHITE);
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         panel.addView(label);
@@ -2734,7 +2794,6 @@ public class HudOverlayService extends Service {
          * 夾單預設值（使用者指定）：1 單、45 元、11 分。
          * 45 元正好是專法地板（11 分內都是 45），所以預設 11 分＝不低估也不高估。
          */
-        boolean isAddOn = "add_on".equals(kind);
         String defaultFee = "";
         String defaultMinutes = "";
         String prefillFee = hasSavedDraft
@@ -2771,19 +2830,14 @@ public class HudOverlayService extends Service {
         minutes.setBackgroundTintList(new android.content.res.ColorStateList(
                 new int[][]{new int[]{android.R.attr.state_focused}, new int[]{}},
                 new int[]{highlight, getColor(R.color.hud_outline)}));
-        // 懸浮窗叫不出系統輸入法（mInputShown=false），兩個欄位都只能吃下面的自帶數字鍵。
-        fee.setShowSoftInputOnFocus(false);
-        minutes.setShowSoftInputOnFocus(false);
 
-        final EditText[] target = {fee};
-        fee.setOnClickListener(view -> target[0] = fee);
-        minutes.setOnClickListener(view -> target[0] = minutes);
-        fee.setOnFocusChangeListener((view, hasFocus) -> {
-            if (hasFocus) target[0] = fee;
-        });
-        minutes.setOnFocusChangeListener((view, hasFocus) -> {
-            if (hasFocus) target[0] = minutes;
-        });
+        // 金額快選面板：金額／分鐘欄只做顯示，不再接受手動輸入（數字鍵盤已移除）。
+        fee.setKeyListener(null);
+        minutes.setKeyListener(null);
+        fee.setFocusable(false);
+        minutes.setFocusable(false);
+        fee.setLongClickable(false);
+        minutes.setLongClickable(false);
 
         LinearLayout fieldRow = new LinearLayout(this);
         fieldRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -2794,88 +2848,7 @@ public class HudOverlayService extends Service {
         fieldRow.addView(minutes, minuteParams);
         panel.addView(fieldRow);
 
-        /*
-         * 「末兩位為分」的即時換算提示（打 4500 → = $45.00）。
-         * 沒有這個提示，使用者會以為自己打了 4500 元（實際是 45 元），是本功能最大的誤打來源。
-         */
-        final TextView centsHint = new TextView(this);
-        centsHint.setTextColor(getColor(R.color.hud_highlight));
-        centsHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        centsHint.setTypeface(centsHint.getTypeface(), android.graphics.Typeface.BOLD);
-        centsHint.setVisibility(View.GONE);
-        panel.addView(centsHint);
-        /*
-         * 自學習常用金額快捷列（WO-C-2）：優先吃 feePresetStats（前 10 名 fee/avgMinutes/zone），
-         * 排成 2 排×5 顆（每顆等寬 weight 1）避免窄螢幕爆版，依 zone 分色：
-         * near 綠 #22C55E／mid 中性灰 #94A3B8／far 橘紅 #F97316。
-         * stats 缺失或空陣列時退回舊版 feePresets 前 4 顆（WORKORDER-HM-20261216-02 行為）。
-         * 點一下直接代入金額欄；小數金額（含「.」）會讓分換算提示自動隱藏，不影響既有計算邏輯。
-         */
-        int nearColor = Color.parseColor("#22C55E");
-        int midColor = Color.parseColor("#94A3B8");
-        int farColor = Color.parseColor("#F97316");
-        java.util.List<Button> zoneButtons = new java.util.ArrayList<>();
-        for (int i = 0; i < Math.min(10, feePresetStats.length()); i += 1) {
-            org.json.JSONObject stat = feePresetStats.optJSONObject(i);
-            if (stat == null) continue;
-            final double presetFee = stat.optDouble("fee", 0d);
-            if (presetFee <= 0) continue;
-            String zone = stat.optString("zone", "mid");
-            int zoneColor = "near".equals(zone) ? nearColor : "far".equals(zone) ? farColor : midColor;
-            Button presetButton = hudButton(String.format(java.util.Locale.US, "$%.2f", presetFee), zoneColor);
-            presetButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            LinearLayout.LayoutParams presetParams = (LinearLayout.LayoutParams) presetButton.getLayoutParams();
-            presetParams.height = dp(36);
-            presetButton.setLayoutParams(presetParams);
-            presetButton.setOnClickListener(view -> {
-                fee.setText(String.format(java.util.Locale.US, "%.2f", presetFee));
-                fee.setSelection(fee.getText().length());
-            });
-            zoneButtons.add(presetButton);
-        }
-        if (!zoneButtons.isEmpty()) {
-            // 2 排×5 顆：每排一個水平 LinearLayout，多餘的排數自動省略。
-            for (int rowStart = 0; rowStart < zoneButtons.size(); rowStart += 5) {
-                LinearLayout presetRow = new LinearLayout(this);
-                presetRow.setOrientation(LinearLayout.HORIZONTAL);
-                presetRow.setPadding(0, dp(4), 0, 0);
-                for (int i = rowStart; i < Math.min(rowStart + 5, zoneButtons.size()); i += 1) {
-                    presetRow.addView(zoneButtons.get(i));
-                }
-                panel.addView(presetRow);
-            }
-        } else if (feePresets.length > 0) {
-            // Fallback：舊 payload 沒有 feePresetStats → 維持舊版前 4 顆單排。
-            LinearLayout presetRow = new LinearLayout(this);
-            presetRow.setOrientation(LinearLayout.HORIZONTAL);
-            presetRow.setPadding(0, dp(4), 0, 0);
-            for (int i = 0; i < Math.min(4, feePresets.length); i += 1) {
-                final double preset = feePresets[i];
-                if (preset <= 0) continue;
-                Button presetButton = hudButton(String.format(java.util.Locale.US, "$%.2f", preset), getColor(R.color.hud_secondary));
-                presetButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                LinearLayout.LayoutParams presetParams = (LinearLayout.LayoutParams) presetButton.getLayoutParams();
-                presetParams.height = dp(36);
-                presetButton.setLayoutParams(presetParams);
-                presetButton.setOnClickListener(view -> {
-                    fee.setText(String.format(java.util.Locale.US, "%.2f", preset));
-                    fee.setSelection(fee.getText().length());
-                });
-                presetRow.addView(presetButton);
-            }
-            panel.addView(presetRow);
-        }
-        final Runnable updateCentsHint = () -> {
-            String rawFee = fee.getText().toString();
-            double value = parseFeeText(rawFee);
-            if (value > 0 && !rawFee.contains(".")) {
-                centsHint.setText(String.format(java.util.Locale.US, "= $%.2f", value));
-                centsHint.setVisibility(View.VISIBLE);
-            } else {
-                centsHint.setVisibility(View.GONE);
-            }
-        };
-        // 追蹤上一次自動帶出的分鐘與使用者是否手動覆寫（連打 4→45→4500 時能平滑重算，手改後永久優先）。
+        // 追蹤上一次自動帶出的分鐘與使用者是否手動覆寫（點快選金額後由 fee 的 TextWatcher 自動重算）。
         final String[] lastAutoMinutes = {""};
         final boolean[] minutesManual = {!minutes.getText().toString().trim().isEmpty()
                 && (hasSavedDraft
@@ -2883,38 +2856,132 @@ public class HudOverlayService extends Service {
                 : !isAddOn && "manual".equals(displayPayload.optString("editorMinutesSource", "")))};
 
         /*
-         * WO-C-2：近單／遠單快捷鈕——點一下帶入 11／15 分，並標記 minutesManual，
-         * 之後的金額自動重算不會蓋掉使用者手選的分鐘（estSource 也會正確標 manual）。
+         * 金額快選（2026-12-17 改版）：移除數字鍵盤與「近單／遠單」，
+         * 改吃 feePresetStats（Web 側 computeFeePresetStats 已依加權使用次數由多到少排序；
+         * 若欄位帶 count／score 也再做一次明確降冪，最多的排最前）。
+         * 每頁 6 顆（2 排 × 3 顆）大顆按鈕，底部「◀／頁碼／▶」切換次常用金額。
+         * feePresetStats 為空（舊 payload）時退回 feePresets 清單，行為不變。
          */
-        LinearLayout nearFarRow = new LinearLayout(this);
-        nearFarRow.setOrientation(LinearLayout.HORIZONTAL);
-        nearFarRow.setPadding(0, dp(4), 0, 0);
-        Button nearBtn = hudButton("近單 11 分", nearColor);
-        nearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        LinearLayout.LayoutParams nearParams = (LinearLayout.LayoutParams) nearBtn.getLayoutParams();
-        nearParams.height = dp(36);
-        nearBtn.setLayoutParams(nearParams);
-        nearBtn.setOnClickListener(view -> {
-            minutes.setText("11");
-            minutes.setSelection(minutes.getText().length());
-            minutesManual[0] = true;
+        java.util.List<org.json.JSONObject> presetStats = new java.util.ArrayList<>();
+        for (int i = 0; i < feePresetStats.length(); i += 1) {
+            org.json.JSONObject stat = feePresetStats.optJSONObject(i);
+            if (stat == null || stat.optDouble("fee", 0d) <= 0) continue;
+            presetStats.add(stat);
+        }
+        if (presetStats.size() > 1 && (presetStats.get(0).has("count") || presetStats.get(0).has("score"))) {
+            java.util.Collections.sort(presetStats, (a, b) -> {
+                String key = a.has("count") && b.has("count") ? "count" : "score";
+                return Double.compare(b.optDouble(key, 0d), a.optDouble(key, 0d));
+            });
+        }
+        if (presetStats.isEmpty()) {
+            for (double preset : feePresets) {
+                if (preset <= 0) continue;
+                org.json.JSONObject fallbackStat = new org.json.JSONObject();
+                try {
+                    fallbackStat.put("fee", preset);
+                } catch (org.json.JSONException ignored) {
+                }
+                presetStats.add(fallbackStat);
+            }
+        }
+
+        final int presetPageSize = 6; // 2 排 × 3 顆大按鈕
+        editorPresetPage = 0;
+        editorPresetPageCount = Math.max(1, (presetStats.size() + presetPageSize - 1) / presetPageSize);
+
+        LinearLayout presetGrid = new LinearLayout(this);
+        presetGrid.setOrientation(LinearLayout.VERTICAL);
+        panel.addView(presetGrid);
+
+        LinearLayout pagerRow = new LinearLayout(this);
+        pagerRow.setOrientation(LinearLayout.HORIZONTAL);
+        pagerRow.setPadding(0, dp(4), 0, 0);
+        editorPrevPageBtn = hudButton("◀", getColor(R.color.hud_secondary));
+        editorNextPageBtn = hudButton("▶", getColor(R.color.hud_secondary));
+        editorPrevPageBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        editorNextPageBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        editorPrevPageBtn.setContentDescription("上一頁常用金額");
+        editorNextPageBtn.setContentDescription("下一頁常用金額");
+        TextView pageIndicator = new TextView(this);
+        pageIndicator.setTextColor(Color.WHITE);
+        pageIndicator.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        pageIndicator.setGravity(Gravity.CENTER);
+        pagerRow.addView(editorPrevPageBtn);
+        pagerRow.addView(pageIndicator, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        pagerRow.addView(editorNextPageBtn);
+        panel.addView(pagerRow);
+
+        final Runnable renderPresetPage = () -> {
+            presetGrid.removeAllViews();
+            editorPresetButtons.clear();
+            int pageStart = editorPresetPage * presetPageSize;
+            int pageEnd = Math.min(pageStart + presetPageSize, presetStats.size());
+            int index = pageStart;
+            while (index < pageEnd) {
+                LinearLayout presetRow = new LinearLayout(this);
+                presetRow.setOrientation(LinearLayout.HORIZONTAL);
+                presetRow.setPadding(0, dp(4), 0, 0);
+                for (int col = 0; col < 3 && index < pageEnd; col += 1, index += 1) {
+                    org.json.JSONObject stat = presetStats.get(index);
+                    final double presetFee = stat.optDouble("fee", 0d);
+                    double avgMinutes = stat.optDouble("avgMinutes", 0d);
+                    String presetText = String.format(java.util.Locale.US, "$%.2f", presetFee);
+                    if (avgMinutes > 0) {
+                        presetText += String.format(java.util.Locale.US, "\n約 %.0f 分", avgMinutes);
+                    }
+                    Button presetButton = hudButton(presetText, getColor(R.color.hud_secondary));
+                    presetButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                    LinearLayout.LayoutParams presetParams = (LinearLayout.LayoutParams) presetButton.getLayoutParams();
+                    presetParams.height = dp(66);
+                    presetParams.setMargins(dp(3), dp(4), dp(3), dp(4));
+                    presetButton.setLayoutParams(presetParams);
+                    presetButton.setOnClickListener(view -> {
+                        fee.setText(String.format(java.util.Locale.US, "%.2f", presetFee));
+                        fee.setSelection(fee.getText().length());
+                        minutesManual[0] = false; // 分鐘依選定金額自動重算
+                    });
+                    editorPresetButtons.add(presetButton);
+                    presetRow.addView(presetButton);
+                }
+                for (int pad = presetRow.getChildCount(); pad < 3; pad += 1) {
+                    android.view.View spacer = new android.view.View(this);
+                    LinearLayout.LayoutParams spacerParams = new LinearLayout.LayoutParams(0, 1, 1f);
+                    spacerParams.setMargins(dp(3), 0, dp(3), 0);
+                    presetRow.addView(spacer, spacerParams);
+                }
+                presetGrid.addView(presetRow);
+            }
+            if (editorPresetButtons.isEmpty()) {
+                TextView emptyHint = new TextView(this);
+                emptyHint.setText("目前沒有常用金額紀錄，請先在主程式完成一筆");
+                emptyHint.setTextColor(getColor(R.color.hud_text_muted));
+                emptyHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                emptyHint.setPadding(0, dp(6), 0, dp(6));
+                presetGrid.addView(emptyHint);
+            }
+            pageIndicator.setText(String.format(java.util.Locale.US, "%d/%d", editorPresetPage + 1, editorPresetPageCount));
+            editorPrevPageBtn.setEnabled(editorPresetPage > 0);
+            editorPrevPageBtn.setAlpha(editorPresetPage > 0 ? 1f : 0.35f);
+            editorNextPageBtn.setEnabled(editorPresetPage < editorPresetPageCount - 1);
+            editorNextPageBtn.setAlpha(editorPresetPage < editorPresetPageCount - 1 ? 1f : 0.35f);
+        };
+        editorPrevPageBtn.setOnClickListener(view -> {
+            if (editorPresetPage > 0) {
+                editorPresetPage -= 1;
+                renderPresetPage.run();
+            }
         });
-        Button farBtn = hudButton("遠單 15 分", farColor);
-        farBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        LinearLayout.LayoutParams farParams = (LinearLayout.LayoutParams) farBtn.getLayoutParams();
-        farParams.height = dp(36);
-        farBtn.setLayoutParams(farParams);
-        farBtn.setOnClickListener(view -> {
-            minutes.setText("15");
-            minutes.setSelection(minutes.getText().length());
-            minutesManual[0] = true;
+        editorNextPageBtn.setOnClickListener(view -> {
+            if (editorPresetPage < editorPresetPageCount - 1) {
+                editorPresetPage += 1;
+                renderPresetPage.run();
+            }
         });
-        nearFarRow.addView(nearBtn);
-        nearFarRow.addView(farBtn);
-        panel.addView(nearFarRow);
+        renderPresetPage.run();
 
         TextView fieldHint = new TextView(this);
-        fieldHint.setText("點欄位切換金額／分鐘，用下方數字鍵輸入");
+        fieldHint.setText("點金額直接選用；預估分鐘依金額自動帶入，◀ ▶ 換下一頁常用金額");
         fieldHint.setTextColor(getColor(R.color.hud_text_muted));
         fieldHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         panel.addView(fieldHint);
@@ -2952,10 +3019,8 @@ public class HudOverlayService extends Service {
                         }
                     }
                 }
-                updateCentsHint.run();
             }
         });
-        updateCentsHint.run();
         TextView adviceView = null;
         if (isAddOn) {
             // 店家 chip 與順路/繞路介面已於 2026-11-23 依使用者要求移除（實際用不到，只是擠版面）。
@@ -3039,79 +3104,6 @@ public class HudOverlayService extends Service {
             countRow.addView(countButton);
         }
         panel.addView(countRow);
-        // 逐單金額：夾單／疊單常是不同金額（53.09、61.26），所以要能一單一單輸入。
-
-        // 懸浮窗叫不出系統鍵盤（實測 mInputShown=false），所以輸入只能靠這組最小數字鍵。
-        /*
-         * 預填值是「建議值」不是「已輸入」：使用者第一次按數字鍵時要直接取代，
-         * 否則「預填 45」+「按 5 3 0 9」會變成 4553.09（實機發生過，還被寫進戰績）。
-         */
-        final boolean[] feeFresh = {true};
-        final boolean[] minutesFresh = {true};
-        String[][] keypad = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {"00", "0", "⌫"}};
-        for (String[] rowKeys : keypad) {
-            LinearLayout keyRow = new LinearLayout(this);
-            keyRow.setOrientation(LinearLayout.HORIZONTAL);
-            keyRow.setPadding(0, dp(4), 0, 0);
-            for (String keyText : rowKeys) {
-                Button keyButton = hudButton(keyText, getColor(R.color.hud_secondary));
-                if ("4".equals(keyText)) editorKey4Btn = keyButton;
-                else if ("5".equals(keyText)) editorKey5Btn = keyButton;
-                LinearLayout.LayoutParams keyParams = (LinearLayout.LayoutParams) keyButton.getLayoutParams();
-                keyParams.height = dp(44);
-                keyButton.setLayoutParams(keyParams);
-                keyButton.setOnClickListener(v -> {
-                    EditText field = target[0];
-                    boolean editingMinutes = field == minutes;
-                    // 預填值只是建議：第一次按鍵要直接取代（否則 45 + 53.09 = 4553.09）
-                    boolean[] fresh = editingMinutes ? minutesFresh : feeFresh;
-                    String current = field.getText().toString();
-                    /*
-                     * 金額「末兩位為分」：欄位直接顯示 x.xx（不是事後在下面提示）。
-                     * 使用者 2026-11-23 要求「輸入當下就要看到 45.00」，看得到才不會打錯。
-                     */
-                    if (!editingMinutes) {
-                        String digits = fresh[0] ? "" : field.getText().toString().replaceAll("[^0-9]", "").replaceFirst("^0+(?=\\d)", "");
-                        if ("⌫".equals(keyText)) {
-                            digits = digits.isEmpty() ? "" : digits.substring(0, digits.length() - 1);
-                        } else if (digits.length() + keyText.length() <= 7) {
-                            digits = (digits + keyText).replaceFirst("^0+(?=\\d)", "");
-                        }
-                        fresh[0] = false;
-                        String nextDisplay;
-                        if (digits.isEmpty()) {
-                            nextDisplay = "";
-                        } else {
-                            nextDisplay = String.format(java.util.Locale.US, "%.2f", parseDoubleSafe(digits) / 100d);
-                        }
-                        field.setText(nextDisplay);
-                        field.setSelection(field.getText().length());
-                        return;
-                    }
-                    if ("⌫".equals(keyText)) {
-                        fresh[0] = false; // 按過退格就進入編輯模式
-                        if (!current.isEmpty()) {
-                            field.setText(current.substring(0, current.length() - 1));
-                        }
-                    } else {
-                        if (editingMinutes && current.length() + keyText.length() > 3 && !fresh[0]) {
-                            return;
-                        }
-                        field.setText(fresh[0] ? keyText : current + keyText);
-                        fresh[0] = false;
-                    }
-                    if (editingMinutes) {
-                        String typedMin = field.getText().toString().trim();
-                        minutesManual[0] = !typedMin.isEmpty() && !typedMin.equals(lastAutoMinutes[0]);
-                    }
-                    field.setSelection(field.getText().length());
-                });
-                keyRow.addView(keyButton);
-            }
-            panel.addView(keyRow);
-        }
-
-
         LinearLayout confirmRow = new LinearLayout(this);
         confirmRow.setOrientation(LinearLayout.HORIZONTAL);
         confirmRow.setPadding(0, dp(6), 0, 0);
@@ -3200,8 +3192,6 @@ public class HudOverlayService extends Service {
         params.gravity = Gravity.CENTER;
         try {
             windowManager.addView(editorView, params);
-            fee.requestFocus();
-            showIme(fee);
             if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
                 mainHandler.postDelayed(() -> dumpBounds(), 500L);
             }
@@ -3219,9 +3209,10 @@ public class HudOverlayService extends Service {
             }
             editorView = null;
         }
-        editorKey4Btn = null;
-        editorKey5Btn = null;
         editorConfirmBtn = null;
+        editorPrevPageBtn = null;
+        editorNextPageBtn = null;
+        editorPresetButtons.clear();
         if (wasOpen && overlayView != null && "running".equals(hudState)) {
             notifyHudExpanded();
         }

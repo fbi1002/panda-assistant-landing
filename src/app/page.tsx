@@ -427,9 +427,13 @@ export default function DeliveryDashboard() {
   const hudDictionariesSentRef = useRef(false);
   const [addOnDraft, setAddOnDraft] = useState<{ feeInput: string; count: number; minutes: string }>({
     // 使用者指定：夾單預設 1 單、45 元、11 分（45 元＝專法地板，11 分內都是 45）。
-    feeInput: '45',
+    // CentsInput 是「末兩位為分」遮罩：45 元要寫 '4500'（寫 '45' 會顯示成 $0.45）。
+    feeInput: '4500',
     count: 1,
-    minutes: '11',  });    /** 加單是順路（時間重疊）還是繞路（整段加上去）；預設順路。 */   // 2026-11-23 使用者要求移除「路線」選項：一律視為順路（最保守，不會把新單時間整段加上去）。
+    minutes: '11',
+  });
+  /** 加單是順路（時間重疊）還是繞路（整段加上去）；預設順路。 */
+  // 2026-11-23 使用者要求移除「路線」選項：一律視為順路（最保守，不會把新單時間整段加上去）。
   const addOnRoute: AddOnRoute = 'straight';
   /** HUD 夾單帶入的逐單金額（多筆時使用，沒有就依總額平均拆分）。 */
   const [addOnFees, setAddOnFees] = useState<number[] | null>(null);
@@ -2427,6 +2431,15 @@ export default function DeliveryDashboard() {
   const feePresets = useMemo(() => computeFeePresets(data.history).presets, [data.history]);
   // WO-C-1：前 10 名金額＋平均分鐘＋near/mid/far 分區，隨 HUD 同步給原生端耳側著色（C-2 消費）。
   const feePresetStats = useMemo(() => computeFeePresetStats(data.history), [data.history]);
+  // 夾單 Modal 的常用金額快選：沿用 HUD 同一份 feePresetStats（近期使用次數加權，多的排前面），
+  // 只取前 6 顆（2 排 × 3 顆）塞進 3 欄大按鈕；沒有任何歷史資料時退回舊的靜態 feePresets。
+  const addOnPresets = useMemo(
+    () =>
+      feePresetStats.length > 0
+        ? feePresetStats.slice(0, 6)
+        : feePresets.map((fee) => ({ fee, avgMinutes: 0 })),
+    [feePresetStats, feePresets]
+  );
 
   useEffect(() => {
     if (!hydrated || !isAndroidNative()) return;
@@ -3199,6 +3212,39 @@ export default function DeliveryDashboard() {
                 }}
                 placeholder="輸入金額"
               />
+              {addOnPresets.length > 0 ? (
+                <div className="space-y-1">
+                  <p className="text-[10px] font-semibold text-muted-foreground">常用金額（依使用次數排序，點一下帶入）</p>
+                  <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="夾單常用金額">
+                    {addOnPresets.map((preset) => {
+                      const presetText = String(Math.round(preset.fee * 100));
+                      const active = addOnDraft.feeInput === presetText;
+                      return (
+                        <Button
+                          key={presetText}
+                          type="button"
+                          size="sm"
+                          variant={active ? 'default' : 'outline'}
+                          className="h-12 flex-col gap-0 rounded-xl px-1 text-sm font-black leading-tight tabular-nums"
+                          onClick={() => {
+                            const estimated = estimateMinutesFromFee(parseFeeInput(presetText), rules);
+                            setAddOnDraft((prev) => ({
+                              ...prev,
+                              feeInput: presetText,
+                              minutes: !addOnMinutesManual && estimated > 0 ? String(estimated) : prev.minutes,
+                            }));
+                          }}
+                        >
+                          <span>${preset.fee}</span>
+                          {preset.avgMinutes > 0 ? (
+                            <span className="text-[10px] font-semibold opacity-70">約 {Math.round(preset.avgMinutes)} 分</span>
+                          ) : null}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">
@@ -3252,12 +3298,14 @@ export default function DeliveryDashboard() {
                 ))}
               </div>
             </div>
-            <Button
-              className="h-11 w-full rounded-xl font-black"
-              onClick={() => handleAddOnConfirm(addOnDraft.feeInput, addOnDraft.count, null, Number(addOnDraft.minutes) || 11, addOnMinutesManual)}
-            >
-              確認夾單
-            </Button>
+            <div className="sticky bottom-0 z-10 -mx-4 -mb-[calc(1rem+env(safe-area-inset-bottom))] border-t border-border/60 bg-card px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-2">
+              <Button
+                className="h-12 w-full rounded-xl text-base font-black"
+                onClick={() => handleAddOnConfirm(addOnDraft.feeInput, addOnDraft.count, null, Number(addOnDraft.minutes) || 11, addOnMinutesManual)}
+              >
+                確認夾單
+              </Button>
+            </div>
           </div>
         </Modal>
       )}

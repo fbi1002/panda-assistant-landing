@@ -372,14 +372,16 @@ export const RunningPanel = ({
                 </CardContent>
             </Card>
 
-            <RunFooterActions
-                longPressConfirmEnabled={longPressConfirmEnabled}
-                handleCancelRun={handleCancelRun}
-                setActiveModal={setActiveModal}
-                isLastLeg={isLastLeg}
-                handleLegCompleteWithUndo={handleLegCompleteWithUndo}
-                handleLegComplete={handleLegComplete}
-            />
+            <div className="sticky bottom-[calc(3.7rem+env(safe-area-inset-bottom))] z-20">
+                <RunFooterActions
+                    longPressConfirmEnabled={longPressConfirmEnabled}
+                    handleCancelRun={handleCancelRun}
+                    setActiveModal={setActiveModal}
+                    isLastLeg={isLastLeg}
+                    handleLegCompleteWithUndo={handleLegCompleteWithUndo}
+                    handleLegComplete={handleLegComplete}
+                />
+            </div>
         </div>
     );
 };
