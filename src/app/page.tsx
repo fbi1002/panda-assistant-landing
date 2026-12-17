@@ -84,7 +84,7 @@ import {
 } from '@/features/delivery/main/lib/message-templates';
 import { resolveRestoredRunTiming } from '@/features/delivery/main/lib/run-snapshot';
 import { formatFeeInputHint, parseFeeInput } from '@/features/delivery/main/lib/fee-input';
-import { computeFeePresets } from '@/features/delivery/main/lib/fee-presets';
+import { computeFeePresets, computeFeePresetStats } from '@/features/delivery/main/lib/fee-presets';
 import { CentsInput } from '@/features/delivery/main/components/CentsInput';
 import { buildUndoRestore } from '@/features/delivery/main/lib/undo-restore';
 import { normalizeEstimateSource, nextSourceOnTypedInput, type EstimateSource } from '@/features/delivery/main/lib/estimate-source';
@@ -2425,6 +2425,8 @@ export default function DeliveryDashboard() {
   // 只讀 data.history，任何新增／編輯／刪除單都會自動重算。
   // 同時經 HUD payload（feePresets）同步原生開單編輯器：自學習全平台共用一組。
   const feePresets = useMemo(() => computeFeePresets(data.history).presets, [data.history]);
+  // WO-C-1：前 10 名金額＋平均分鐘＋near/mid/far 分區，隨 HUD 同步給原生端耳側著色（C-2 消費）。
+  const feePresetStats = useMemo(() => computeFeePresetStats(data.history), [data.history]);
 
   useEffect(() => {
     if (!hydrated || !isAndroidNative()) return;
@@ -2447,6 +2449,8 @@ export default function DeliveryDashboard() {
       hudPayloadSeq: hudSeqRef.current,
       // 自學習常用金額：隨每次 updateHud 同步，HUD 開單編輯器快捷鍵永遠是最新排名。
       feePresets: [...feePresets],
+      // WO-C-1：前 10 名＋分鐘＋分區（舊原生忽略未知欄位，無副作用）。
+      feePresetStats: [...feePresetStats],
       ...(includeDictionaries
         ? {
             commonStores: [...COMMON_STORES],
@@ -2462,7 +2466,7 @@ export default function DeliveryDashboard() {
     void updateHud(buildHudUpdatePayload(seedWithDicts, hudDisplay))
       .then(() => setHudError(false))
       .catch(() => setHudError(true));
-  }, [hydrated, hudDisplay, hudPermission, settings.hudEnabled, hudSeedBase, feePresets, isBackground]);
+  }, [hydrated, hudDisplay, hudPermission, settings.hudEnabled, hudSeedBase, feePresets, feePresetStats, isBackground]);
 
   // Read one action per interval so the next action sees the committed React state.
   handleHudActionRef.current = handleHudAction;

@@ -132,6 +132,8 @@ export interface HudBasePayload {
   storeSamples?: Record<string, number>;
   /** 自學習常用金額（前 4 名，隨 payload 同步；原生 HUD 開單編輯器快捷按鍵用）。 */
   feePresets?: number[];
+  /** WO-C-1：前 10 名金額＋平均分鐘＋near/mid/far 分區（選填；原生 HUD 耳側著色用）。 */
+  feePresetStats?: Array<{ fee: number; avgMinutes: number; zone: string }>;
   targetPerMinute?: number;
   addOnTargetPerMinute?: number;
   hudOpacityPercent?: number;
@@ -585,6 +587,8 @@ export interface HudPayloadSeed {
   storeSamples?: Record<string, number>;
   /** 自學習常用金額（前 4 名，隨 payload 同步；原生 HUD 開單編輯器快捷按鍵用）。 */
   feePresets?: number[];
+  /** WO-C-1：前 10 名金額＋平均分鐘＋near/mid/far 分區（選填；原生 HUD 耳側著色用）。 */
+  feePresetStats?: Array<{ fee: number; avgMinutes: number; zone: string }>;
   targetPerMinute?: number;
   addOnTargetPerMinute?: number;
   hudOpacityPercent?: number;

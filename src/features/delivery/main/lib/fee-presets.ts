@@ -136,3 +136,101 @@ export function computeFeePresets(
     source: 'history',
   };
 }
+
+
+/** WO-C-1：單筆統計（前 10 名金額＋平均分鐘＋遠近分區）。 */
+export interface FeePresetStat {
+  /** 金額（元，最多兩位小數）。 */
+  fee: number;
+  /** 該金額級的平均服務分鐘（一位小數；取 breakdown 的 serviceMinutes 或 duration 秒）。 */
+  avgMinutes: number;
+  /** 遠近分區：near（≤11 分）／mid（12–14 分）／far（≥15 分）。 */
+  zone: 'near' | 'mid' | 'far';
+}
+
+/** 金額＋分鐘配對樣本：與 extractOrderFees 同源，但保留服務分鐘。 */
+interface FeeMinuteSample {
+  fee: number;
+  minutes: number;
+}
+
+/**
+ * 每單的金額＋服務分鐘配對（breakdown 優先；只留分鐘可解析的樣本）：
+ * - 有 breakdown → 每項 fee ＋ serviceMinutes（缺時以 duration 秒／60 推估）。
+ * - 無 breakdown 的舊紀錄 → run.fee ÷ orderCount 與 run.duration ÷ 60 ÷ orderCount。
+ */
+function extractOrderFeeMinutes(run: Run | OldRun): FeeMinuteSample[] {
+  const breakdown = Array.isArray((run as Run).breakdown) ? (run as Run).breakdown : [];
+  if (breakdown.length > 0) {
+    const out: FeeMinuteSample[] = [];
+    for (const item of breakdown) {
+      const fee = Number(item?.fee);
+      if (!Number.isFinite(fee) || fee <= 0) continue;
+      const sm = Number(item?.serviceMinutes);
+      const dur = Number(item?.duration);
+      const minutes =
+        Number.isFinite(sm) && sm > 0 ? sm : Number.isFinite(dur) && dur > 0 ? dur / 60 : 0;
+      if (minutes > 0) out.push({ fee, minutes });
+    }
+    return out;
+  }
+  const fee = Number(run?.fee);
+  if (!Number.isFinite(fee) || fee <= 0) return [];
+  const count = Math.max(1, Math.floor(Number(run?.orderCount) || 1));
+  const dur = Number(run?.duration);
+  const minutes = Number.isFinite(dur) && dur > 0 ? dur / 60 / count : 0;
+  return minutes > 0 ? [{ fee: fee / count, minutes }] : [];
+}
+
+/** WO-C-1：統計顯示幾級（前 10 名金額，隨 HUD 同步給原生端「耳」著色用）。 */
+export const FEE_PRESET_STATS_COUNT = 10;
+
+/**
+ * WO-C-1：前 10 名金額＋對應平均服務分鐘＋遠近分區（near/mid/far）。
+ * 與 computeFeePresets 同源、同窗口、同加權（90 天；≤7 天 ×3、8–30 ×1.5、31–90 ×1）；
+ * 只計分鐘可解析的樣本；無樣本回空陣列（原生端退回舊 feePresets）。
+ * 純函數：同輸入必同輸出，now 可注入。
+ */
+export function computeFeePresetStats(
+  history: readonly (Run | OldRun)[] | null | undefined,
+  nowMs: number = Date.now()
+): FeePresetStat[] {
+  const runs = Array.isArray(history) ? history : [];
+  const todayKey = new Date(nowMs + 8 * 3_600_000).toISOString().slice(0, 10);
+  const todayNo = dayNumber(todayKey);
+  if (todayNo === null) return [];
+
+  const maxWindowDays = FEE_PRESET_WINDOWS[FEE_PRESET_WINDOWS.length - 1];
+  // 以「分」為整數鍵分組：加權分數（排序用）＋分鐘清單（平均用）。
+  const groups = new Map<number, { score: number; minutes: number[] }>();
+  for (const run of runs) {
+    if (!run) continue;
+    const key = resolveHistoryRunDateKey(run as Run | OldRun);
+    const dayNo = dayNumber(key);
+    if (dayNo === null) continue;
+    const diff = todayNo - dayNo;
+    if (diff < 0 || diff > maxWindowDays) continue;
+    const weight = recencyWeight(diff);
+    for (const sample of extractOrderFeeMinutes(run)) {
+      if (!isPlausibleOrderFee(sample.fee)) continue;
+      const cents = Math.round(sample.fee * 100);
+      const g = groups.get(cents) ?? { score: 0, minutes: [] };
+      g.score += weight;
+      g.minutes.push(sample.minutes);
+      groups.set(cents, g);
+    }
+  }
+
+  return [...groups.entries()]
+    .sort((a, b) => b[1].score - a[1].score || a[0] - b[0])
+    .slice(0, FEE_PRESET_STATS_COUNT)
+    .map(([cents, g]) => {
+      const avgMinutes =
+        Math.round((g.minutes.reduce((sum, m) => sum + m, 0) / g.minutes.length) * 10) / 10;
+      return {
+        fee: Number((cents / 100).toFixed(2)),
+        avgMinutes,
+        zone: avgMinutes <= 11 ? 'near' : avgMinutes >= 15 ? 'far' : 'mid',
+      };
+    });
+}
