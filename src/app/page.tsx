@@ -1413,6 +1413,10 @@ export default function DeliveryDashboard() {
     void resetEngineState().catch(() => {});
     resetRunTimerRef.current = window.setTimeout(() => {
       resetRunTimerRef.current = null;
+      // WO-RESET-GUARD (2026-12-21): 這 900ms 內若引擎已開始新趟（例如 React 在背景
+      // 凍結期間從 HUD 直接開跑，返回前景時快照先套用、計時器才醒），不可清掉新狀態，
+      // 交給回前景套用的快照接手；否則主頁會被重置成待機、計時歸零（引擎其實仍在跑）。
+      if (latestRunRef.current.appState === 'running') return;
       setOrders([]);
       setCurrentLegIndex(0);
       setBatchCount(1);
