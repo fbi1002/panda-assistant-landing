@@ -1303,7 +1303,7 @@ public class HudOverlayService extends Service {
     private void updatePeekEarDisplay() {
         if (peekCountView == null) return;
         if ("idle".equals(hudState)) {
-            peekCountView.setText("待機");
+            peekCountView.setText("--");
         } else {
             int rem = countRemainingOrders();
             peekCountView.setText(String.valueOf(Math.max(1, rem)));
@@ -1338,10 +1338,10 @@ public class HudOverlayService extends Service {
         }
         int remaining = active.estMinutes - (int) ((System.currentTimeMillis() - active.acceptedAt) / 60000L);
         if (remaining < 0) {
-            peekTimeView.setText("超" + (-remaining) + "分");
+            peekTimeView.setText(String.valueOf(remaining));
             peekTimeView.setTextColor(0xFFEF4444);
         } else {
-            peekTimeView.setText("剩" + remaining + "分");
+            peekTimeView.setText(String.valueOf(remaining));
             peekTimeView.setTextColor(0xFFE2E8F0);
         }
         peekTimeView.setVisibility(View.VISIBLE);
@@ -2022,30 +2022,21 @@ public class HudOverlayService extends Service {
         peekCountView = new TextView(this);
         peekCountView.setText(String.valueOf(Math.max(1, countRemainingOrders())));
         peekCountView.setTextColor(Color.WHITE);
-        peekCountView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        peekCountView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         peekCountView.setTypeface(peekCountView.getTypeface(), android.graphics.Typeface.BOLD);
         peekCountView.setGravity(Gravity.CENTER);
         ear.addView(peekCountView);
 
-        TextView unit = new TextView(this);
-        unit.setText("單");
-        unit.setTextColor(getColor(R.color.hud_text_muted));
-        unit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        unit.setGravity(Gravity.CENTER);
-        ear.addView(unit);
-
         peekTimeView = new TextView(this);
         peekTimeView.setTextColor(0xFFE2E8F0);
-        peekTimeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        peekTimeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         peekTimeView.setGravity(Gravity.CENTER);
         peekTimeView.setSingleLine(true);
         peekTimeView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         peekTimeView.setVisibility(View.GONE);
         ear.addView(peekTimeView);
         if ("idle".equals(hudState)) {
-            peekCountView.setText("待機");
-            peekCountView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            unit.setVisibility(View.GONE);
+            peekCountView.setText("--");
         }
 
         // 小耳朵單點不再有任何動作；雙擊才展開成 44dp 超薄條（雙擊由 attachDrag 的 GestureDetector 觸發）。
