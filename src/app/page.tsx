@@ -2429,7 +2429,7 @@ export default function DeliveryDashboard() {
   // 只讀 data.history，任何新增／編輯／刪除單都會自動重算。
   // 同時經 HUD payload（feePresets）同步原生開單編輯器：自學習全平台共用一組。
   const feePresets = useMemo(() => computeFeePresets(data.history).presets, [data.history]);
-  // WO-C-1：前 10 名金額＋平均分鐘＋near/mid/far 分區，隨 HUD 同步給原生端耳側著色（C-2 消費）。
+  // WO-C-1：前 15 名金額＋平均分鐘＋near/mid/far 分區，隨 HUD 同步給原生端耳側著色（C-2 消費；2026-12-21 前 10→前 15）。
   const feePresetStats = useMemo(() => computeFeePresetStats(data.history), [data.history]);
   // 夾單 Modal 的常用金額快選：沿用 HUD 同一份 feePresetStats（近期使用次數加權，多的排前面），
   // 只取前 6 顆（2 排 × 3 顆）塞進 3 欄大按鈕；沒有任何歷史資料時退回舊的靜態 feePresets。
@@ -2462,7 +2462,7 @@ export default function DeliveryDashboard() {
       hudPayloadSeq: hudSeqRef.current,
       // 自學習常用金額：隨每次 updateHud 同步，HUD 開單編輯器快捷鍵永遠是最新排名。
       feePresets: [...feePresets],
-      // WO-C-1：前 10 名＋分鐘＋分區（舊原生忽略未知欄位，無副作用）。
+      // WO-C-1：前 15 名＋分鐘＋分區（舊原生忽略未知欄位，無副作用）。
       feePresetStats: [...feePresetStats],
       ...(includeDictionaries
         ? {

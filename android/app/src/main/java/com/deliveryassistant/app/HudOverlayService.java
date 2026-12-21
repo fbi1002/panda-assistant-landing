@@ -699,7 +699,7 @@ public class HudOverlayService extends Service {
     private org.json.JSONObject storeSamples = new org.json.JSONObject();
     /** 前端自學習常用金額（前 4 名，隨 payload 同步；HUD 開單編輯器快捷按鍵用）。 */
     private double[] feePresets = new double[0];
-    /** WO-C-2：前 10 名金額統計（fee/avgMinutes/zone），隨 payload 同步；開單編輯器分色快捷鈕用。 */
+    /** WO-C-2：前 15 名金額統計（fee/avgMinutes/zone），隨 payload 同步；開單編輯器分色快捷鈕用（2026-12-21：前 10→前 15）。 */
     private org.json.JSONArray feePresetStats = new org.json.JSONArray();
     private double addOnStoreRatio = 1d;
     /** 程式化改寫文字（預填）時不要觸發遮罩，否則 45 → 0.45。 */
@@ -2850,7 +2850,8 @@ public class HudOverlayService extends Service {
          * 金額快選（2026-12-17 改版）：移除數字鍵盤與「近單／遠單」，
          * 改吃 feePresetStats（Web 側 computeFeePresetStats 已依加權使用次數由多到少排序；
          * 若欄位帶 count／score 也再做一次明確降冪，最多的排最前）。
-         * 每頁 6 顆（2 排 × 3 顆）大顆按鈕，底部「◀／頁碼／▶」切換次常用金額。
+         * 每頁 9 顆（3 排 × 3 顆）純金額按鈕（2026-12-21：刪「約 N 分」第二行、整數不顯示小數、
+         * 16sp、高 50dp；Web 端統計上限前 10→前 15），底部「⌂回首頁／◀／頁碼／▶」切換次常用金額。
          * feePresetStats 為空（舊 payload）時退回 feePresets 清單，行為不變。
          */
         java.util.List<org.json.JSONObject> presetStats = new java.util.ArrayList<>();
@@ -2877,7 +2878,7 @@ public class HudOverlayService extends Service {
             }
         }
 
-        final int presetPageSize = 6; // 2 排 × 3 顆大按鈕
+        final int presetPageSize = 9; // 2026-12-21：2 排 × 3 → 3 排 × 3，一頁放更多常用金額
         editorPresetPage = 0;
         editorPresetPageCount = Math.max(1, (presetStats.size() + presetPageSize - 1) / presetPageSize);
 
@@ -2888,6 +2889,10 @@ public class HudOverlayService extends Service {
         LinearLayout pagerRow = new LinearLayout(this);
         pagerRow.setOrientation(LinearLayout.HORIZONTAL);
         pagerRow.setPadding(0, dp(4), 0, 0);
+        // 2026-12-21：分頁列最左加深色回首頁鍵——多頁時一鍵回第 1 頁，不用連按 ◀。
+        final Button editorFirstPageBtn = hudButton("⌂", getColor(R.color.hud_secondary));
+        editorFirstPageBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        editorFirstPageBtn.setContentDescription("回首頁（第 1 頁）常用金額");
         editorPrevPageBtn = hudButton("◀", getColor(R.color.hud_secondary));
         editorNextPageBtn = hudButton("▶", getColor(R.color.hud_secondary));
         editorPrevPageBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
@@ -2898,6 +2903,7 @@ public class HudOverlayService extends Service {
         pageIndicator.setTextColor(Color.WHITE);
         pageIndicator.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         pageIndicator.setGravity(Gravity.CENTER);
+        pagerRow.addView(editorFirstPageBtn);
         pagerRow.addView(editorPrevPageBtn);
         pagerRow.addView(pageIndicator, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         pagerRow.addView(editorNextPageBtn);
@@ -2917,14 +2923,18 @@ public class HudOverlayService extends Service {
                     org.json.JSONObject stat = presetStats.get(index);
                     final double presetFee = stat.optDouble("fee", 0d);
                     double avgMinutes = stat.optDouble("avgMinutes", 0d);
-                    String presetText = String.format(java.util.Locale.US, "$%.2f", presetFee);
-                    if (avgMinutes > 0) {
-                        presetText += String.format(java.util.Locale.US, "\n約 %.0f 分", avgMinutes);
+                    // 2026-12-21：只顯示金額——整數不帶小數（$55）、非整數才顯示（$55.50）；
+                    // 「約 N 分」第二行移除，金額本身即最直接的資訊。
+                    String presetText;
+                    if (presetFee == Math.rint(presetFee) && !Double.isInfinite(presetFee)) {
+                        presetText = String.format(java.util.Locale.US, "$%.0f", presetFee);
+                    } else {
+                        presetText = String.format(java.util.Locale.US, "$%.2f", presetFee);
                     }
                     Button presetButton = hudButton(presetText, getColor(R.color.hud_secondary));
-                    presetButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                    presetButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
                     LinearLayout.LayoutParams presetParams = (LinearLayout.LayoutParams) presetButton.getLayoutParams();
-                    presetParams.height = dp(66);
+                    presetParams.height = dp(50);
                     presetParams.setMargins(dp(3), dp(4), dp(3), dp(4));
                     presetButton.setLayoutParams(presetParams);
                     presetButton.setOnClickListener(view -> {
@@ -2952,6 +2962,8 @@ public class HudOverlayService extends Service {
                 presetGrid.addView(emptyHint);
             }
             pageIndicator.setText(String.format(java.util.Locale.US, "%d/%d", editorPresetPage + 1, editorPresetPageCount));
+            editorFirstPageBtn.setEnabled(editorPresetPage > 0);
+            editorFirstPageBtn.setAlpha(editorPresetPage > 0 ? 1f : 0.35f);
             editorPrevPageBtn.setEnabled(editorPresetPage > 0);
             editorPrevPageBtn.setAlpha(editorPresetPage > 0 ? 1f : 0.35f);
             editorNextPageBtn.setEnabled(editorPresetPage < editorPresetPageCount - 1);
@@ -2960,6 +2972,12 @@ public class HudOverlayService extends Service {
         editorPrevPageBtn.setOnClickListener(view -> {
             if (editorPresetPage > 0) {
                 editorPresetPage -= 1;
+                renderPresetPage.run();
+            }
+        });
+        editorFirstPageBtn.setOnClickListener(view -> {
+            if (editorPresetPage != 0) {
+                editorPresetPage = 0;
                 renderPresetPage.run();
             }
         });
@@ -2972,7 +2990,7 @@ public class HudOverlayService extends Service {
         renderPresetPage.run();
 
         TextView fieldHint = new TextView(this);
-        fieldHint.setText("點金額直接選用；預估分鐘依金額自動帶入，◀ ▶ 換下一頁常用金額");
+        fieldHint.setText("點金額直接選用；預估分鐘依金額自動帶入，⌂ 回首頁、◀ ▶ 換頁");
         fieldHint.setTextColor(getColor(R.color.hud_text_muted));
         fieldHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         panel.addView(fieldHint);

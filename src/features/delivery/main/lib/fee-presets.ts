@@ -138,7 +138,7 @@ export function computeFeePresets(
 }
 
 
-/** WO-C-1：單筆統計（前 10 名金額＋平均分鐘＋遠近分區）。 */
+/** WO-C-1：單筆統計（前 15 名金額＋平均分鐘＋遠近分區）。 */
 export interface FeePresetStat {
   /** 金額（元，最多兩位小數）。 */
   fee: number;
@@ -182,11 +182,11 @@ function extractOrderFeeMinutes(run: Run | OldRun): FeeMinuteSample[] {
   return minutes > 0 ? [{ fee: fee / count, minutes }] : [];
 }
 
-/** WO-C-1：統計顯示幾級（前 10 名金額，隨 HUD 同步給原生端「耳」著色用）。 */
-export const FEE_PRESET_STATS_COUNT = 10;
+/** WO-C-1：統計顯示幾級（2026-12-21：前 10→前 15，隨 HUD 同步給原生端「耳」著色與快選金額用）。 */
+export const FEE_PRESET_STATS_COUNT = 15;
 
 /**
- * WO-C-1：前 10 名金額＋對應平均服務分鐘＋遠近分區（near/mid/far）。
+ * WO-C-1：前 15 名金額＋對應平均服務分鐘＋遠近分區（near/mid/far）。
  * 與 computeFeePresets 同源、同窗口、同加權（90 天；≤7 天 ×3、8–30 ×1.5、31–90 ×1）；
  * 只計分鐘可解析的樣本；無樣本回空陣列（原生端退回舊 feePresets）。
  * 純函數：同輸入必同輸出，now 可注入。
