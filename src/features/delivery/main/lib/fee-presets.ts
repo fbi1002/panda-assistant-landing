@@ -182,11 +182,11 @@ function extractOrderFeeMinutes(run: Run | OldRun): FeeMinuteSample[] {
   return minutes > 0 ? [{ fee: fee / count, minutes }] : [];
 }
 
-/** WO-C-1：統計顯示幾級（2026-12-21：前 10→前 15，隨 HUD 同步給原生端「耳」著色與快選金額用）。 */
-export const FEE_PRESET_STATS_COUNT = 15;
+/** WO-C-1：統計顯示幾級（2026-12-21：前 15→前 18，地板價 45 釘第一顆；HUD 每頁 9 顆×2 頁）。 */
+export const FEE_PRESET_STATS_COUNT = 18;
 
 /**
- * WO-C-1：前 15 名金額＋對應平均服務分鐘＋遠近分區（near/mid/far）。
+ * WO-C-1：前 18 名金額＋對應平均服務分鐘＋遠近分區（near/mid/far）；地板價 45 永遠釘在第一顆。
  * 與 computeFeePresets 同源、同窗口、同加權（90 天；≤7 天 ×3、8–30 ×1.5、31–90 ×1）；
  * 只計分鐘可解析的樣本；無樣本回空陣列（原生端退回舊 feePresets）。
  * 純函數：同輸入必同輸出，now 可注入。
@@ -221,16 +221,30 @@ export function computeFeePresetStats(
     }
   }
 
-  return [...groups.entries()]
+  // 2026-12-21：地板價（45）釘在第一顆快捷鍵、不被使用排名挤掉；其餘依分數補滿 FEE_PRESET_STATS_COUNT。
+  const floorCents = Math.round(FEE_PRESET_FLOOR * 100);
+  const toStat = (cents: number, g: { score: number; minutes: number[] }): FeePresetStat => {
+    const avgMinutes =
+      Math.round((g.minutes.reduce((sum, m) => sum + m, 0) / g.minutes.length) * 10) / 10;
+    return {
+      fee: Number((cents / 100).toFixed(2)),
+      avgMinutes,
+      zone: avgMinutes <= 11 ? 'near' : avgMinutes >= 15 ? 'far' : 'mid',
+    };
+  };
+  const ranked = [...groups.entries()]
     .sort((a, b) => b[1].score - a[1].score || a[0] - b[0])
-    .slice(0, FEE_PRESET_STATS_COUNT)
-    .map(([cents, g]) => {
-      const avgMinutes =
-        Math.round((g.minutes.reduce((sum, m) => sum + m, 0) / g.minutes.length) * 10) / 10;
-      return {
-        fee: Number((cents / 100).toFixed(2)),
-        avgMinutes,
-        zone: avgMinutes <= 11 ? 'near' : avgMinutes >= 15 ? 'far' : 'mid',
-      };
-    });
+    .filter(([cents]) => cents !== floorCents);
+  const out: FeePresetStat[] = [];
+  const floorGroup = groups.get(floorCents);
+  out.push(
+    floorGroup
+      ? toStat(floorCents, floorGroup)
+      : { fee: FEE_PRESET_FLOOR, avgMinutes: 0, zone: 'near' }
+  );
+  for (const [cents, g] of ranked) {
+    if (out.length >= FEE_PRESET_STATS_COUNT) break;
+    out.push(toStat(cents, g));
+  }
+  return out;
 }

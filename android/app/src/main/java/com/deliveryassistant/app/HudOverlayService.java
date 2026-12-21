@@ -1135,13 +1135,9 @@ public class HudOverlayService extends Service {
             }
         }
 
-        // 2) 側邊耳（peek）燈號每秒更新
-        if (peekDotView != null) {
-            int dotColor = getColor(risky ? R.color.hud_destructive
-                    : behind ? R.color.hud_warn : R.color.hud_ok);
-            peekDotView.setBackground(rounded(dotColor, 99f, dotColor));
-            updatePeekTime();
-        }
+        // 2) 側邊耳（peek）燈號與計數色塊每秒隨狀態更新（2026-12-21：色塊＋狀態色）
+        applyPeekStatusColor();
+        updatePeekTime();
 
         // 3) 展開態（drawer）焦點摘要與各單即時專法金額每秒更新
         if (feeView != null) {
@@ -1308,13 +1304,34 @@ public class HudOverlayService extends Service {
             int rem = countRemainingOrders();
             peekCountView.setText(String.valueOf(Math.max(1, rem)));
         }
-        if (peekDotView != null) {
-            long nowMs = System.currentTimeMillis();
-            boolean over = hasAnyOverQuoteOrder(nowMs);
-            int dotColor = getColor(over ? R.color.hud_warn : R.color.hud_ok);
-            peekDotView.setBackground(rounded(dotColor, 99f, dotColor));
-        }
+        applyPeekStatusColor();
         updatePeekTime();
+    }
+
+    /** 耳朵燈號／計數色塊的狀態色：紅＝超時風險、黃＝落後或破預估、綠＝正常。 */
+    private int peekStatusColor() {
+        long nowMs = System.currentTimeMillis();
+        long elapsedSec = legAcceptedAtMs > 0 ? Math.max(0L, (nowMs - legAcceptedAtMs) / 1000L) : 0L;
+        long servedMin = (elapsedSec / 60L) + ((elapsedSec % 60L) >= 30 ? 1 : 0);
+        boolean over = hasAnyOverQuoteOrder(nowMs);
+        boolean risky = legP90Minutes > 0 && servedMin >= legP90Minutes;
+        boolean behind = (legP80Minutes > 0 && servedMin >= legP80Minutes) || over;
+        if (risky) return getColor(R.color.hud_destructive);
+        if (behind) return getColor(R.color.hud_warn);
+        return getColor(R.color.hud_ok);
+    }
+
+    /** 幫耳朵燈號＋計數色塊套狀態色：實色色塊、執行中深色字、待命灰塊白字。 */
+    private void applyPeekStatusColor() {
+        boolean idle = "idle".equals(hudState);
+        int color = idle ? getColor(R.color.hud_outline) : peekStatusColor();
+        if (peekDotView != null) {
+            peekDotView.setBackground(rounded(color, 99f, color));
+        }
+        if (peekCountView != null) {
+            peekCountView.setBackground(rounded(color, 10f, color));
+            peekCountView.setTextColor(idle ? Color.WHITE : 0xFF171717);
+        }
     }
 
     /** 側邊耳時間行：第一單剩餘時間（原生自主取數；無有效值顯示 --，不誤報超時）。 */
@@ -2022,9 +2039,11 @@ public class HudOverlayService extends Service {
         peekCountView = new TextView(this);
         peekCountView.setText(String.valueOf(Math.max(1, countRemainingOrders())));
         peekCountView.setTextColor(Color.WHITE);
-        peekCountView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        // 2026-12-21：剩餘單數加大為 30sp＋色塊內距（色塊底色與狀態色由 applyPeekStatusColor 套用）。
+        peekCountView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
         peekCountView.setTypeface(peekCountView.getTypeface(), android.graphics.Typeface.BOLD);
         peekCountView.setGravity(Gravity.CENTER);
+        peekCountView.setPadding(dp(10), dp(2), dp(10), dp(2));
         ear.addView(peekCountView);
 
         peekTimeView = new TextView(this);

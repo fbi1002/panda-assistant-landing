@@ -1,4 +1,4 @@
-const CACHE_NAME = 'delivery-assistant-cache-v12131'; // Keep in sync with release appVersion
+const CACHE_NAME = 'delivery-assistant-cache-v12132'; // Keep in sync with release appVersion
 const ASSETS_TO_CACHE = [
     '/',
     '/manifest.json'
