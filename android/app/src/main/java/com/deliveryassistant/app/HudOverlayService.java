@@ -656,6 +656,7 @@ public class HudOverlayService extends Service {
     private TextView miniActionBtn;
     private TextView miniAddBtn;
     private TextView miniPeekBtn;
+    private TextView miniHomeBtn;
     private TextView drawerHeaderTitle;
     private TextView drawerCollapseBtn;
     private LinearLayout drawerOrderList;
@@ -1135,7 +1136,7 @@ public class HudOverlayService extends Service {
             }
         }
 
-        // 2) 側邊耳（peek）燈號與計數色塊每秒隨狀態更新（2026-12-21：色塊＋狀態色）
+        // 2) 側邊耳（peek）燈號與下方時間色塊每秒隨狀態更新（2026-12-21 修正：色塊在下方分鐘數）
         applyPeekStatusColor();
         updatePeekTime();
 
@@ -1267,8 +1268,10 @@ public class HudOverlayService extends Service {
             miniBadgeView.setText("待機");
             if (miniFeeView != null) miniFeeView.setText("$--");
             if (miniSubView != null) miniSubView.setText("點一下開單");
+            if (miniHomeBtn != null) miniHomeBtn.setVisibility(View.VISIBLE);
             return;
         }
+        if (miniHomeBtn != null) miniHomeBtn.setVisibility(View.GONE);
         int total = Math.max(1, lastEngineOrders.isEmpty() ? optimisticTotal : lastEngineOrders.size());
         int rem = countRemainingOrders();
         miniBadgeView.setText(total > 1 ? (rem + "/" + total + "單") : "1/1單");
@@ -1321,16 +1324,16 @@ public class HudOverlayService extends Service {
         return getColor(R.color.hud_ok);
     }
 
-    /** 幫耳朵燈號＋計數色塊套狀態色：實色色塊、執行中深色字、待命灰塊白字。 */
+    /** 幫耳朵燈號＋下方分鐘色塊套狀態色：實色色塊、執行中深色字（2026-12-21 修正：色塊在下方時間，非上方單數）。 */
     private void applyPeekStatusColor() {
         boolean idle = "idle".equals(hudState);
         int color = idle ? getColor(R.color.hud_outline) : peekStatusColor();
         if (peekDotView != null) {
             peekDotView.setBackground(rounded(color, 99f, color));
         }
-        if (peekCountView != null) {
-            peekCountView.setBackground(rounded(color, 10f, color));
-            peekCountView.setTextColor(idle ? Color.WHITE : 0xFF171717);
+        if (peekTimeView != null) {
+            peekTimeView.setBackground(rounded(color, 10f, color));
+            peekTimeView.setTextColor(idle ? Color.WHITE : 0xFF171717);
         }
     }
 
@@ -1349,18 +1352,13 @@ public class HudOverlayService extends Service {
         }
         if (active.estMinutes <= 0 || active.acceptedAt <= 0) {
             peekTimeView.setText("--");
-            peekTimeView.setTextColor(0xFFE2E8F0);
             peekTimeView.setVisibility(View.VISIBLE);
             return;
         }
         int remaining = active.estMinutes - (int) ((System.currentTimeMillis() - active.acceptedAt) / 60000L);
-        if (remaining < 0) {
-            peekTimeView.setText(String.valueOf(remaining));
-            peekTimeView.setTextColor(0xFFEF4444);
-        } else {
-            peekTimeView.setText(String.valueOf(remaining));
-            peekTimeView.setTextColor(0xFFE2E8F0);
-        }
+        // 2026-12-21（修正）：文字色由 applyPeekStatusColor 依色塊狀態統一，這裡只更新數字與能見度。
+        // 2026-12-21：負號拿掉——超時已由色塊顏色（黃/紅）表示，只顯示絕對值。
+        peekTimeView.setText(String.valueOf(Math.abs(remaining)));
         peekTimeView.setVisibility(View.VISIBLE);
     }
 
@@ -1983,6 +1981,25 @@ public class HudOverlayService extends Service {
         addLp.leftMargin = dp(4);
         container.addView(miniAddBtn, addLp);
 
+        // 2026-12-21（使用者要求）：待機（尚未輸入金額）時沒有「首頁」，這裡補一顆回首頁鈕。
+        miniHomeBtn = new TextView(this);
+        miniHomeBtn.setText("首頁");
+        miniHomeBtn.setTextColor(Color.WHITE);
+        miniHomeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        miniHomeBtn.setTypeface(miniHomeBtn.getTypeface(), android.graphics.Typeface.BOLD);
+        miniHomeBtn.setGravity(Gravity.CENTER);
+        miniHomeBtn.setPadding(dp(8), 0, dp(8), 0);
+        miniHomeBtn.setBackground(rounded(getColor(R.color.hud_secondary), 12f, getColor(R.color.hud_outline_strong)));
+        miniHomeBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            openMainApp();
+        });
+        miniHomeBtn.setVisibility("idle".equals(hudState) ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams homeLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(34));
+        homeLp.leftMargin = dp(4);
+        container.addView(miniHomeBtn, homeLp);
+
         // 「⇥」靠邊縮成半隱藏耳朵
         miniPeekBtn = new TextView(this);
         miniPeekBtn.setText("⇥");
@@ -2039,20 +2056,31 @@ public class HudOverlayService extends Service {
         peekCountView = new TextView(this);
         peekCountView.setText(String.valueOf(Math.max(1, countRemainingOrders())));
         peekCountView.setTextColor(Color.WHITE);
-        // 2026-12-21：剩餘單數加大為 30sp＋色塊內距（色塊底色與狀態色由 applyPeekStatusColor 套用）。
-        peekCountView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
+        // 2026-12-21（修正）：上方單數還原一般顯示——變大＋色塊改套在下方分鐘數。
+        peekCountView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         peekCountView.setTypeface(peekCountView.getTypeface(), android.graphics.Typeface.BOLD);
         peekCountView.setGravity(Gravity.CENTER);
-        peekCountView.setPadding(dp(10), dp(2), dp(10), dp(2));
         ear.addView(peekCountView);
 
         peekTimeView = new TextView(this);
-        peekTimeView.setTextColor(0xFFE2E8F0);
-        peekTimeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        // 2026-12-21（修正3）：下方分鐘數＋滿寬色塊；autosize 12–26sp 保證任何位數不截斷，
+        // <API26 回退固定 22sp。負號由 updatePeekTime 的 abs() 處理（色塊顏色代表超時狀態）。
+        peekTimeView.setTextColor(0xFF171717);
+        peekTimeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        peekTimeView.setTypeface(peekTimeView.getTypeface(), android.graphics.Typeface.BOLD);
         peekTimeView.setGravity(Gravity.CENTER);
+        peekTimeView.setPadding(dp(2), dp(2), dp(2), dp(2));
+        if (Build.VERSION.SDK_INT >= 26) {
+            peekTimeView.setAutoSizeTextTypeUniformWithConfiguration(12, 26, 1, TypedValue.COMPLEX_UNIT_SP);
+        }
         peekTimeView.setSingleLine(true);
         peekTimeView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         peekTimeView.setVisibility(View.GONE);
+        // 2026-12-21（修正3）：色塊滿寬，autosize 才有固定寬度可收縮字級。
+        LinearLayout.LayoutParams timeLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        timeLp.topMargin = dp(2);
+        peekTimeView.setLayoutParams(timeLp);
         ear.addView(peekTimeView);
         if ("idle".equals(hudState)) {
             peekCountView.setText("--");
@@ -2942,14 +2970,9 @@ public class HudOverlayService extends Service {
                     org.json.JSONObject stat = presetStats.get(index);
                     final double presetFee = stat.optDouble("fee", 0d);
                     double avgMinutes = stat.optDouble("avgMinutes", 0d);
-                    // 2026-12-21：只顯示金額——整數不帶小數（$55）、非整數才顯示（$55.50）；
-                    // 「約 N 分」第二行移除，金額本身即最直接的資訊。
-                    String presetText;
-                    if (presetFee == Math.rint(presetFee) && !Double.isInfinite(presetFee)) {
-                        presetText = String.format(java.util.Locale.US, "$%.0f", presetFee);
-                    } else {
-                        presetText = String.format(java.util.Locale.US, "$%.2f", presetFee);
-                    }
+                    // 2026-12-21（還原）：金額永遠顯示兩位小數（$45.00），撤掉「整數去小數」，
+                    // 地板價 45.00 不該被截成 45。
+                    String presetText = String.format(java.util.Locale.US, "$%.2f", presetFee);
                     Button presetButton = hudButton(presetText, getColor(R.color.hud_secondary));
                     presetButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
                     LinearLayout.LayoutParams presetParams = (LinearLayout.LayoutParams) presetButton.getLayoutParams();
@@ -2981,6 +3004,8 @@ public class HudOverlayService extends Service {
                 presetGrid.addView(emptyHint);
             }
             pageIndicator.setText(String.format(java.util.Locale.US, "%d/%d", editorPresetPage + 1, editorPresetPageCount));
+            // 2026-12-21 v39：⌂ 只做「回第 1 頁」（與取消鍵重複的關閉行為已移除）；只有一頁時直接隱藏。
+            editorFirstPageBtn.setVisibility(editorPresetPageCount > 1 ? View.VISIBLE : View.GONE);
             editorFirstPageBtn.setEnabled(editorPresetPage > 0);
             editorFirstPageBtn.setAlpha(editorPresetPage > 0 ? 1f : 0.35f);
             editorPrevPageBtn.setEnabled(editorPresetPage > 0);
@@ -3009,10 +3034,51 @@ public class HudOverlayService extends Service {
         renderPresetPage.run();
 
         TextView fieldHint = new TextView(this);
-        fieldHint.setText("點金額直接選用；預估分鐘依金額自動帶入，⌂ 回首頁、◀ ▶ 換頁");
+        fieldHint.setText("點金額直接選用；下方可自打金額（末兩位為分）；分鐘自動帶入，◀ ▶ 換頁");
         fieldHint.setTextColor(getColor(R.color.hud_text_muted));
         fieldHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         panel.addView(fieldHint);
+        // 2026-12-21（使用者要求，v39 修正）：快捷鍵下方「其他金額」輸入格——
+        // 與金額欄同一條「末兩位為分」規則（打 9667 → 96.67），即時同步金額欄並自動重算分鐘；
+        // 不放「帶入」鈕（與確認鍵重複），打完直接按「確認」。
+        EditText customFee = new EditText(this);
+        customFee.setHint("其他金額（末兩位為分，例 9667＝96.67）");
+        customFee.setSingleLine(true);
+        customFee.setInputType(InputType.TYPE_CLASS_NUMBER);
+        customFee.setTextColor(Color.WHITE);
+        customFee.setHintTextColor(getColor(R.color.hud_text_muted));
+        customFee.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        customFee.setBackgroundTintList(new android.content.res.ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_focused}, new int[]{}},
+                new int[]{highlight, getColor(R.color.hud_outline)}));
+        customFee.addTextChangedListener(new android.text.TextWatcher() {
+            private boolean formatting = false;
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
+                if (formatting) return;
+                String text = s == null ? "" : s.toString();
+                String digits = text.replaceAll("[^0-9]", "").replaceFirst("^0+(?=\\d)", "");
+                String formatted = digits.isEmpty()
+                        ? ""
+                        : String.format(java.util.Locale.US, "%.2f", parseDoubleSafe(digits) / 100d);
+                if (!formatted.equals(text)) {
+                    formatting = true;
+                    s.replace(0, s.length(), formatted);
+                    customFee.setSelection(s.length());
+                    formatting = false;
+                }
+                if (formatted.isEmpty()) return;
+                // 同步金額欄：內容已是兩位小數 → fee 的遮罩 watcher 不會再改字，但會自動重算預估分鐘。
+                minutesManual[0] = false;
+                if (!formatted.equals(fee.getText().toString())) {
+                    fee.setText(formatted);
+                    fee.setSelection(fee.getText().length());
+                }
+            }
+        });
+        panel.addView(customFee, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         /* 遮罩要在任何輸入來源都成立，末兩位固定視為分。 */
         fee.addTextChangedListener(new android.text.TextWatcher() {
             private boolean formatting = false;

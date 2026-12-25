@@ -85,6 +85,7 @@ import {
 import { resolveRestoredRunTiming } from '@/features/delivery/main/lib/run-snapshot';
 import { formatFeeInputHint, parseFeeInput } from '@/features/delivery/main/lib/fee-input';
 import { computeFeePresets, computeFeePresetStats } from '@/features/delivery/main/lib/fee-presets';
+import { inferTip } from '@/features/delivery/main/lib/tip-inference';
 import { CentsInput } from '@/features/delivery/main/components/CentsInput';
 import { buildUndoRestore } from '@/features/delivery/main/lib/undo-restore';
 import { normalizeEstimateSource, nextSourceOnTypedInput, type EstimateSource } from '@/features/delivery/main/lib/estimate-source';
@@ -2433,6 +2434,11 @@ export default function DeliveryDashboard() {
   // 只讀 data.history，任何新增／編輯／刪除單都會自動重算。
   // 同時經 HUD payload（feePresets）同步原生開單編輯器：自學習全平台共用一組。
   const feePresets = useMemo(() => computeFeePresets(data.history).presets, [data.history]);
+  // 小費反推（2026-12-21 使用者設計）：輸入金額 − 分鐘階梯 = 15/30/50/100 → 小費；撞號給選項。
+  const tipInference = useMemo(
+    () => (feeValue > 0 ? inferTip(feeValue, { minutes: estMinutes > 0 ? estMinutes : null, presets: feePresets }) : null),
+    [feeValue, estMinutes, feePresets]
+  );
   // WO-C-1：前 15 名金額＋平均分鐘＋near/mid/far 分區，隨 HUD 同步給原生端耳側著色（C-2 消費；2026-12-21 前 10→前 15）。
   const feePresetStats = useMemo(() => computeFeePresetStats(data.history), [data.history]);
   // 夾單 Modal 的常用金額快選：沿用 HUD 同一份 feePresetStats（近期使用次數加權，多的排前面），
@@ -2928,6 +2934,8 @@ export default function DeliveryDashboard() {
             feeHint={feeInput.includes('.') ? '' : formatFeeInputHint(feeValue)}
             feeValue={feeValue}
             feePresets={feePresets}
+            tipInference={tipInference}
+            onApplyTip={(tip) => setTipInput(tip > 0 ? String(tip) : '')}
             estTimeInput={estTimeInput}
             setEstTimeInput={handleEstTimeInputChange}
             estTimeSource={estTimeSource}

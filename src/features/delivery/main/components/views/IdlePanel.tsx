@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Eraser, Rocket, X } from 'lucide-react';
 import { CentsInput } from '@/features/delivery/main/components/CentsInput';
 import { describeEstimateSource, type EstimateSource } from '@/features/delivery/main/lib/estimate-source';
+import type { TipInference } from '@/features/delivery/main/lib/tip-inference';
 interface IdleEvalConfig {
     title: string;
     subtitle: string;
@@ -34,6 +35,10 @@ export interface IdlePanelProps {
     feeValue?: number;
     /** 常用金額快捷（元，由小到大）；由 page 依本機歷史統計後傳入。 */
     feePresets?: number[];
+    /** 小費反推結果（輸入金額 − 分鐘階梯，見 lib/tip-inference）。 */
+    tipInference?: TipInference | null;
+    /** 使用者確認小費後寫回 tipInput（0＝清空）。 */
+    onApplyTip?: (tip: number) => void;
     estTimeInput: string;
     setEstTimeInput: (value: string) => void;
     /**
@@ -85,6 +90,8 @@ export const IdlePanel = ({
     feeHint,
     feeValue,
     feePresets,
+    tipInference,
+    onApplyTip,
     estTimeInput,
     setEstTimeInput,
     estTimeSource,
@@ -238,6 +245,42 @@ export const IdlePanel = ({
                     ) : null}
                     {feeHint ? (
                         <p className="mt-1 text-right text-[11px] font-semibold text-brand">{feeHint}</p>
+                    ) : null}
+                    {tipInference?.status === 'tip' ? (
+                        <div className="mt-1 flex items-center justify-end gap-1.5">
+                            <span className="text-[11px] font-semibold text-amber-300">
+                                含小費 ${tipInference.option.tip.toFixed(2)}（{tipInference.option.base.toFixed(2)}＋{tipInference.option.tip.toFixed(2)}）
+                            </span>
+                            {onApplyTip ? (
+                                <button
+                                    type="button"
+                                    onClick={() => onApplyTip(tipInference.option.tip)}
+                                    className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300"
+                                >
+                                    記入小費
+                                </button>
+                            ) : null}
+                        </div>
+                    ) : null}
+                    {tipInference?.status === 'ambiguous' ? (
+                        <div className="mt-1 flex flex-wrap items-center justify-end gap-1.5">
+                            <span className="text-[11px] font-semibold text-amber-300">撞號，請選：</span>
+                            {tipInference.options.map((opt) => (
+                                <button
+                                    key={`${opt.base}-${opt.tip}`}
+                                    type="button"
+                                    onClick={() => onApplyTip?.(opt.tip)}
+                                    className="rounded-full border border-amber-500/40 px-2 py-0.5 text-[10px] font-bold text-amber-200"
+                                >
+                                    {opt.tip > 0 ? `${opt.base.toFixed(2)}＋${opt.tip}` : `${opt.base.toFixed(2)}（無小費）`}
+                                </button>
+                            ))}
+                        </div>
+                    ) : null}
+                    {tipInference?.status === 'none' && hasMinutes ? (
+                        <p className="mt-1 text-right text-[10px] font-semibold text-muted-foreground">
+                            金額不符分鐘階梯＋小費檔（請確認輸入）
+                        </p>
                     ) : null}
                     {/*
                       估時來源一定要跟分鐘數一起顯示。三種來源可信度不同：
