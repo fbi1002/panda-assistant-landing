@@ -234,7 +234,7 @@ export const IdlePanel = ({
                                         key={preset}
                                         type="button"
                                         variant={active ? 'default' : 'outline'}
-                                        className="h-11 flex-1 rounded-xl px-0 text-sm font-black tabular-nums whitespace-nowrap"
+                                        className={`h-11 flex-1 rounded-xl px-0 ${preset >= 100 ? 'text-xs' : 'text-sm'} font-black tabular-nums whitespace-nowrap`}
                                         onClick={() => setFeeInput(cents)}
                                     >
                                         {preset.toFixed(2)}

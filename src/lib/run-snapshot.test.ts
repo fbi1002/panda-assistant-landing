@@ -55,3 +55,11 @@ test('shiftStartTimeForResume 與 resolveRestoredRunTiming 一致', () => {
   assert.equal(shiftStartTimeForResume(snapshot, now), resolveRestoredRunTiming(snapshot, now, 0).startTime);
   assert.equal((now - shiftStartTimeForResume(snapshot, now)) / 1000, 120);
 });
+
+
+test('now=NaN 時還原不傳染 NaN（回歸：Math.max(0, NaN) 會傳染）', () => {
+  const r = resolveRestoredRunTiming({ startTime: 1000, savedAt: 2000, elapsedSeconds: 60 }, NaN, 1000);
+  assert.equal(Number.isFinite(r.startTime), true);
+  assert.equal(Number.isFinite(r.ageMs), true);
+  assert.equal(r.elapsedSeconds, 60);
+});

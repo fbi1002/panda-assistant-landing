@@ -70,3 +70,13 @@ test('金額或時間沒填 → unknown', () => {
   assert.equal(computeAddOnAdvice({ ...base, addFee: 0, route: 'straight' }).level, 'unknown');
   assert.equal(computeAddOnAdvice({ ...base, addMinutes: 0, route: 'straight' }).level, 'unknown');
 });
+
+
+test('computeAddOnAdvice NaN 輸入不產生 NaN 摘要（回歸）', () => {
+  const a = computeAddOnAdvice({ baseFee: 100, plannedMinutes: 20, elapsedMinutes: NaN, addFee: 50, addMinutes: 10, route: 'detour', targetPerMinute: 4.1, dilutionTolerance: 0.15 });
+  assert.equal(Number.isFinite(a.newTotalMinutes), true);
+  assert.equal(Number.isFinite(a.newPerMinute), true);
+  assert.equal(a.summary.includes('NaN'), false);
+  const b = computeAddOnAdvice({ baseFee: NaN, plannedMinutes: 20, elapsedMinutes: 5, addFee: 50, addMinutes: 10, route: 'detour', targetPerMinute: 4.1, dilutionTolerance: 0.15 });
+  assert.equal(Number.isFinite(b.newTotalFee), true);
+});

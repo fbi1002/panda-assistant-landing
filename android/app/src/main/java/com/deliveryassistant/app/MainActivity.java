@@ -52,13 +52,8 @@ public class MainActivity extends AppCompatActivity {
 
     private static final String TAG = "DeliveryAssistant";
     private static final String ASSET_DOMAIN = WebViewAssetLoader.DEFAULT_DOMAIN; // appassets.androidplatform.net
-    private static final int REQ_LOCATION = 4101;
 
     private WebView webView;
-    private GeolocationPermissions.Callback pendingGeoCallback;
-    private String pendingGeoOrigin;
-    private final java.util.ArrayList<String> pendingLocationRequests = new java.util.ArrayList<>();
-    private boolean requestingLocation;
 
     private final BroadcastReceiver hudReceiver = new BroadcastReceiver() {
         @Override
@@ -155,19 +150,6 @@ public class MainActivity extends AppCompatActivity {
                 flushPendingEvents();
                 super.onPageFinished(view, url);
                 emitNativeEvent("App", "appStateChange", "{\"isActive\":true}");
-            }
-        });
-
-        webView.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
-                if (hasLocationPermission()) {
-                    callback.invoke(origin, true, false);
-                    return;
-                }
-                pendingGeoCallback = callback;
-                pendingGeoOrigin = origin;
-                requestLocationPermission();
             }
         });
 
@@ -294,36 +276,6 @@ public class MainActivity extends AppCompatActivity {
         return (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
     }
 
-    private void requestLocationPermission() {
-        if (requestingLocation) return;
-        requestingLocation = true;
-        ActivityCompat.requestPermissions(this,
-                new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION},
-                REQ_LOCATION);
-    }
-
-    private boolean hasLocationPermission() {
-        return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQ_LOCATION) {
-            requestingLocation = false;
-            boolean granted = hasLocationPermission();
-            if (pendingGeoCallback != null) {
-                pendingGeoCallback.invoke(pendingGeoOrigin, granted, false);
-                pendingGeoCallback = null;
-                pendingGeoOrigin = null;
-            }
-            for (String bridgeId : pendingLocationRequests) {
-                resolveBridge(bridgeId, true, "{\"granted\":" + granted + "}");
-            }
-            pendingLocationRequests.clear();
-        }
-    }
 
     @Override
     protected void onResume() {
@@ -388,22 +340,6 @@ public class MainActivity extends AppCompatActivity {
                         exportCsv(id, argsJson);
                     } else {
                         resolveBridge(id, true, "{\"success\":false,\"reason\":\"unsupported\"}");
-                    }
-                    return;
-                case "LocationTracker":
-                    if ("ensurePermissions".equals(method)) {
-                        if (hasLocationPermission()) {
-                            resolveBridge(id, true, "{\"granted\":true}");
-                        } else {
-                            pendingLocationRequests.add(id);
-                            requestLocationPermission();
-                        }
-                    } else if ("openAppSettings".equals(method)) {
-                        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.parse("package:" + getPackageName())));
-                        resolveBridge(id, true, "null");
-                    } else {
-                        resolveBridge(id, false, "{\"reason\":\"location_tracking_owned_by_webview\"}");
                     }
                     return;
                 case "App":

@@ -29,5 +29,6 @@ export const formatFeeInputHint = (value: number): string =>
 /** 反過來：把金額轉成輸入字串，以分為單位（例：45 → '4500'）。 */
 export const feeToCentsInput = (amount: number): string => {
   if (!Number.isFinite(amount) || amount <= 0) return '';
-  return String(Math.round(amount * 100));
+  // 用十進位字串進位，避免 1.005*100=100.4999… 被 Math.round 向下誤判。
+  return String(Math.round(Number((amount * 100).toPrecision(15))));
 };

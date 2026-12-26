@@ -53,3 +53,11 @@ test('payoutAdjustment>0 與 cpm<4.5 的補差額與低效趟統計', () => {
   assert.equal(s.adjustedRatioPercent, 50); assert.equal(s.totalAdjustmentAmount, 20);
   assert.equal(s.lowEfficiencyRuns, 1);
 });
+
+
+test('startedAt=0 不歸入時段；NaN 欄位視為 0（回歸）', () => {
+  const a = computeHistoryAnalytics([{ startedAt: 0, time: '', orderCount: 1, netProfit: 10, duration: 3600, cpm: 5 } as any]);
+  assert.equal(a.slots.every((s) => s.runCount === 0), true);
+  const b = computeHistoryAnalytics([{ startedAt: Date.UTC(2026, 0, 1, 0, 0, 0), time: '', orderCount: NaN, netProfit: NaN, duration: NaN, cpm: NaN } as any]);
+  assert.equal(b.slots.every((s) => Number.isFinite(s.orderCount) && Number.isFinite(s.netProfit) && Number.isFinite(s.serviceSeconds)), true);
+});

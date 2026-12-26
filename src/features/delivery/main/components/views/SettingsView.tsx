@@ -13,8 +13,6 @@ export interface SettingsViewSettings {
   soundEnabled: boolean;
   vibrationEnabled: boolean;
   longPressConfirmEnabled: boolean;
-  gpsRecordEnabled: boolean;
-  distanceCorrectionEnabled: boolean;
   takeRateEnabled: boolean;
   hudEnabled: boolean;
   hudMode: 'full' | 'simple';
@@ -25,13 +23,13 @@ export interface SettingsViewSettings {
   blacklist: string[];
   /** 介面與字體縮放（%） */
   uiScalePercent: number;
-  /** 預設接單秒數（10/20/30）：服務時間要從接單起算，起始時間往回推這麼多秒。 */
-  acceptOffsetSeconds: number;
   /** 加單建議目標（元/分）。 */
   addOnTargetPerMinute: number;
   /** 加單建議容許稀釋（%）。 */
   addOnDilutionPercent: number;
   hudOpacityPercent: number;
+  /** 白色主題（與白色熊貓介面一致）。 */
+  lightTheme: boolean;
 }
 
 export interface SettingsViewProps {
@@ -78,6 +76,21 @@ export const SettingsView = ({
 }: SettingsViewProps) => {
   return (
     <div className="space-y-3 pb-4">
+      <Card className="border-primary/15 bg-card/90">
+        <CardHeader className="space-y-1 p-4 pb-2">
+          <CardTitle className="text-base font-black">主題</CardTitle>
+          <CardDescription className="text-xs">白色主題與白色熊貓介面一致（白底、深字）；關閉即回純黑主題。</CardDescription>
+        </CardHeader>
+        <CardContent className="p-4 pt-0">
+          <ToggleRow
+            label="白色主題"
+            hint="開啟後整體改為白底深字"
+            checked={settings.lightTheme}
+            onCheckedChange={(checked) => onUpdateSettings({ lightTheme: checked })}
+          />
+        </CardContent>
+      </Card>
+
       {uiScaleOptions && uiScaleOptions.length > 0 && (
         <Card className="border-primary/15 bg-card/90">
           <CardHeader className="space-y-1 p-4 pb-2">
@@ -91,7 +104,7 @@ export const SettingsView = ({
               <Button
                 key={scale}
                 variant={settings.uiScalePercent === scale ? 'default' : 'outline'}
-                className="h-10 rounded-xl text-[11px] font-bold"
+                className="h-12 rounded-xl text-xs font-bold"
                 onClick={() => onUpdateSettings({ uiScalePercent: scale })}
               >
                 {scale}%
@@ -111,12 +124,17 @@ export const SettingsView = ({
             <Label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
               <Target className="h-3.5 w-3.5" /> 每日目標
             </Label>
-            <Input
-              type="tel"
-              inputMode="numeric"
-              value={String(settings.dailyGoal)}
-              onChange={(event) => onUpdateSettings({ dailyGoal: Math.max(0, Number(event.target.value.replace(/[^0-9]/g, '') || 0)) })}
-            />
+            <div className="flex items-center gap-2">
+              <Button variant="outline" className="h-12 w-12 shrink-0 rounded-xl text-base font-black" onClick={() => onUpdateSettings({ dailyGoal: Math.max(0, settings.dailyGoal - 100) })}>-100</Button>
+              <Input
+                type="tel"
+                inputMode="numeric"
+                className="h-12 flex-1"
+                value={String(settings.dailyGoal)}
+                onChange={(event) => onUpdateSettings({ dailyGoal: Math.max(0, Number(event.target.value.replace(/[^0-9]/g, '') || 0)) })}
+              />
+              <Button variant="outline" className="h-12 w-12 shrink-0 rounded-xl text-base font-black" onClick={() => onUpdateSettings({ dailyGoal: settings.dailyGoal + 100 })}>+100</Button>
+            </div>
           </div>
 
         </CardContent>
@@ -142,13 +160,29 @@ export const SettingsView = ({
           )}
 
           <div className="space-y-2">
+            <Label className="text-xs font-semibold text-muted-foreground">HUD 模式</Label>
+            <div className="grid grid-cols-2 gap-2">
+              {([['full', '完整'], ['simple', '精簡']] as const).map(([mode, label]) => (
+                <Button
+                  key={mode}
+                  variant={settings.hudMode === mode ? 'default' : 'outline'}
+                  className="h-12 rounded-xl text-xs font-bold"
+                  onClick={() => onUpdateSettings({ hudMode: mode })}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
             <Label className="text-xs font-semibold text-muted-foreground">待命吸附側</Label>
             <div className="grid grid-cols-2 gap-2">
               {(['left', 'right'] as const).map((side) => (
                 <Button
                   key={side}
                   variant={settings.hudDockSide === side ? 'default' : 'outline'}
-                  className="h-10 rounded-xl text-xs font-bold"
+                  className="h-12 rounded-xl text-xs font-bold"
                   onClick={() => onUpdateSettings({ hudDockSide: side })}
                 >
                   {side === 'left' ? '吸附左側' : '吸附右側'}
@@ -184,13 +218,29 @@ export const SettingsView = ({
                 <Button
                   key={seconds}
                   variant={settings.hudAutoSimplifySeconds === seconds ? 'default' : 'outline'}
-                  className="h-10 rounded-xl text-[11px] font-bold"
+                  className="h-12 rounded-xl text-xs font-bold"
                   onClick={() => onUpdateSettings({ hudAutoSimplifySeconds: seconds })}
                 >
                   {AUTO_SIMPLIFY_LABEL[seconds] ?? `${seconds} 秒`}
                 </Button>
               ))}
             </div>
+          </div>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="hud-opacity" className="text-xs font-semibold text-muted-foreground">HUD 不透明度</Label>
+              <span className="text-xs font-black">{settings.hudOpacityPercent}%</span>
+            </div>
+            <input
+              id="hud-opacity"
+              type="range"
+              min={40}
+              max={100}
+              step={1}
+              value={settings.hudOpacityPercent}
+              onChange={(event) => onUpdateSettings({ hudOpacityPercent: Number(event.target.value) })}
+              className="w-full accent-[hsl(var(--brand))]"
+            />
           </div>
         </CardContent>
       </Card>
@@ -211,7 +261,7 @@ export const SettingsView = ({
                 <Button
                   key={value}
                   variant={settings.addOnTargetPerMinute === value ? 'default' : 'outline'}
-                  className="h-9 rounded-xl text-xs font-bold"
+                  className="h-12 rounded-xl text-xs font-bold"
                   onClick={() => onUpdateSettings({ addOnTargetPerMinute: value })}
                 >
                   {value.toFixed(1)}
@@ -226,7 +276,7 @@ export const SettingsView = ({
                 <Button
                   key={percent}
                   variant={settings.addOnDilutionPercent === percent ? 'default' : 'outline'}
-                  className="h-9 rounded-xl text-xs font-bold"
+                  className="h-12 rounded-xl text-xs font-bold"
                   onClick={() => onUpdateSettings({ addOnDilutionPercent: percent })}
                 >
                   {percent}%
@@ -236,53 +286,6 @@ export const SettingsView = ({
           </div>
         </CardContent>
       </Card>
-      {/* HUD 不透明度（#3）：太透明看不到、太不透明擋畫面，讓使用者自己調。 */}
-      <Card className="border-border/60 bg-card/80">
-        <CardHeader className="space-y-1 p-4 pb-2">
-          <CardTitle className="text-base font-black">HUD 不透明度</CardTitle>
-          <CardDescription className="text-xs">
-            浮窗越透明越好看到後方地圖；太低會看不清楚數字。
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-2 p-4 pt-0">
-          <div className="flex items-center justify-between">
-            <Label htmlFor="hud-opacity" className="text-xs font-semibold text-muted-foreground">透明度</Label>
-            <span className="text-xs font-black">{settings.hudOpacityPercent}%</span>
-          </div>
-          <input
-            id="hud-opacity"
-            type="range"
-            min={40}
-            max={100}
-            step={1}
-            value={settings.hudOpacityPercent}
-            onChange={(event) => onUpdateSettings({ hudOpacityPercent: Number(event.target.value) })}
-            className="w-full accent-[hsl(var(--brand))]"
-          />
-        </CardContent>
-      </Card>
-      {/* 預設接單秒數（10/20/30）：影響從接單起算的服務時間。 */}
-      <Card className="border-border/60 bg-card/80">
-        <CardHeader className="space-y-1 p-4 pb-2">
-          <CardTitle className="text-base font-black">預設接單秒數</CardTitle>
-          <CardDescription className="text-xs">
-            接單當下通常來不及馬上填，這段時間也要算進服務時間（專法從接單起算）。
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid grid-cols-3 gap-2 p-4 pt-0">
-          {[10, 20, 30].map((seconds) => (
-            <Button
-              key={seconds}
-              variant={settings.acceptOffsetSeconds === seconds ? 'default' : 'outline'}
-              className="h-10 rounded-xl text-xs font-bold"
-              onClick={() => onUpdateSettings({ acceptOffsetSeconds: seconds })}
-            >
-              {seconds} 秒
-            </Button>
-          ))}
-        </CardContent>
-      </Card>
-
       <Card className="border-primary/15 bg-card/90">
         <CardHeader className="space-y-1 p-4 pb-2">
           <CardTitle className="text-base font-black">提示與安全</CardTitle>
@@ -322,16 +325,16 @@ export const SettingsView = ({
           </CardDescription>
         </CardHeader>
         <CardContent className="grid grid-cols-3 gap-2 p-4 pt-0 text-center">
-          <div className="rounded-xl bg-background/60 px-2 py-1.5">
-            <p className="text-[9px] font-bold text-muted-foreground">明細筆數</p>
+          <div className="rounded-xl bg-background/60 px-2 py-2">
+            <p className="text-[11px] font-bold text-muted-foreground">明細筆數</p>
             <p className="text-sm font-black tabular-nums">{ESTIMATE_MODEL_META.orders}</p>
           </div>
-          <div className="rounded-xl bg-background/60 px-2 py-1.5">
-            <p className="text-[9px] font-bold text-muted-foreground">期數</p>
+          <div className="rounded-xl bg-background/60 px-2 py-2">
+            <p className="text-[11px] font-bold text-muted-foreground">期數</p>
             <p className="text-sm font-black tabular-nums">{ESTIMATE_MODEL_META.periods.length}</p>
           </div>
-          <div className="rounded-xl bg-background/60 px-2 py-1.5">
-            <p className="text-[9px] font-bold text-muted-foreground">最後更新</p>
+          <div className="rounded-xl bg-background/60 px-2 py-2">
+            <p className="text-[11px] font-bold text-muted-foreground">最後更新</p>
             <p className="text-sm font-black tabular-nums">{ESTIMATE_MODEL_META.generatedAt.slice(5, 10)}</p>
           </div>
         </CardContent>
@@ -349,16 +352,16 @@ export const SettingsView = ({
         </CardHeader>
         <CardContent className="space-y-2 p-4 pt-0">
           <div className="grid grid-cols-3 gap-1.5">
-            <div className="rounded-xl bg-emerald-500/12 px-2 py-1.5 text-center">
-              <p className="text-[10px] font-bold text-emerald-400/80">每單地板</p>
+            <div className="rounded-xl bg-emerald-500/12 px-2 py-2 text-center">
+              <p className="text-[11px] font-bold text-emerald-400/80">每單地板</p>
               <p className="text-sm font-black text-emerald-400">$45</p>
             </div>
-            <div className="rounded-xl bg-white/5 px-2 py-1.5 text-center">
-              <p className="text-[10px] font-bold text-muted-foreground">每分鐘</p>
+            <div className="rounded-xl bg-white/5 px-2 py-2 text-center">
+              <p className="text-[11px] font-bold text-muted-foreground">每分鐘</p>
               <p className="text-sm font-black">$4.0833</p>
             </div>
-            <div className="rounded-xl bg-white/5 px-2 py-1.5 text-center">
-              <p className="text-[10px] font-bold text-muted-foreground">金額進位</p>
+            <div className="rounded-xl bg-white/5 px-2 py-2 text-center">
+              <p className="text-[11px] font-bold text-muted-foreground">金額進位</p>
               <p className="text-sm font-black">0.1 元</p>
             </div>
           </div>
@@ -380,7 +383,7 @@ export const SettingsView = ({
             <p className="text-sm font-bold">重置今日班次</p>
             <p className="text-[11px] text-muted-foreground">清除今日單數與收入統計，戰績紀錄保留</p>
           </div>
-          <Button variant="outline" className="h-10 rounded-xl text-xs font-bold" onClick={onResetShift}>
+          <Button variant="outline" className="h-12 rounded-xl text-xs font-bold" onClick={onResetShift}>
             <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
             重置
           </Button>

@@ -717,6 +717,7 @@ public class HudOverlayService extends Service {
     private int legModelMinutes = 0;
     /** HUD 不透明度（0.4–1.0）。 */
     private float hudOpacity = 1f;
+    private boolean hudLightTheme = false;
     private int legP80Minutes = 0;
     private int legP90Minutes = 0;
     private final android.os.Handler tickHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -984,6 +985,7 @@ public class HudOverlayService extends Service {
             legModelMinutes = json.optInt("legModelMinutes", legModelMinutes);
             int opacityPercent = json.optInt("hudOpacityPercent", Math.round(hudOpacity * 100f));
             hudOpacity = Math.max(0.4f, Math.min(1f, opacityPercent / 100f));
+            hudLightTheme = json.optBoolean("hudLightTheme", false);
             legP80Minutes = json.optInt("legP80Minutes", legP80Minutes);
             legP90Minutes = json.optInt("legP90Minutes", legP90Minutes);
             currentMode = nextMode;
@@ -1122,6 +1124,7 @@ public class HudOverlayService extends Service {
         // 1) 超薄條（mini）每秒更新
         if (miniFeeView != null) {
             miniFeeView.setText(String.format(Locale.US, "$%.0f", payout));
+            miniFeeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, payout >= 100 ? 14 : 16);
         }
         if (miniSubView != null) {
             if (overQuote) {
@@ -1280,6 +1283,7 @@ public class HudOverlayService extends Service {
         double payout = calcLegalMinimumNative(elapsedSec);
         if (miniFeeView != null) {
             miniFeeView.setText(String.format(Locale.US, "$%.0f", payout));
+            miniFeeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, payout >= 100 ? 14 : 16);
         }
         if (miniSubView != null) {
             boolean over = hasAnyOverQuoteOrder(nowMs);
@@ -1312,6 +1316,11 @@ public class HudOverlayService extends Service {
     }
 
     /** 耳朵燈號／計數色塊的狀態色：紅＝超時風險、黃＝落後或破預估、綠＝正常。 */
+    private int hudSurfaceColor() { return hudLightTheme ? 0xFFFFFFFF : getColor(R.color.hud_surface); }
+    private int hudSecondaryColor() { return hudLightTheme ? 0xFFF2F2F2 : getColor(R.color.hud_secondary); }
+    private int hudMutedColor() { return hudLightTheme ? 0xFF555555 : getColor(R.color.hud_text_muted); }
+    private int hudPrimaryTextColor() { return hudLightTheme ? 0xFF1A1A1A : Color.WHITE; }
+
     private int peekStatusColor() {
         long nowMs = System.currentTimeMillis();
         long elapsedSec = legAcceptedAtMs > 0 ? Math.max(0L, (nowMs - legAcceptedAtMs) / 1000L) : 0L;
@@ -1411,11 +1420,11 @@ public class HudOverlayService extends Service {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(8), dp(6), dp(6), dp(6));
-            int bg = done ? getColor(R.color.hud_secondary)
+            row.setPadding(dp(8), dp(10), dp(6), dp(10));
+            int bg = done ? hudSecondaryColor()
                     : ordOver ? getColor(R.color.hud_metric_warn)
                     : selected ? getColor(R.color.hud_metric_model)
-                    : getColor(R.color.hud_secondary);
+                    : hudSecondaryColor();
             int stroke = done ? getColor(R.color.hud_outline)
                     : ordOver ? getColor(R.color.hud_warn)
                     : selected ? getColor(R.color.hud_action)
@@ -1433,7 +1442,7 @@ public class HudOverlayService extends Service {
             TextView nameView = new TextView(this);
             nameView.setText("第" + (orderIndex + 1) + "單  $" + Math.round(ord.fee));
             nameView.setTextColor(Color.WHITE);
-            nameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            nameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             nameView.setTypeface(nameView.getTypeface(), android.graphics.Typeface.BOLD);
             topLine.addView(nameView);
 
@@ -1441,7 +1450,7 @@ public class HudOverlayService extends Service {
             actualView.setTag(orderIndex);
             actualView.setText(String.format(Locale.US, "實$%.0f", ordActual));
             actualView.setTextColor(getColor(ordOver ? R.color.hud_warn : R.color.hud_highlight));
-            actualView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            actualView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             actualView.setTypeface(actualView.getTypeface(), android.graphics.Typeface.BOLD);
             actualView.setPadding(dp(6), 0, 0, 0);
             topLine.addView(actualView);
@@ -1451,8 +1460,8 @@ public class HudOverlayService extends Service {
             TextView clkView = new TextView(this);
             String ordClk = String.format(Locale.US, "%02d:%02d", ordSec / 60L, ordSec % 60L);
             clkView.setText(done ? ("✓ 已送達 · " + ordClk) : (ordOver ? ("已接 " + ordClk + " · 補差") : ("已接 " + ordClk)));
-            clkView.setTextColor(getColor(R.color.hud_text_muted));
-            clkView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            clkView.setTextColor(hudMutedColor());
+            clkView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             infoCol.addView(clkView);
             drawerOrderClockViews.add(clkView);
 
@@ -1475,10 +1484,11 @@ public class HudOverlayService extends Service {
             deliverBtn.setGravity(Gravity.CENTER);
             deliverBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             deliverBtn.setTypeface(deliverBtn.getTypeface(), android.graphics.Typeface.BOLD);
-            deliverBtn.setTextColor(done ? getColor(R.color.hud_text_muted) : Color.WHITE);
-            deliverBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+            deliverBtn.setTextColor(done ? hudMutedColor() : Color.WHITE);
+            deliverBtn.setPadding(dp(12), dp(10), dp(12), dp(10));
+            deliverBtn.setMinimumHeight(dp(48));
             deliverBtn.setBackground(rounded(
-                    done ? getColor(R.color.hud_secondary) : getColor(R.color.hud_action),
+                    done ? hudSecondaryColor() : getColor(R.color.hud_action),
                     10f,
                     done ? getColor(R.color.hud_outline) : 0
             ));
@@ -1838,7 +1848,7 @@ public class HudOverlayService extends Service {
         container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
         container.setGravity(Gravity.CENTER);
-        container.setBackground(rounded(getColor(R.color.hud_surface), IDLE_HUD_SIZE_DP / 2f, getColor(R.color.hud_outline)));
+        container.setBackground(rounded(hudSurfaceColor(), IDLE_HUD_SIZE_DP / 2f, getColor(R.color.hud_outline)));
         container.setContentDescription("待命 HUD，點擊開啟熊貓跑單輔助");
         container.setOnClickListener(view -> openMainApp());
 
@@ -1856,7 +1866,7 @@ public class HudOverlayService extends Service {
         container.setOrientation(LinearLayout.HORIZONTAL);
         container.setGravity(Gravity.CENTER_VERTICAL);
         container.setPadding(dp(8), dp(6), dp(6), dp(6));
-        container.setBackground(rounded(getColor(R.color.hud_surface), 18f, getColor(R.color.hud_outline)));
+        container.setBackground(rounded(hudSurfaceColor(), 18f, getColor(R.color.hud_outline)));
 
         // 左側資訊區（點一下就原地展開多單整列清單／詳情）
         LinearLayout infoTap = new LinearLayout(this);
@@ -1875,7 +1885,7 @@ public class HudOverlayService extends Service {
         miniBadgeView = new TextView(this);
         miniBadgeView.setText("1/1單");
         miniBadgeView.setTextColor(Color.WHITE);
-        miniBadgeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        miniBadgeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         miniBadgeView.setTypeface(miniBadgeView.getTypeface(), android.graphics.Typeface.BOLD);
         miniBadgeView.setPadding(dp(6), dp(3), dp(6), dp(3));
         miniBadgeView.setBackground(rounded(getColor(R.color.hud_action), 8f, 0));
@@ -1883,7 +1893,7 @@ public class HudOverlayService extends Service {
 
         miniFeeView = new TextView(this);
         miniFeeView.setText("$45");
-        miniFeeView.setTextColor(Color.WHITE);
+        miniFeeView.setTextColor(hudPrimaryTextColor());
         miniFeeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         miniFeeView.setTypeface(miniFeeView.getTypeface(), android.graphics.Typeface.BOLD);
         miniFeeView.setPadding(dp(6), 0, dp(4), 0);
@@ -1892,18 +1902,18 @@ public class HudOverlayService extends Service {
         miniSubView = new TextView(this);
         miniSubView.setText("剩--分");
         miniSubView.setTextColor(getColor(R.color.hud_ok));
-        miniSubView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        miniSubView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         miniSubView.setSingleLine(true);
         infoTap.addView(miniSubView);
 
         TextView dragHandle = new TextView(this);
         dragHandle.setText("⋮⋮");
-        dragHandle.setTextColor(getColor(R.color.hud_text_muted));
+        dragHandle.setTextColor(hudMutedColor());
         dragHandle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         dragHandle.setGravity(Gravity.CENTER);
         dragHandle.setContentDescription("拖曳 HUD");
-        dragHandle.setBackground(rounded(getColor(R.color.hud_secondary), 10f, getColor(R.color.hud_outline)));
-        LinearLayout.LayoutParams dragLp = new LinearLayout.LayoutParams(dp(32), dp(34));
+        dragHandle.setBackground(rounded(hudSecondaryColor(), 10f, getColor(R.color.hud_outline)));
+        LinearLayout.LayoutParams dragLp = new LinearLayout.LayoutParams(dp(48), dp(48));
         dragLp.rightMargin = dp(4);
         container.addView(dragHandle, 0, dragLp);
         attachDragHandle(dragHandle);
@@ -1917,7 +1927,8 @@ public class HudOverlayService extends Service {
         miniActionBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         miniActionBtn.setTypeface(miniActionBtn.getTypeface(), android.graphics.Typeface.BOLD);
         miniActionBtn.setGravity(Gravity.CENTER);
-        miniActionBtn.setPadding(dp(10), dp(8), dp(10), dp(8));
+        miniActionBtn.setPadding(dp(10), dp(10), dp(10), dp(10));
+        miniActionBtn.setMinimumHeight(dp(48));
         miniActionBtn.setBackground(rounded(getColor(R.color.hud_action), 12f, 0));
         miniActionBtn.setOnClickListener(v -> {
             int rem = countRemainingOrders();
@@ -1972,12 +1983,12 @@ public class HudOverlayService extends Service {
         miniAddBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         miniAddBtn.setTypeface(miniAddBtn.getTypeface(), android.graphics.Typeface.BOLD);
         miniAddBtn.setGravity(Gravity.CENTER);
-        miniAddBtn.setBackground(rounded(getColor(R.color.hud_secondary), 12f, getColor(R.color.hud_outline_strong)));
+        miniAddBtn.setBackground(rounded(hudSecondaryColor(), 12f, getColor(R.color.hud_outline_strong)));
         miniAddBtn.setOnClickListener(v -> {
             v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
             openEditor("add_on");
         });
-        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(dp(48), dp(48));
         addLp.leftMargin = dp(4);
         container.addView(miniAddBtn, addLp);
 
@@ -1989,14 +2000,15 @@ public class HudOverlayService extends Service {
         miniHomeBtn.setTypeface(miniHomeBtn.getTypeface(), android.graphics.Typeface.BOLD);
         miniHomeBtn.setGravity(Gravity.CENTER);
         miniHomeBtn.setPadding(dp(8), 0, dp(8), 0);
-        miniHomeBtn.setBackground(rounded(getColor(R.color.hud_secondary), 12f, getColor(R.color.hud_outline_strong)));
+        miniHomeBtn.setBackground(rounded(hudSecondaryColor(), 12f, getColor(R.color.hud_outline_strong)));
         miniHomeBtn.setOnClickListener(v -> {
             v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
             openMainApp();
         });
+        miniHomeBtn.setMinimumHeight(dp(48));
         miniHomeBtn.setVisibility("idle".equals(hudState) ? View.VISIBLE : View.GONE);
         LinearLayout.LayoutParams homeLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(34));
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(48));
         homeLp.leftMargin = dp(4);
         container.addView(miniHomeBtn, homeLp);
 
@@ -2015,7 +2027,8 @@ public class HudOverlayService extends Service {
             }
             switchPresentation("peek");
         });
-        LinearLayout.LayoutParams peekLp = new LinearLayout.LayoutParams(dp(30), dp(34));
+        miniPeekBtn.setMinimumHeight(dp(48));
+        LinearLayout.LayoutParams peekLp = new LinearLayout.LayoutParams(dp(48), dp(48));
         peekLp.leftMargin = dp(2);
         container.addView(miniPeekBtn, peekLp);
 
@@ -2037,7 +2050,7 @@ public class HudOverlayService extends Service {
         ear.setPadding(dp(6), dp(14), dp(6), dp(14));
         ear.setMinimumHeight(dp(68));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(getColor(R.color.hud_surface));
+        bg.setColor(hudSurfaceColor());
         bg.setStroke(dp(2), getColor(R.color.hud_action));
         float r = dp(18);
         if ("right".equals(hudDockSide)) {
@@ -2097,7 +2110,7 @@ public class HudOverlayService extends Service {
         container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
         container.setPadding(dp(10), dp(8), dp(10), dp(8));
-        container.setBackground(rounded(getColor(R.color.hud_surface), 18f, getColor(R.color.hud_outline)));
+        container.setBackground(rounded(hudSurfaceColor(), 18f, getColor(R.color.hud_outline)));
 
         // 頂部標題列：左「多單清單」、右「首頁」＋「收合▴」
         LinearLayout header = new LinearLayout(this);
@@ -2107,26 +2120,28 @@ public class HudOverlayService extends Service {
         drawerHeaderTitle = new TextView(this);
         drawerHeaderTitle.setText("多單清單");
         drawerHeaderTitle.setTextColor(Color.WHITE);
-        drawerHeaderTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        drawerHeaderTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         drawerHeaderTitle.setTypeface(drawerHeaderTitle.getTypeface(), android.graphics.Typeface.BOLD);
         header.addView(drawerHeaderTitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView openApp = new TextView(this);
         openApp.setText("首頁");
         openApp.setTextColor(Color.WHITE);
-        openApp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        openApp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         openApp.setTypeface(openApp.getTypeface(), android.graphics.Typeface.BOLD);
-        openApp.setPadding(dp(8), dp(3), dp(8), dp(3));
-        openApp.setBackground(rounded(getColor(R.color.hud_secondary), 10f, getColor(R.color.hud_outline)));
+        openApp.setPadding(dp(10), dp(8), dp(10), dp(8));
+        openApp.setMinimumHeight(dp(48));
+        openApp.setBackground(rounded(hudSecondaryColor(), 10f, getColor(R.color.hud_outline)));
         openApp.setOnClickListener(view -> openMainApp());
         header.addView(openApp);
 
         drawerCollapseBtn = new TextView(this);
         drawerCollapseBtn.setText("收合▴");
         drawerCollapseBtn.setTextColor(Color.WHITE);
-        drawerCollapseBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        drawerCollapseBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         drawerCollapseBtn.setTypeface(drawerCollapseBtn.getTypeface(), android.graphics.Typeface.BOLD);
-        drawerCollapseBtn.setPadding(dp(8), dp(3), dp(8), dp(3));
+        drawerCollapseBtn.setPadding(dp(10), dp(8), dp(10), dp(8));
+        drawerCollapseBtn.setMinimumHeight(dp(48));
         drawerCollapseBtn.setBackground(rounded(getColor(R.color.hud_action), 10f, 0));
         drawerCollapseBtn.setOnClickListener(v -> {
             v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
@@ -2150,7 +2165,7 @@ public class HudOverlayService extends Service {
 
         orderView = new TextView(this);
         orderView.setText("--");
-        orderView.setTextColor(getColor(R.color.hud_text_muted));
+        orderView.setTextColor(hudMutedColor());
         orderView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         container.addView(orderView);
 
@@ -2172,7 +2187,7 @@ public class HudOverlayService extends Service {
 
         efficiencyView = new TextView(this);
         efficiencyView.setText("--");
-        efficiencyView.setTextColor(getColor(R.color.hud_text_muted));
+        efficiencyView.setTextColor(hudMutedColor());
         efficiencyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         efficiencyView.setPadding(0, dp(3), 0, dp(4));
         container.addView(efficiencyView);
@@ -2195,15 +2210,15 @@ public class HudOverlayService extends Service {
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setPadding(0, dp(6), 0, 0);
 
-        addOnButton = hudButton("+ 夾單", getColor(R.color.hud_secondary));
+        addOnButton = hudButton("+ 夾單", hudSecondaryColor());
         addOnButton.setOnClickListener(view -> openEditor("add_on"));
         actions.addView(addOnButton);
 
-        Button startBtn = hudButton("▶ 開始", getColor(R.color.hud_secondary));
+        Button startBtn = hudButton("▶ 開始", hudSecondaryColor());
         startBtn.setOnClickListener(view -> openEditor("start"));
         actions.addView(startBtn);
 
-        Button peekBtn = hudButton("⇥ 收邊", getColor(R.color.hud_secondary));
+        Button peekBtn = hudButton("⇥ 收邊", hudSecondaryColor());
         peekBtn.setOnClickListener(view -> switchPresentation("peek"));
         actions.addView(peekBtn);
 
@@ -2762,7 +2777,7 @@ public class HudOverlayService extends Service {
         AddOnAdvice result = new AddOnAdvice();
         if (amount <= 0 || newMinutes <= 0) {
             result.text = "填入金額與時間後會顯示建議";
-            result.color = getColor(R.color.hud_text_muted);
+            result.color = hudMutedColor();
             return result;
         }
         double baseFee = displayPayload.optDouble("feeValue", 0d);
@@ -2817,7 +2832,7 @@ public class HudOverlayService extends Service {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(12), dp(12), dp(12), dp(12));
-        panel.setBackground(rounded(getColor(R.color.hud_surface), 18f, getColor(R.color.hud_outline)));
+        panel.setBackground(rounded(hudSurfaceColor(), 18f, getColor(R.color.hud_outline)));
 
         boolean isAddOn = "add_on".equals(kind);
         TextView label = new TextView(this);
@@ -2848,7 +2863,7 @@ public class HudOverlayService extends Service {
         feeLock = false;
         fee.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         fee.setTextColor(Color.WHITE);
-        fee.setHintTextColor(getColor(R.color.hud_text_muted));
+        fee.setHintTextColor(hudMutedColor());
         int highlight = getColor(R.color.hud_highlight);
         fee.setBackgroundTintList(new android.content.res.ColorStateList(
                 new int[][]{new int[]{android.R.attr.state_focused}, new int[]{}},
@@ -2864,7 +2879,7 @@ public class HudOverlayService extends Service {
         minutes.setText(prefillMinutes);
         minutes.setInputType(InputType.TYPE_CLASS_NUMBER);
         minutes.setTextColor(Color.WHITE);
-        minutes.setHintTextColor(getColor(R.color.hud_text_muted));
+        minutes.setHintTextColor(hudMutedColor());
         minutes.setBackgroundTintList(new android.content.res.ColorStateList(
                 new int[][]{new int[]{android.R.attr.state_focused}, new int[]{}},
                 new int[]{highlight, getColor(R.color.hud_outline)}));
@@ -2877,21 +2892,44 @@ public class HudOverlayService extends Service {
         fee.setLongClickable(false);
         minutes.setLongClickable(false);
 
-        LinearLayout fieldRow = new LinearLayout(this);
-        fieldRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams feeParams = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 3f);
-        LinearLayout.LayoutParams minuteParams = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f);
-        minuteParams.setMargins(dp(8), 0, 0, 0);
-        fieldRow.addView(fee, feeParams);
-        fieldRow.addView(minutes, minuteParams);
-        panel.addView(fieldRow);
-
         // 追蹤上一次自動帶出的分鐘與使用者是否手動覆寫（點快選金額後由 fee 的 TextWatcher 自動重算）。
         final String[] lastAutoMinutes = {""};
         final boolean[] minutesManual = {!minutes.getText().toString().trim().isEmpty()
                 && (hasSavedDraft
                 ? "manual".equals(savedDraft.optString("minutesSource", ""))
                 : !isAddOn && "manual".equals(displayPayload.optString("editorMinutesSource", "")))};
+        LinearLayout fieldRow = new LinearLayout(this);
+        fieldRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams feeParams = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 3f);
+        LinearLayout.LayoutParams minuteParams = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f);
+        minuteParams.setMargins(dp(8), 0, 0, 0);
+        fieldRow.addView(fee, feeParams);
+        // 分鐘步進器（2026-12-25 大翻修）：分鐘欄只做顯示、無鍵盤；改用 −/+ 大鍵手動調整，
+        // 48dp 寬 × 56dp 高，防水殼戴手套也按得準；點步進即標記手動覆寫，不再被金額自動重算覆蓋。
+        Button minutesMinus = hudButton("−", hudSecondaryColor());
+        minutesMinus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        minutesMinus.setContentDescription("分鐘減一");
+        minutesMinus.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(56)));
+        minutesMinus.setOnClickListener(view -> {
+            int cur = (int) Math.round(parseDoubleSafe(minutes.getText().toString()));
+            minutes.setText(String.valueOf(Math.max(1, cur - 1)));
+            minutesManual[0] = true;
+        });
+        fieldRow.addView(minutesMinus);
+        fieldRow.addView(minutes, minuteParams);
+        Button minutesPlus = hudButton("+", hudSecondaryColor());
+        minutesPlus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        minutesPlus.setContentDescription("分鐘加一");
+        minutesPlus.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(56)));
+        minutesPlus.setOnClickListener(view -> {
+            int cur = (int) Math.round(parseDoubleSafe(minutes.getText().toString()));
+            minutes.setText(String.valueOf(cur + 1));
+            minutesManual[0] = true;
+        });
+        fieldRow.addView(minutesPlus);
+        panel.addView(fieldRow);
+
+
 
         /*
          * 金額快選（2026-12-17 改版）：移除數字鍵盤與「近單／遠單」，
@@ -2937,11 +2975,11 @@ public class HudOverlayService extends Service {
         pagerRow.setOrientation(LinearLayout.HORIZONTAL);
         pagerRow.setPadding(0, dp(4), 0, 0);
         // 2026-12-21：分頁列最左加深色回首頁鍵——多頁時一鍵回第 1 頁，不用連按 ◀。
-        final Button editorFirstPageBtn = hudButton("⌂", getColor(R.color.hud_secondary));
+        final Button editorFirstPageBtn = hudButton("⌂", hudSecondaryColor());
         editorFirstPageBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         editorFirstPageBtn.setContentDescription("回首頁（第 1 頁）常用金額");
-        editorPrevPageBtn = hudButton("◀", getColor(R.color.hud_secondary));
-        editorNextPageBtn = hudButton("▶", getColor(R.color.hud_secondary));
+        editorPrevPageBtn = hudButton("◀", hudSecondaryColor());
+        editorNextPageBtn = hudButton("▶", hudSecondaryColor());
         editorPrevPageBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         editorNextPageBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         editorPrevPageBtn.setContentDescription("上一頁常用金額");
@@ -2973,8 +3011,9 @@ public class HudOverlayService extends Service {
                     // 2026-12-21（還原）：金額永遠顯示兩位小數（$45.00），撤掉「整數去小數」，
                     // 地板價 45.00 不該被截成 45。
                     String presetText = String.format(java.util.Locale.US, "$%.2f", presetFee);
-                    Button presetButton = hudButton(presetText, getColor(R.color.hud_secondary));
-                    presetButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+                    Button presetButton = hudButton(presetText, hudSecondaryColor());
+                    // 三位數字（如 $100.00）太長會被 3 欄截掉 → 稍微縮小（16→14sp），兩位數字維持 16sp。
+                    presetButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, presetFee >= 100 ? 14 : 16);
                     LinearLayout.LayoutParams presetParams = (LinearLayout.LayoutParams) presetButton.getLayoutParams();
                     presetParams.height = dp(50);
                     presetParams.setMargins(dp(3), dp(4), dp(3), dp(4));
@@ -2998,7 +3037,7 @@ public class HudOverlayService extends Service {
             if (editorPresetButtons.isEmpty()) {
                 TextView emptyHint = new TextView(this);
                 emptyHint.setText("目前沒有常用金額紀錄，請先在主程式完成一筆");
-                emptyHint.setTextColor(getColor(R.color.hud_text_muted));
+                emptyHint.setTextColor(hudMutedColor());
                 emptyHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
                 emptyHint.setPadding(0, dp(6), 0, dp(6));
                 presetGrid.addView(emptyHint);
@@ -3035,8 +3074,8 @@ public class HudOverlayService extends Service {
 
         TextView fieldHint = new TextView(this);
         fieldHint.setText("點金額直接選用；下方可自打金額（末兩位為分）；分鐘自動帶入，◀ ▶ 換頁");
-        fieldHint.setTextColor(getColor(R.color.hud_text_muted));
-        fieldHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        fieldHint.setTextColor(hudMutedColor());
+        fieldHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         panel.addView(fieldHint);
         // 2026-12-21（使用者要求，v39 修正）：快捷鍵下方「其他金額」輸入格——
         // 與金額欄同一條「末兩位為分」規則（打 9667 → 96.67），即時同步金額欄並自動重算分鐘；
@@ -3046,8 +3085,9 @@ public class HudOverlayService extends Service {
         customFee.setSingleLine(true);
         customFee.setInputType(InputType.TYPE_CLASS_NUMBER);
         customFee.setTextColor(Color.WHITE);
-        customFee.setHintTextColor(getColor(R.color.hud_text_muted));
-        customFee.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        customFee.setHintTextColor(hudMutedColor());
+        customFee.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        customFee.setMinimumHeight(dp(56));
         customFee.setBackgroundTintList(new android.content.res.ColorStateList(
                 new int[][]{new int[]{android.R.attr.state_focused}, new int[]{}},
                 new int[]{highlight, getColor(R.color.hud_outline)}));
@@ -3078,7 +3118,7 @@ public class HudOverlayService extends Service {
             }
         });
         panel.addView(customFee, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(56)));
         /* 遮罩要在任何輸入來源都成立，末兩位固定視為分。 */
         fee.addTextChangedListener(new android.text.TextWatcher() {
             private boolean formatting = false;
@@ -3186,7 +3226,7 @@ public class HudOverlayService extends Service {
         countRow.setOrientation(LinearLayout.HORIZONTAL);
         for (int index = 1; index <= 3; index++) {
             final int value = index;
-            Button countButton = hudButton(value + " 單", getColor(R.color.hud_secondary));
+            Button countButton = hudButton(value + " 單", hudSecondaryColor());
             countButton.setSelected(value == count[0]);
             countButtons[value - 1] = countButton;
             countButton.setOnClickListener(view -> {
@@ -3263,7 +3303,7 @@ public class HudOverlayService extends Service {
             hideIme();
             removeEditor();
         });
-        Button cancel = hudButton("取消", getColor(R.color.hud_secondary));
+        Button cancel = hudButton("取消", hudSecondaryColor());
         cancel.setOnClickListener(view -> {
             // H10：先收鍵盤再拆掉編輯器，否則 hideIme() 取不到 windowToken 等於 no-op。
             hideIme();
@@ -3275,7 +3315,7 @@ public class HudOverlayService extends Service {
 
         editorView = panel;
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                Math.max(dp(240), dp(widthDp)),
+                Math.max(dp(320), dp(widthDp)),
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                         ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY

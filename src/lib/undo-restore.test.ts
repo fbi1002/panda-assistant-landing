@@ -84,3 +84,9 @@ test('復原列倒數：8 秒顯示 8，到期顯示 0', () => {
   assert.equal(undoSecondsLeft(snapshot, 200_000), 0);
   assert.equal(undoSecondsLeft(null, 100_000), 0);
 });
+
+
+test('undoSecondsLeft NaN expiresAt/now 視為 0（回歸）', () => {
+  assert.equal(undoSecondsLeft({ expiresAt: NaN } as any, 1000), 0);
+  assert.equal(Number.isFinite(undoSecondsLeft({ expiresAt: 2000 } as any, NaN)), true);
+});

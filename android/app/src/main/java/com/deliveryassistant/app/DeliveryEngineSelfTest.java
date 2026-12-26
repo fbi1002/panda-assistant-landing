@@ -27,7 +27,7 @@ public final class DeliveryEngineSelfTest {
     public static String run(Context context) {
         StringBuilder report = new StringBuilder();
         final StringBuilder failures = new StringBuilder();
-        DeliveryEngine engine = DeliveryEngine.get(context);
+        DeliveryEngine engine = DeliveryEngine.getTestInstance(context); // 獨立 DB，保護使用者 delivery.db
         String testRunId = "selftest-" + java.util.UUID.randomUUID() + "-";
         java.util.Set<String> preExistingOutboxKeys = new java.util.HashSet<>();
         try {

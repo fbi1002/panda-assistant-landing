@@ -1,7 +1,7 @@
 /**
  * Capacitor / Android 原生橋接的型別與安全 no-op 實作。
  * 規則來源：V1.2.1.11 打包檔 `page-*.js` 內實際使用的 plugin 介面
- * （`registerPlugin('HudOverlay' | 'CsvExport' | 'LocationTracker' | 'App')` 與各方法 payload），
+ * （`registerPlugin('HudOverlay' | 'CsvExport' | 'App')` 與各方法 payload），
  * 以及交接檔 §2.4（HUD 焦點 / seq / 診斷）與 03-android-hud-gps.md 的 fallback 規則。
  * 重要：本專案未安裝 `@capacitor/core`，因此這裡**不 import** 任何套件，
  * 改為在執行期偵測 `globalThis.Capacitor`；偵測不到就回傳 no-op 實作，
@@ -137,6 +137,8 @@ export interface HudBasePayload {
   targetPerMinute?: number;
   addOnTargetPerMinute?: number;
   hudOpacityPercent?: number;
+  /** 白色主題：原生 HUD 切白底深字。 */
+  hudLightTheme?: boolean;
   hudDockSide?: 'left' | 'right';
   dilutionTolerance?: number;
   feeValue: number;
@@ -479,46 +481,6 @@ const browserCsvExport: CsvExportPlugin = {
 /** CSV 匯出橋接；`CsvExport.exportCsv({filename, content})` 為元件實際用法。 */
 export const CsvExport: CsvExportPlugin =
   resolvePlugin<CsvExportPlugin>('CsvExport') ?? browserCsvExport;
-
-/* -------------------------------------------------------------------------- */
-/* LocationTracker                                                             */
-/* -------------------------------------------------------------------------- */
-
-export interface LocationSnapshot {
-  distanceKm: number;
-  /** 最後一次定位時間戳（ms）。 */
-  lastFixAt?: number;
-  /** 最後一次定位精度（m）。 */
-  lastAccuracyM?: number;
-  [key: string]: unknown;
-}
-
-export interface PermissionEnsureResult {
-  granted: boolean;
-  [key: string]: unknown;
-}
-
-export interface LocationTrackerPlugin {
-  ensurePermissions: () => Promise<PermissionEnsureResult>;
-  startTracking: () => Promise<void>;
-  stopTracking: () => Promise<void>;
-  resetTracking: () => Promise<void>;
-  getSnapshot: () => Promise<LocationSnapshot>;
-  openAppSettings: () => Promise<void>;
-}
-
-const browserLocationTracker: LocationTrackerPlugin = {
-  ensurePermissions: () => Promise.resolve({ granted: false }),
-  startTracking: () => Promise.resolve(),
-  stopTracking: () => Promise.resolve(),
-  resetTracking: () => Promise.resolve(),
-  getSnapshot: () => Promise.resolve({ distanceKm: 0 }),
-  openAppSettings: () => Promise.resolve(),
-};
-
-/** Android 的定位追蹤由 WebView 負責；原生 shell 提供權限及設定頁。 */
-export const LocationTracker: LocationTrackerPlugin =
-  resolvePlugin<LocationTrackerPlugin>('LocationTracker') ?? browserLocationTracker;
 
 /* -------------------------------------------------------------------------- */
 /* App                                                                         */

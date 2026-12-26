@@ -60,12 +60,13 @@ export const resolveRestoredRunTiming = (
   now: number,
   maxAgeMs: number
 ): RestoredRunTiming => {
+  const safeNow = Number.isFinite(now) ? now : 0;
   const elapsedSeconds = Math.max(0, resolveSavedElapsedSeconds(snapshot));
   const savedAt = toFinite(snapshot.savedAt, 0);
-  const ageMs = savedAt > 0 ? Math.max(0, now - savedAt) : 0;
+  const ageMs = savedAt > 0 ? Math.max(0, safeNow - savedAt) : 0;
   const limit = Number.isFinite(maxAgeMs) && maxAgeMs > 0 ? maxAgeMs : 0;
   return {
-    startTime: now - elapsedSeconds * 1000,
+    startTime: safeNow - elapsedSeconds * 1000,
     elapsedSeconds,
     ageMs,
     expired: limit > 0 ? ageMs >= limit : false,

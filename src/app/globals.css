@@ -44,6 +44,38 @@
     --brand-foreground: var(--primary-foreground);
   }
 
+  /* 白色主題：與白色熊貓介面一致（白底、深字、粉紅品牌保留），由設定頁切換鍵切換 */
+  .theme-light {
+    color-scheme: light;
+    --background: 0 0% 100%;
+    --foreground: 240 10% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: var(--foreground);
+    --foreground-subtle: 240 10% 45%;
+    --popover: 0 0% 100%;
+    --popover-foreground: var(--foreground);
+    --secondary: 240 5% 92%;
+    --secondary-foreground: var(--foreground);
+    --muted: 240 5% 94%;
+    --muted-foreground: 240 10% 45%;
+    --accent: 240 5% 90%;
+    --accent-foreground: var(--foreground);
+    --destructive: 0 84% 55%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 240 10% 82%;
+    --input: 240 10% 78%;
+    --ring: 336.33 100% 78.63%;
+  }
+
+  /* 白色主題數字可見性：淺色語義色（emerald/amber/red/sky/pink-300/400）在白底對比不足，
+     覆寫為深色版本（屬性選擇器涵蓋 /80 等透明變體）。 */
+  .theme-light [class*="text-emerald-300"], .theme-light [class*="text-emerald-400"] { color: #047857; }
+  .theme-light [class*="text-amber-300"], .theme-light [class*="text-amber-400"] { color: #b45309; }
+  .theme-light [class*="text-red-300"], .theme-light [class*="text-red-400"] { color: #b91c1c; }
+  .theme-light [class*="text-sky-300"], .theme-light [class*="text-sky-400"] { color: #0369a1; }
+  .theme-light [class*="text-pink-300"], .theme-light [class*="text-pink-400"] { color: #be185d; }
+  .theme-light .text-brand { color: #be185d; }
+
   * {
     @apply border-border;
   }

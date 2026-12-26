@@ -38,7 +38,7 @@ const hourFmt = new Intl.DateTimeFormat('en-US', { timeZone: TAIPEI_TIME_ZONE, h
 /** 小時：優先 startedAt（轉 Asia/Taipei），否則解析 time 字串 HH:mm；皆無回 null（不歸類）。 */
 const runHour = (run: Run | OldRun): number | null => {
   const startedAt = 'startedAt' in run ? run.startedAt : undefined;
-  if (typeof startedAt === 'number' && Number.isFinite(startedAt)) return Number(hourFmt.format(startedAt));
+  if (typeof startedAt === 'number' && Number.isFinite(startedAt) && startedAt > 0) return Number(hourFmt.format(startedAt));
   const m = /^(\d{1,2}):/.exec(run.time);
   return m ? Number(m[1]) : null;
 };
@@ -60,9 +60,10 @@ export function computeHistoryAnalytics(runs: readonly (Run | OldRun)[]): Histor
     const hour = runHour(run), key = hour === null ? null : slotKeyForHour(hour);
     if (key !== null) {
       const a = acc.get(key)!;
-      const orders = Number(run.orderCount ?? 0);
+      const orders = Number.isFinite(Number(run.orderCount ?? 0)) ? Number(run.orderCount ?? 0) : 0;
       a.runCount += 1; a.orderCount += orders;
-      a.netProfit += Number(run.netProfit ?? 0); a.serviceSeconds += Number(run.duration ?? 0);
+      a.netProfit += Number.isFinite(Number(run.netProfit ?? 0)) ? Number(run.netProfit ?? 0) : 0;
+      a.serviceSeconds += Number.isFinite(Number(run.duration ?? 0)) ? Number(run.duration ?? 0) : 0;
       if (orders >= 2) a.multiOrderRuns += 1;
     }
     const adj = payoutAdj(run);

@@ -66,5 +66,7 @@ export function buildUndoRestore(undo: PendingUndoAction | null | undefined): Un
 /** 復原列倒數秒數（無條件進位，最小 0）。 */
 export function undoSecondsLeft(undo: PendingUndoAction | null | undefined, now: number): number {
   if (!undo) return 0;
-  return Math.max(0, Math.ceil((undo.expiresAt - now) / 1000));
+  const expiresAt = Number.isFinite(undo.expiresAt) ? undo.expiresAt : 0;
+  const safeNow = Number.isFinite(now) ? now : 0;
+  return Math.max(0, Math.ceil((expiresAt - safeNow) / 1000));
 }

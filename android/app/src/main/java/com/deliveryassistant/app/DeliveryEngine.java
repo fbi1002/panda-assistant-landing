@@ -58,7 +58,16 @@ public final class DeliveryEngine {
     private final DbHelper helper;
 
     private DeliveryEngine(Context context) {
-        this.helper = new DbHelper(context.getApplicationContext());
+        this.helper = new DbHelper(context.getApplicationContext(), DB_NAME);
+    }
+
+    private DeliveryEngine(Context context, String dbName) {
+        this.helper = new DbHelper(context.getApplicationContext(), dbName);
+    }
+
+    /** 僅供裝置自測：使用獨立 DB（delivery-selftest.db），絕不碰使用者 delivery.db。 */
+    public static DeliveryEngine getTestInstance(Context context) {
+        return new DeliveryEngine(context, "delivery-selftest.db");
     }
 
     public static DeliveryEngine get(Context context) {
@@ -926,8 +935,8 @@ public final class DeliveryEngine {
     }
 
     private static final class DbHelper extends SQLiteOpenHelper {
-        DbHelper(Context context) {
-            super(context, DB_NAME, null, DB_VERSION);
+        DbHelper(Context context, String dbName) {
+            super(context, dbName, null, DB_VERSION);
         }
 
         @Override

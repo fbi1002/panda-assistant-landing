@@ -186,3 +186,10 @@ test('專法：佇單頁第 2、3 單只要已接單開始計時，實際金額�
   assert.equal(leg3.payoutAmount, 73.5);
   assert.equal(leg3.bonusNote, '已超過預估 $50.00，實領取實際（+$23.50）');
 });
+
+
+test('describeOrderCard now=NaN 時 elapsed 視為 0（回歸）', () => {
+  const card = describeOrderCard({ order: { fee: 0, estTime: 0, status: 'pending', startTime: 1000, acceptedAt: 1000, actualDuration: 0 }, now: NaN, isActive: true, rules: ACT });
+  assert.equal(Number.isFinite(card.elapsedSeconds), true);
+  assert.equal(card.elapsedSeconds, 0);
+});

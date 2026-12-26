@@ -40,3 +40,9 @@ test('預填：開啟分為單位時換成以分表示', () => {
   assert.equal(feeToCentsInput(100.5), '10050');
   assert.equal(feeToCentsInput(0), '');
 });
+
+
+test('feeToCentsInput 十進位半入：1.005 → 101（回歸：二進位 100.4999 誤判）', () => {
+  assert.equal(feeToCentsInput(1.005), '101');
+  assert.equal(feeToCentsInput(0.005), '1');
+});

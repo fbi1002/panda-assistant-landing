@@ -224,7 +224,6 @@ interface AppSettings {
   vibrationEnabled: boolean;
   longPressConfirmEnabled: boolean;
   /** 預設接單秒數（10/20/30）：服務期間要從接單起算，起始時間往回推這麼多秒。 */
-  acceptOffsetSeconds: number;
   /** 加單建議的目標元/分（使用者指定 4.1）。 */
   addOnTargetPerMinute: number;
   /** 加單建議可容許的稀釋百分比（15 = 15%）。 */
@@ -232,8 +231,6 @@ interface AppSettings {
   /** HUD 不透明度（40–100）；100 = 完全不透明。 */
   hudOpacityPercent: number;
   hudDockSide: 'left' | 'right';
-  gpsRecordEnabled: boolean;
-  distanceCorrectionEnabled: boolean;
   takeRateEnabled: boolean;
   hudEnabled: boolean;
   hudMode: HudMode;
@@ -242,6 +239,8 @@ interface AppSettings {
   dailyGoal: number;
   blacklist: string[];
   uiScalePercent: number;
+  /** 白色主題（與白色熊貓介面一致）；false = 純黑主題。 */
+  lightTheme: boolean;
 }
 
 interface PersistedData {
@@ -290,13 +289,10 @@ const DEFAULT_SETTINGS: AppSettings = {
   soundEnabled: true,
   vibrationEnabled: true,
   longPressConfirmEnabled: true,
-  acceptOffsetSeconds: 30,
   addOnTargetPerMinute: 4.1,
   addOnDilutionPercent: 15,
   hudOpacityPercent: 100,
   hudDockSide: 'right',
-  gpsRecordEnabled: true,
-  distanceCorrectionEnabled: true,
   takeRateEnabled: true,
   hudEnabled: false,
   hudMode: 'full',
@@ -307,6 +303,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   blacklist: [],
   /** 介面與字體縮放（%）：套用在 <html> font-size，Tailwind 的 rem 會一起放大。 */
   uiScalePercent: 100,
+  lightTheme: false,
 };
 
 const createDefaultData = (): PersistedData => ({
@@ -1285,7 +1282,7 @@ export default function DeliveryDashboard() {
       // 預設 30 秒（使用者通常 30 秒內填完），不需要另外選。
       const acceptOffsetSeconds = Number.isFinite(params.acceptOffsetSeconds)
         ? Math.max(0, Number(params.acceptOffsetSeconds))
-        : settings.acceptOffsetSeconds;
+        : 0;
       const acceptedAt = Date.now() - acceptOffsetSeconds * 1000;
       const started: Order[] = fees.map((fee, index) =>
         createOrder({
@@ -1319,10 +1316,10 @@ export default function DeliveryDashboard() {
         appearedOfferCount: prev.appearedOfferCount + 1,
       }));
     },
-    // settings.acceptOffsetSeconds 一定要進依賴，否則讀到的是第一次 render 的舊值（永遠 30 秒）。
+    // acceptOffsetSeconds 改為固定 0（平台演算法決定分鐘，設定回推無意義）。
     // estTimeSource 同理：漏了它，這裡讀到的永遠是初始值 'history'，
     // 使用者明明手打成 35 分，開出來的單卻被記成「歷史推估」——來源標記整條就失真了。
-    [patchData, settings.acceptOffsetSeconds, syncEngineOrders, estTimeSource]
+    [patchData, syncEngineOrders, estTimeSource]
   );
 
   const handleStartDelivery = useCallback(() => {
@@ -2164,7 +2161,7 @@ export default function DeliveryDashboard() {
   }, [data.dailySnapshots]);
 
   // ------------------------------------------------------------------- HUD IO
-  const hudMode: HudMode = 'full';
+  const hudMode: HudMode = settings.hudMode;
 
   const hudLayout = useMemo(
     () =>
@@ -2237,6 +2234,7 @@ export default function DeliveryDashboard() {
       targetPerMinute,
       addOnTargetPerMinute: settings.addOnTargetPerMinute,
       hudOpacityPercent: settings.hudOpacityPercent,
+      hudLightTheme: settings.lightTheme,
       hudDockSide: settings.hudDockSide,
       dilutionTolerance: settings.addOnDilutionPercent / 100,
       legAcceptedAt: appState === 'running' && activeOrder
@@ -2257,6 +2255,7 @@ export default function DeliveryDashboard() {
     settings.hudSizePercent,
     settings.addOnTargetPerMinute,
     settings.hudOpacityPercent,
+    settings.lightTheme,
     settings.hudDockSide,
     settings.addOnDilutionPercent,
     hudLayout,
@@ -2786,7 +2785,7 @@ export default function DeliveryDashboard() {
            */
           acceptOffsetSeconds: intent.acceptOffsetMinutes > 0 && (action.segments ?? 4) >= 4
             ? intent.acceptOffsetMinutes * 60
-            : settings.acceptOffsetSeconds,
+            : 0,
           fees: intent.fees,
         });
         break;
@@ -2890,7 +2889,7 @@ export default function DeliveryDashboard() {
   }
 
   return (
-    <div className="app-shell bg-background">
+    <div className={`app-shell bg-background${settings.lightTheme ? ' theme-light' : ''}`}>
       {/*
         存檔狀態一定要看得到。以前寫失敗是靜靜吞掉，使用者以為存好了，
         結果戰績少一趟也查不出原因。現在失敗會停在畫面上並給重試。
@@ -3237,7 +3236,7 @@ export default function DeliveryDashboard() {
                           type="button"
                           size="sm"
                           variant={active ? 'default' : 'outline'}
-                          className="h-12 flex-col gap-0 rounded-xl px-1 text-sm font-black leading-tight tabular-nums"
+                          className={`h-12 flex-col gap-0 rounded-xl px-1 ${preset.fee >= 100 ? 'text-xs' : 'text-sm'} font-black leading-tight tabular-nums`}
                           onClick={() => {
                             const estimated = estimateMinutesFromFee(parseFeeInput(presetText), rules);
                             setAddOnDraft((prev) => ({

@@ -86,7 +86,7 @@ export function describeOrderCard({ order, now, isActive, rules, feeIsSplit = fa
   } else if (isActive) {
     const startedAt = order.startTime || order.acceptedAt || 0;
     if (startedAt > 0) {
-      elapsedSeconds = Math.max(0, (now - startedAt) / 1000);
+      elapsedSeconds = Number.isFinite(now) ? Math.max(0, (now - startedAt) / 1000) : 0;
       hasServiceTime = true;
       timeLabel = `已服務 ${formatDuration(elapsedSeconds)}`;
     }
@@ -95,7 +95,7 @@ export function describeOrderCard({ order, now, isActive, rules, feeIsSplit = fa
     // 第 2、3 單只要已接單並開始計時，實際金額就從 45 元地板起算並隨時間累進，不得顯示「待補」。
     const startedAt = order.startTime || order.acceptedAt || 0;
     if (startedAt > 0) {
-      elapsedSeconds = Math.max(0, (now - startedAt) / 1000);
+      elapsedSeconds = Number.isFinite(now) ? Math.max(0, (now - startedAt) / 1000) : 0;
       hasServiceTime = true;
       timeLabel = `已接單 ${formatDuration(elapsedSeconds)}`;
     }

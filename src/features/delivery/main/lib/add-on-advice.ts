@@ -58,15 +58,15 @@ export const computeAddOnAdvice = (input: AddOnAdviceInput): AddOnAdvice => {
   const addMinutes = Number.isFinite(input.addMinutes) ? input.addMinutes : 0;
   if (addFee <= 0 || addMinutes <= 0) return EMPTY_ADD_ON_ADVICE;
 
-  const plannedMinutes = input.plannedMinutes > 0 ? input.plannedMinutes : addMinutes;
-  const elapsedMinutes = Math.max(0, input.elapsedMinutes);
+  const plannedMinutes = Number.isFinite(input.plannedMinutes) && input.plannedMinutes > 0 ? input.plannedMinutes : addMinutes;
+  const elapsedMinutes = Number.isFinite(input.elapsedMinutes) ? Math.max(0, input.elapsedMinutes) : 0;
   const remainingMinutes = Math.max(0, plannedMinutes - elapsedMinutes);
   const newTotalMinutes = input.route === 'detour'
     ? elapsedMinutes + remainingMinutes + addMinutes
     : elapsedMinutes + Math.max(remainingMinutes, addMinutes);
-  const newTotalFee = Math.max(0, input.baseFee) + addFee;
+  const newTotalFee = (Number.isFinite(input.baseFee) ? Math.max(0, input.baseFee) : 0) + addFee;
   const newPerMinute = newTotalFee / Math.max(0.1, newTotalMinutes);
-  const originalPerMinute = input.baseFee > 0 && plannedMinutes > 0 ? input.baseFee / plannedMinutes : 0;
+  const originalPerMinute = Number.isFinite(input.baseFee) && input.baseFee > 0 && plannedMinutes > 0 ? input.baseFee / plannedMinutes : 0;
   const dilution = originalPerMinute > 0 ? (originalPerMinute - newPerMinute) / originalPerMinute : 0;
   const target = input.targetPerMinute > 0 ? input.targetPerMinute : 4.1;
   const tolerance = Number.isFinite(input.dilutionTolerance) ? input.dilutionTolerance : 0.15;
