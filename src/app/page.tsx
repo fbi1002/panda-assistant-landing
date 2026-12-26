@@ -88,7 +88,7 @@ import { computeFeePresets, computeFeePresetStats } from '@/features/delivery/ma
 import { inferTip } from '@/features/delivery/main/lib/tip-inference';
 import { CentsInput } from '@/features/delivery/main/components/CentsInput';
 import { buildUndoRestore } from '@/features/delivery/main/lib/undo-restore';
-import { normalizeEstimateSource, nextSourceOnTypedInput, type EstimateSource } from '@/features/delivery/main/lib/estimate-source';
+import { normalizeEstimateSource, nextSourceOnTypedInput, shouldRefreshFeeEstimate, type EstimateSource } from '@/features/delivery/main/lib/estimate-source';
 import {
   summarizeDay,
   syncDailySnapshotsFromRuns,
@@ -1033,9 +1033,7 @@ export default function DeliveryDashboard() {
   // 最後一次寫進歷史的趟次：復原時要能撤回，否則「完成 → 復原 → 再完成」會重複計一趟（營收翻倍）。
   const lastCommittedRunRef = useRef<{
     id: string;
-    orderCount: number;
-    fee: number;
-    durationSeconds: number;
+    startedAt: number;
   } | null>(null);
 
   const resetRunState = useCallback(() => {
@@ -1177,13 +1175,7 @@ export default function DeliveryDashboard() {
           deliverySeconds: prev.deliverySeconds + Math.round(duration),
         };
       });
-      // 記下來給「復原」用：使用者按下完成後 8 秒內反悔，要把這一趟整個撤掉。
-      lastCommittedRunRef.current = {
-        id: run.id,
-        orderCount: finalOrders.length,
-        fee,
-        durationSeconds: Math.round(duration),
-      };
+      return run.id;
     },
     [patchData]
   );
@@ -1364,16 +1356,19 @@ export default function DeliveryDashboard() {
        */
       setSaveStatus('saving');
       pendingFinalizeRef.current = () => {
+        const current = latestRunRef.current;
+        if (current.appState === 'running' && current.runStartTime !== anchorStartedAt) return;
         setAppState('summary');
-        resetRunStateKeepSummary();
+        resetRunStateKeepSummary(anchorStartedAt);
       };
-      commitRunToHistory(finalOrders, distanceKm, {
+      const runId = commitRunToHistory(finalOrders, distanceKm, {
         startedAt: anchorStartedAt,
         endedAt: options?.endedAt,
         runId: options?.runId,
         tipAmount: Number(tipInput || 0) || undefined,
         bonusFee: Number(bonusInput || 0) || undefined,
       });
+      lastCommittedRunRef.current = { id: runId, startedAt: anchorStartedAt };
       /*
        * 保險：若資料內容剛好沒變（例如重複 id 已被寫入），persist effect 不會重跑，
        * 狀態就會卡在 saving。1.5 秒後自己補寫一次，仍然失敗才報錯。
@@ -1401,14 +1396,14 @@ export default function DeliveryDashboard() {
     [bonusInput, commitRunToHistory, tipInput]
   );
 
-  function resetRunStateKeepSummary() {
+  function resetRunStateKeepSummary(startedAt: number) {
     // Keep summary visible for one render cycle, then fall back to idle on the next tick.
     // #5：這個計時器要能被「立刻開始下一趟」取消，否則新趟會被它清掉（按了開始配送卻變回待命）。
     if (resetRunTimerRef.current !== null) {
       window.clearTimeout(resetRunTimerRef.current);
     }
     // 前端收工時也把原生狀態機重置，免得下次啟動原生舊資料又覆蓋前端。
-    void resetEngineState().catch(() => {});
+    if (startedAt > 0) void resetEngineState(startedAt);
     resetRunTimerRef.current = window.setTimeout(() => {
       resetRunTimerRef.current = null;
       // WO-RESET-GUARD (2026-12-21): 這 900ms 內若引擎已開始新趟（例如 React 在背景
@@ -1488,7 +1483,7 @@ export default function DeliveryDashboard() {
 
   const handleUndo = useCallback(() => {
     const restore = buildUndoRestore(pendingUndo);
-    if (!restore) {
+    if (!restore || !pendingUndo || pendingUndo.expiresAt <= Date.now()) {
       setPendingUndo(null);
       return;
     }
@@ -1505,20 +1500,28 @@ export default function DeliveryDashboard() {
       resetRunTimerRef.current = null;
     }
     const committed = lastCommittedRunRef.current;
-    /*
-     * 復原等於「這一趟還沒結束」，所以幂等鍵也要一起清掉。
-     * 不清的話，同一個 runStartTime 再完成一次時 finishRun 會誤判成「已經結算過」而直接跳過，
-     * 戰績就憑空消失（比重複計趟更糟）。
-     */
-    finishedRunKeyRef.current = null;
-    if (committed && pendingUndo?.type === 'complete') {
+    if (pendingUndo.type === 'complete' && committed && committed.startedAt === restore.runStartTime) {
       lastCommittedRunRef.current = null;
-      patchData((prev) => ({
-        history: prev.history.filter((run) => run.id !== committed.id),
-        dayOrders: Math.max(0, prev.dayOrders - committed.orderCount),
-        dayTotal: Math.max(0, prev.dayTotal - committed.fee),
-        deliverySeconds: Math.max(0, prev.deliverySeconds - committed.durationSeconds),
-      }));
+      finishedRunKeyRef.current = null;
+      pendingFinalizeRef.current = null;
+      if (saveRetryTimerRef.current !== null) {
+        window.clearTimeout(saveRetryTimerRef.current);
+        saveRetryTimerRef.current = null;
+      }
+      patchData((prev) => {
+        const removed = prev.history.find((run) => run.id === committed.id);
+        if (!removed) return {};
+        const history = prev.history.filter((run) => run.id !== committed.id);
+        const todayKey = toTaipeiDateKey(Date.now());
+        const today = summarizeDay(history as Run[], todayKey);
+        return {
+          history,
+          dayDate: todayKey,
+          dayOrders: today.orderCount,
+          dayTotal: today.grossIncome,
+          deliverySeconds: Math.max(0, prev.deliverySeconds - Math.round(Number(removed.duration) || 0)),
+        };
+      });
     }
     setOrders(restore.orders);
     setCurrentLegIndex(restore.currentLegIndex);
@@ -1567,7 +1570,7 @@ export default function DeliveryDashboard() {
      * 否則 HUD 每次顯示都會採用引擎的舊快照（running），
      * 使用者回桌面就看到「完成配送」，得再按一次才回到待命（實機回報）。
      */
-    void resetEngineState().catch(() => {});
+    void resetEngineState(runStartTime > 0 ? runStartTime : undefined);
     resetRunState();
     setPendingUndo(snapshot);
   }, [appState, currentLegIndex, distanceResetUsed, hasGpsFix, orders, resetRunState, runDistanceKm, runStartTime]);
@@ -1590,9 +1593,9 @@ export default function DeliveryDashboard() {
          * 一旦使用者手動改過，就不再覆蓋。
          */
         setEstTimeInput((prevMinutes) => {
-          const wasAuto = prevMinutes.trim() === '' || prevMinutes === autoEstimateMinutesRef.current;
-          // 手動設定過就完全不動（連來源一起保留），這是人工優先原則。
-          if (!wasAuto || estTimeSource === 'manual' || estimated <= 0) return prevMinutes;
+          if (!shouldRefreshFeeEstimate(prevMinutes, estTimeSource, autoEstimateMinutesRef.current, estimated)) {
+            return prevMinutes;
+          }
           const next = String(estimated);
           autoEstimateMinutesRef.current = next;
           setEstTimeSource('history');
@@ -1697,7 +1700,7 @@ export default function DeliveryDashboard() {
             currentLegIndexBefore: beforeLeg,
             appStateBefore: 'running',
             distanceKmBefore: latestRunRef.current.runDistanceKm,
-            runStartTimeBefore: latestRunRef.current.runStartTime,
+            runStartTimeBefore: finishedKey,
             hasGpsFixBefore: latestRunRef.current.hasGpsFix,
             distanceResetUsedBefore: latestRunRef.current.distanceResetUsed,
           });
@@ -1713,8 +1716,10 @@ export default function DeliveryDashboard() {
       }
       // 已經結算過的 summary：只有在非 saving/error 狀態才可再次送出 resetEngineState。
       if (finishedRunKeyRef.current === finishedKey && revision >= engineRevisionRef.current && !pendingFinalizeRef.current) {
-        if (runKey) void ackPendingRun(runKey);
-        void resetEngineState().catch(() => {});
+        if (runKey && lastSavedDataRef.current?.history.some((run) => run.id === runKey)) {
+          void ackPendingRun(runKey);
+        }
+        if (finishedKey > 0) void resetEngineState(finishedKey);
       }
       return;
     }
@@ -1759,14 +1764,15 @@ export default function DeliveryDashboard() {
     if (!isAndroidNative()) return;
     const pendingList = await listPendingRuns();
     if (!pendingList.length) return;
-    const existingIds = new Set((dataRef.current?.history ?? []).map((r) => r.id));
+    const savedIds = new Set((lastSavedDataRef.current?.history ?? []).map((run) => run.id));
     for (const item of pendingList) {
       const runKey = String(item?.runKey || '');
       if (!runKey) continue;
-      if (existingIds.has(runKey)) {
+      if (savedIds.has(runKey)) {
         void ackPendingRun(runKey);
         continue;
       }
+      if (pendingAckRunKeysRef.current.includes(runKey)) continue;
       const payload = (typeof item.payload === 'string'
         ? (() => {
             try {
@@ -1788,8 +1794,8 @@ export default function DeliveryDashboard() {
           estTimeSource?: string;
         }>;
       } | null;
-      if (!payload || !Array.isArray(payload.orders) || payload.orders.length === 0) {
-        void ackPendingRun(runKey);
+      if (!payload || !Array.isArray(payload.orders) || payload.orders.length === 0 ||
+          payload.orders.some((order) => !order || typeof order.id !== 'string' || order.id.length === 0)) {
         continue;
       }
       const outboxOrders: Order[] = payload.orders.map((order) => ({
@@ -1802,16 +1808,13 @@ export default function DeliveryDashboard() {
         actualDuration: Math.max(0, Number(order.actualSeconds) || 0),
         estTimeSource: normalizeEstimateSource(order.estTimeSource),
       }));
-      if (!pendingAckRunKeysRef.current.includes(runKey)) {
-        pendingAckRunKeysRef.current.push(runKey);
-      }
+      pendingAckRunKeysRef.current.push(runKey);
       setSaveStatus('saving');
       commitRunToHistory(outboxOrders, 0, {
         startedAt: Number(payload.runStartedAt) || outboxOrders[0]?.acceptedAt || 0,
         endedAt: Number(payload.endedAt) || Number(item.createdAt) || Date.now(),
         runId: runKey,
       });
-      existingIds.add(runKey);
       void reportEvent('outboxCommitted', `key=${runKey} orders=${outboxOrders.length}`);
     }
   }, [commitRunToHistory]);

@@ -255,7 +255,7 @@ export interface HudOverlayPlugin {
   /** 送命令進原生狀態機（action + payload + commandId）。 */
   runEngineCommand: (args: { action: string; commandId?: string; payload?: string }) => Promise<unknown>;
   /** 重置原生狀態機（回到待機）。 */
-  resetEngine: () => Promise<unknown>;
+  resetEngine: (args?: { expectedRunStartedAt: number }) => Promise<unknown>;
   checkPermission: () => Promise<OverlayPermissionResult>;
   /** 原生目前記住的 HUD 靠邊側（前端啟動／回前景時對帳用）。 */
   getHudDockSide: () => Promise<{ side?: 'left' | 'right' }>;
@@ -387,9 +387,11 @@ export const reportEvent = async (name: string, detail?: string): Promise<void> 
   }
 };
 
-export const resetEngineState = async (): Promise<unknown> => {
+export const resetEngineState = async (expectedRunStartedAt?: number): Promise<unknown> => {
   try {
-    return await getHudOverlay().resetEngine();
+    return await getHudOverlay().resetEngine(
+      expectedRunStartedAt === undefined ? undefined : { expectedRunStartedAt }
+    );
   } catch {
     return null;
   }

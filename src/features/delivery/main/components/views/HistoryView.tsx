@@ -159,21 +159,13 @@ export const HistoryView = ({
     const [historyScope, setHistoryScope] = useState<'day' | 'month'>('day');
     const [selectedDateKey, setSelectedDateKey] = useState<string>(() => pickInitialDateKey([], Date.now()));
     const prevTodayKeyRef = useRef<string>(todayDateKey);
-    const prevSettlementTodayKeyRef = useRef<string>(todayDateKey);
-    // 跨午夜自動切換：若使用者原本就在看「今天」，自動切到新的一天；若正在看某特定歷史日則不打斷。
+    // 原本在看今日的選擇跟著換日，保留手動選擇的歷史日期。
     useEffect(() => {
-        if (prevTodayKeyRef.current !== todayDateKey) {
-            setSelectedDateKey((current) => (current === prevTodayKeyRef.current ? todayDateKey : current));
-            prevTodayKeyRef.current = todayDateKey;
-        }
-    }, [todayDateKey]);
-    useEffect(() => {
-        if (prevSettlementTodayKeyRef.current !== todayDateKey) {
-            setSettlementAnchorDate((current) =>
-                current === prevSettlementTodayKeyRef.current ? todayDateKey : current
-            );
-            prevSettlementTodayKeyRef.current = todayDateKey;
-        }
+        const previousTodayKey = prevTodayKeyRef.current;
+        if (previousTodayKey === todayDateKey) return;
+        setSelectedDateKey((current) => (current === previousTodayKey ? todayDateKey : current));
+        setSettlementAnchorDate((current) => (current === previousTodayKey ? todayDateKey : current));
+        prevTodayKeyRef.current = todayDateKey;
     }, [todayDateKey]);
     const backupFileInputRef = useRef<HTMLInputElement | null>(null);
     const availableMonthKeys = useMemo(() => {

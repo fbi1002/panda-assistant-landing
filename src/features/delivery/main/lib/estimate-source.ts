@@ -133,3 +133,14 @@ export function nextSourceOnTypedInput(typed: string, autoMinutes: string | numb
 export function normalizeEstimateSource(value: unknown): EstimateSource {
   return value === 'manual' || value === 'platform' ? value : 'history';
 }
+
+/** 金額變動時，只更新歷史參考模式下的空白或上一次自動推估值。 */
+export function shouldRefreshFeeEstimate(
+  minutes: string,
+  source: EstimateSource,
+  lastAutoMinutes: string,
+  estimatedMinutes: number
+): boolean {
+  const wasAuto = minutes.trim() === '' || minutes === lastAutoMinutes;
+  return source === 'history' && wasAuto && estimatedMinutes > 0;
+}

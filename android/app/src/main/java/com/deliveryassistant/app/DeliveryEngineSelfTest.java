@@ -136,7 +136,14 @@ public final class DeliveryEngineSelfTest {
             outboxStart2.put("fee", 50);
             outboxStart2.put("count", 1);
             outboxStart2.put("minutes", 12);
-            engine.execute(testRunId + "outbox-start-2", DeliveryEngine.ACTION_START, outboxStart2);
+            DeliveryEngine.Result secondRun =
+                    engine.execute(testRunId + "outbox-start-2", DeliveryEngine.ACTION_START, outboxStart2);
+            long activeRunStart = secondRun.snapshot.runStartedAt;
+            DeliveryEngine.Result oldReset = engine.reset(testRunId + "late-reset", activeRunStart - 1);
+            check(failures, report, "13e. 舊趟重置不能清除第二趟",
+                    !oldReset.ok && "run_changed".equals(oldReset.reason)
+                            && oldReset.snapshot.revision == secondRun.snapshot.revision
+                            && "running".equals(oldReset.snapshot.appState));
             org.json.JSONArray pending = engine.listPendingRuns();
             boolean foundRun1 = false;
             for (int i = 0; i < pending.length(); i++) {

@@ -15,6 +15,7 @@ import {
   resetEstimateForNewOrder,
   resolveAutoEstimate,
   shouldAutoUpdate,
+  shouldRefreshFeeEstimate,
 } from '../features/delivery/main/lib/estimate-source';
 import type { EstimateSource } from '../features/delivery/main/lib/estimate-source';
 
@@ -201,3 +202,22 @@ test('nextSourceOnTypedInput 與 nextEstimateOnInputChange 合起來：手動值
   assert.equal(after, manual, 'manual 必須原物件回傳，連新物件都不該產生');
   assert.deepEqual(after, { minutes: 35, source: 'manual' });
 });
+
+const feeRefreshCases = [
+  ['平台 23 分與上次參考值相同；金額變動仍保留平台值', '23', 'platform', '23', 27, false],
+  ['平台來源即使分鐘為空也不改標歷史', '', 'platform', '', 27, false],
+  ['手動 23 分恰好等於上次參考值；仍保留人工值', '23', 'manual', '23', 27, false],
+  ['手動 23 分與參考值不同；保留人工值', '23', 'manual', '18', 27, false],
+  ['空白分鐘依新金額帶入參考值', '', 'history', '', 11, true],
+  ['空白含空格依新金額帶入參考值', '  ', 'history', '', 11, true],
+  ['逐字輸入金額時，上一個參考值繼續更新', '11', 'history', '11', 27, true],
+  ['舊資料沒有上次自動值；保留既有分鐘', '23', 'history', '', 27, false],
+  ['清掉金額時不套用零分鐘', '11', 'history', '11', 0, false],
+  ['無效推估不覆蓋既有參考值', '11', 'history', '11', NaN, false],
+] as const;
+
+for (const [name, minutes, source, lastAuto, estimated, expected] of feeRefreshCases) {
+  test(`金額連動：${name}`, () => {
+    assert.equal(shouldRefreshFeeEstimate(minutes, source, lastAuto, estimated), expected);
+  });
+}

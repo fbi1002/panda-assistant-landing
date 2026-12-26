@@ -427,7 +427,7 @@ public class HudOverlayService extends Service {
         DeliveryEngine.Snapshot current = engine.snapshot();
         if (!"summary".equals(current.appState)) return;
 
-        DeliveryEngine.Result reset = engine.reset(null);
+        DeliveryEngine.Result reset = engine.reset(null, current.runStartedAt);
         if (!reset.ok || reset.snapshot == null) {
             Log.e(TAG, "could not return completed HUD run to idle: " + reset.reason);
             return;
@@ -808,9 +808,14 @@ public class HudOverlayService extends Service {
                 /*
                  * 取消跑單：引擎已 reset，直接把顯示層與草稿徹底打回待命並重畫。
                  */
-                resetDisplayToIdle();
                 if (engine == null) engine = DeliveryEngine.get(this);
-                broadcastEngineSnapshot(engine.snapshot());
+                DeliveryEngine.Snapshot snapshot = engine.snapshot();
+                if ("idle".equals(snapshot.appState)) {
+                    resetDisplayToIdle();
+                } else {
+                    applyEngineSnapshotToDisplay(snapshot);
+                }
+                broadcastEngineSnapshot(snapshot);
                 if (overlayView != null) {
                     showOverlay();
                 }

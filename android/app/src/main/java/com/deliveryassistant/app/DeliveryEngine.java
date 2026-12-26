@@ -604,6 +604,16 @@ public final class DeliveryEngine {
 
     /** 之後「回到待機」由呼叫端明確執行（例如 React 回到主頁後送出 reset 命令）。 */
     public synchronized Result reset(String commandId) {
+        return reset(commandId, 0L);
+    }
+
+    public synchronized Result reset(String commandId, long expectedRunStartedAt) {
+        if (expectedRunStartedAt > 0) {
+            Snapshot current = snapshot();
+            if (expectedRunStartedAt != current.runStartedAt) {
+                return Result.reject("run_changed", current);
+            }
+        }
         String id = (commandId == null || commandId.isEmpty()) ? UUID.randomUUID().toString() : commandId;
         SQLiteDatabase db = helper.getWritableDatabase();
         db.beginTransaction();
